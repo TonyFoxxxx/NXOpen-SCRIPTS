@@ -17,9 +17,7 @@ The original graphic was unmodified and scaled for display in the UI. The reposi
 
 ## ESKD font
 
-The font used by the ESKD formatting script has an ASCON Ltd. copyright notice. Permission to redistribute it has not been established, so the font is not included in this repository.
-
-Users must supply a compatible copy they are lawfully entitled to use. The `v110` → `v111` metadata repair runs locally; its published recipe contains no glyph outlines and requires the original external file. Personal journals can be built from an authorized copy of the font. They are not included in this repository or the updater catalog. See [font configuration](docs/en/configuration.md#external-font). The repository's MIT License does not apply to this font.
+The project owner confirmed the right to publicly distribute the exact GOST type A Italic v111 in the ESKD journal. Since V1.47 the GitHub source contains the 57,764-byte font with SHA-256 `373668d649781dc756f7a623f3e411cb4532f0d51e243e583f4a65fffbee368b`. The font retains its original ASCON Ltd. copyright notice. The repository's MIT license covers the code and does not relicense the font. See [font setup](docs/en/configuration.md#bundled-font).
 
 ## Siemens NX / NXOpen
 

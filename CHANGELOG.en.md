@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-03 — ESKD drawing formatting V1.47
+
+- The GitHub/updater journal now contains the exact v111 font (57,764 bytes). On first application it verifies the payload and installs it for the current Windows user; it reuses identical installed copies. A clean PC does not need a GitHub account, separate TTF or personal journal. Existing drawing settings and INI files are preserved.
+
 ## 2026-12-03 — ESKD drawing formatting V1.46
 
 - A personal journal can carry a verified v111 or compatible v110 font. It installs v111 for the current Windows user without a separate TTF; future public updates reuse it. The public source and updater still ship no font. A local packaging tool creates just the requested journal outside the checkout.

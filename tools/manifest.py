@@ -1,6 +1,7 @@
-# SCRIPT_VERSION: V1
+# manifest.py — check the public NX updater catalog
+# SCRIPT_VERSION: V1.01
 """Check a release, or refresh versions and hashes without executing NX journals."""
-SCRIPT_VERSION = "V1"
+SCRIPT_VERSION = "V1.01"
 
 import argparse
 import importlib.util
@@ -12,6 +13,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 
 sys.dont_write_bytecode = True
+from package_eskd_font import verify_public_font
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('nx_updater', ROOT / 'scripts/NX_Update_Scripts.py')
 updater = importlib.util.module_from_spec(spec)
@@ -69,8 +71,12 @@ def main():
                 config = updater.config_parser(data)
                 if any(section.casefold() == 'lastused' for section in config.sections()):
                     raise ValueError('Remove personal LastUsed values from public examples')
+        if entry['id'] == 'NX_ESKD_Format_GOST_A':
+            verify_public_font(text)
+        elif 'BundledFontBase64' in text:
+            raise ValueError('The approved bundled font is only part of the ESKD journal.')
         if 'EmbeddedFontChunks' in text:
-            raise ValueError('Do not distribute the embedded ASCON font')
+            raise ValueError('Unexpected legacy font payload in ' + script.name)
     actual = {p.relative_to(ROOT).as_posix() for folder in ('scripts', 'config', 'templates')
               for p in (ROOT / folder).rglob('*') if p.is_file() and '__pycache__' not in p.parts}
     if actual != managed:

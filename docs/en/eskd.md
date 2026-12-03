@@ -8,11 +8,11 @@ Creates an ESKD border and title block on the current metric drawing sheet and u
 
 ## Latest release
 
-**V1.46 · 2026-12-03**
+**V1.47 · 2026-12-03**
 
-On a new PC, use a personal copy of the journal containing the same GOST type A Italic face (`v111`). Open a drawing sheet in NX, run that `.cs` and apply the settings. The target PC needs neither a separate TTF nor Python. If NX asks for a restart, save your work, restart it and apply again.
+The public GitHub journal contains the exact GOST type A Italic v111. In the updater select **GitHub**, click **«Проверить» (Check)**, select **«ЕСКД» (ESKD)** and click **«Применить выбранное» (Apply selected)**. No sign-in, separate TTF or personal journal is needed.
 
-On first use the journal verifies the font in memory and installs it for the current Windows user. Subsequent public updater versions find that installed copy. GitHub does not distribute the font itself. [Build a personal journal from your own font](configuration.md#build-a-personal-journal).
+Then open a drawing sheet in NX and run ESKD as usual. On **«Применить» (Apply)** the journal verifies the embedded font and installs it for the current Windows user, or reuses an identical copy. If NX asks for a restart, save your work, restart NX and run ESKD again. [Font and INI settings](configuration.md#bundled-font).
 
 ## Existing drawings
 
@@ -54,8 +54,8 @@ Cancel leaves the drawing unchanged. Successful choices are stored in `LastUsed`
 
 ## Configuration and limits
 
-Use `NX_ESKD_Settings.ini` beside the script. A personal journal can supply the exact font internally. The public build needs an installed or separately supplied compatible copy. See [font setup and requirements](configuration.md#external-font) and [third-party notices](../../THIRD_PARTY_NOTICES.en.md).
+Keep `NX_ESKD_Settings.ini` beside the script. The font comes inside the GitHub journal. See [font setup](configuration.md#bundled-font) and [third-party notices](../../THIRD_PARTY_NOTICES.en.md).
 
 Cleanup also deletes loose labels and lines within the old title/auxiliary areas. Script-created technical requirements are handled separately; dimensions and view geometry are not deleted. A single Undo operation restores the drawing changes.
 
-The script accepts compatible `NX_ESKD_GOST_A_Italic_v111.ttf` or the earlier `NX_ESKD_GOST_A_Italic_v110.ttf`; it repairs and installs `v111` automatically when given `v110`. If the public journal finds neither compatible file, formatting does not proceed. After updating, apply ESKD formatting to the drawing before using [PDF exporter V1.13](export-pdf.md). If NX requests a restart, save your work, restart NX and apply ESKD again. Previously created PDFs must be exported again. Automatic formatting does not verify the engineering correctness of dimensions, technical requirements or drawing layout.
+After updating, apply ESKD formatting to the drawing before using [PDF exporter V1.13](export-pdf.md). If NX requests a restart, save your work, restart NX and apply ESKD again. Previously created PDFs must be exported again. Automatic formatting does not verify the engineering correctness of dimensions, technical requirements or drawing layout.

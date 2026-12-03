@@ -1,7 +1,8 @@
-"""Check font metadata migration without redistributing the external font."""
+"""Check the bundled ESKD font, release packaging and legacy metadata migration."""
 import base64
 import hashlib
 import importlib.util
+import json
 import os
 from pathlib import Path
 import re
@@ -9,11 +10,18 @@ import shutil
 import struct
 import subprocess
 import tempfile
+import threading
 import unittest
-from unittest.mock import patch
 import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def bundled_bytes(source):
+    declaration = re.search(r'private const string BundledFontBase64\s*=([^;]+);', source)
+    if declaration is None:
+        raise AssertionError("No bundled font")
+    return base64.b64decode("".join(re.findall(r'"([^"]+)"', declaration[1])), validate=True)
 
 
 def source_and_recipe():
@@ -57,48 +65,96 @@ def production_method(source, name):
 
 
 class EskdFontRepairTests(unittest.TestCase):
-    def test_recipe_is_bounded_metadata_and_public_source_has_no_font(self):
+    def test_public_journal_contains_approved_v111_without_sidecar(self):
         source, _, recipe = source_and_recipe()
         self.assertLess(len(recipe), 4096)
-        self.assertNotIn("EmbeddedFontChunks", source)
-        self.assertEqual(source.count('private const string PersonalFontBase64 = "";'), 1)
         changes = metadata_changes(recipe, 57764)
         self.assertGreater(len(changes), 0)
         self.assertLess(sum(len(data) for _, data in changes), 2048)
+        data = bundled_bytes(source)
+        self.assertEqual(len(data), 57764)
+        self.assertEqual(zlib.crc32(data), 0x4dd73259)
+        self.assertEqual(hashlib.sha256(data).hexdigest(), "373668d649781dc756f7a623f3e411cb4532f0d51e243e583f4a65fffbee368b")
+        self.assertIn("NX_ESKD_GOST_A_Italic_v111".encode("utf-16-be"), data)
+        self.assertIn("ASCON Ltd. All Rights Reserved.".encode("utf-16-be"), data)
         for suffix in (".ttf", ".otf"):
             self.assertEqual(list((ROOT / "scripts").rglob("*" + suffix)), [])
 
-    def test_personal_file_packager(self):
+    def test_versioned_copy_matches_what_the_public_updater_installs(self):
         spec = importlib.util.spec_from_file_location("pack_eskd", ROOT / "tools/package_eskd_font.py")
         tool = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(tool)
         source, _, _ = source_and_recipe()
-        fake = bytes(range(256)) * 225 + bytes(164)
-        synthetic = re.sub(r'(private const string FontSha256 = ")[a-f0-9]{64}', lambda m: m[1] + hashlib.sha256(fake).hexdigest(), source)
+        font = bundled_bytes(source)
+        slot = tool.verify_public_font(source)
+        for bad in ('""', '"AA=="', '"!?"'):
+            with self.assertRaises(ValueError):
+                tool.verify_public_font(source[:slot.start(1)] + bad + source[slot.end(1):])
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
-            template = directory / "NX_ESKD_Format_GOST_A.cs"
-            template.write_bytes(synthetic.encode("utf-8"))
-            font = directory / "test.ttf"
-            font.write_bytes(fake)
-            with patch.object(tool, "SOURCE", template):
-                with self.assertRaises(ValueError):
-                    tool.package(font, ROOT / "scripts")
-                font.write_bytes(fake[:-1])
-                with self.assertRaises(ValueError):
-                    tool.package(font, directory)
-                self.assertCountEqual(directory.iterdir(), [template, font])
-                font.write_bytes(fake)
-                result = tool.package(font, directory)
-                version = source.splitlines()[1].split(": ")[1]
-                self.assertEqual(result.name, template.stem + "_" + version + ".cs")
-                built = result.read_bytes().decode("utf-8")
-                declaration = re.search(r'private const string PersonalFontBase64\s*=\s*((?:"[A-Za-z0-9+/=]+"\s*\+?\s*)+);', built)
-                self.assertEqual(base64.b64decode("".join(re.findall(r'"([^"]+)"', declaration[1])), validate=True), fake)
-                self.assertEqual(built.replace(declaration[0], tool.SLOT), synthetic)
-                with self.assertRaises(FileExistsError):
-                    tool.package(font, directory)
-                self.assertEqual(template.read_bytes(), synthetic.encode("utf-8"))
+            file = directory / "test.ttf"
+            file.write_bytes(font[:-1])
+            with self.assertRaises(ValueError):
+                tool.package(file, directory)
+            self.assertCountEqual(directory.iterdir(), [file])
+            file.write_bytes(font)
+            with self.assertRaises(ValueError):
+                tool.package(file, ROOT / "scripts")
+            result = tool.package(file, directory)
+            version = source.splitlines()[1].split(": ")[1]
+            self.assertEqual(result.name, tool.SOURCE.stem + "_" + version + ".cs")
+            self.assertEqual(result.read_bytes(), tool.SOURCE.read_bytes())
+            with self.assertRaises(FileExistsError):
+                tool.package(file, directory)
+
+    def test_actual_github_catalog_clean_install_and_upgrade_from_146(self):
+        spec = importlib.util.spec_from_file_location("updater", ROOT / "scripts/NX_Update_Scripts.py")
+        up = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(up)
+        raw_catalog = (ROOT / "manifest.json").read_bytes()
+        entry = next(e for e in json.loads(raw_catalog)["scripts"] if e["id"] == "NX_ESKD_Format_GOST_A")
+        journal = (ROOT / entry["path"]).read_bytes()
+        for upgrade in (False, True):
+            with self.subTest(upgrade=upgrade), tempfile.TemporaryDirectory() as tmp:
+                folder = Path(tmp)
+                installed = folder / entry["file"]
+                ini = folder / entry["config"]["file"]
+                custom = b"[LastUsed]\nDeveloper=keep\n"
+                if upgrade:
+                    old = b'// SCRIPT_VERSION: V1.46\nclass Journal {\nprivate const string SCRIPT_VERSION = "V1.46";\n}\n'
+                    installed.write_bytes(up.pack_script(old, entry["file"]))
+                    ini.write_bytes(custom)
+                calls = []
+
+                def github(url, limit, cancelled=None):
+                    calls.append(url)
+                    if url == up.DEFAULT_MANIFEST_URL:
+                        return raw_catalog
+                    if url == up.RAW_ROOT + entry["path"]:
+                        return journal
+                    if url == up.RAW_ROOT + entry["config"]["path"]:
+                        return (ROOT / entry["config"]["path"]).read_bytes()
+                    raise AssertionError("Unexpected request " + url)
+
+                settings = up.load_settings(str(folder / "NX_Update_Scripts.py"))
+                settings["working_folder"] = tmp
+                def row():
+                    return next(r for r in up.scan_github(settings, threading.Event(), fetcher=github)
+                                if r.get("remote", {}).get("id") == entry["id"])
+                offer = row()
+                self.assertEqual(offer["operation"], "update" if upgrade else "install")
+                self.assertTrue(offer["eligible"])
+                self.assertEqual(calls, [up.DEFAULT_MANIFEST_URL])
+                up.apply_updates([offer], github)
+                payload, metadata, dirty = up.unpack_script(installed.read_bytes())
+                self.assertEqual(payload, journal)
+                self.assertIsNotNone(metadata)
+                self.assertFalse(dirty)
+                self.assertEqual(hashlib.sha256(bundled_bytes(payload.decode())).hexdigest(),
+                                 "373668d649781dc756f7a623f3e411cb4532f0d51e243e583f4a65fffbee368b")
+                self.assertEqual(ini.read_bytes(), custom if upgrade else (ROOT / entry["config"]["path"]).read_bytes())
+                self.assertCountEqual(folder.iterdir(), [installed, ini])
+                self.assertFalse(row()["eligible"])
 
     def test_production_migration_and_rejection(self):
         source, declaration, recipe = source_and_recipe()
@@ -109,7 +165,7 @@ class EskdFontRepairTests(unittest.TestCase):
         for offset, data in metadata_changes(recipe, len(original)):
             target[offset:offset + len(data)] = data
         methods = "\n".join(production_method(source, name) for name in (
-            "ReadFontUInt16", "Crc32", "FontDigestMatches", "TryNormalizeExternalFont", "ApplyFontMetadataRepair", "ReadFont"))
+            "ReadFontUInt16", "Crc32", "FontDigestMatches", "TryNormalizeFont", "ApplyFontMetadataRepair", "ReadBundledFont"))
         constants = "\n".join([
             'private const int FontByteCount = 57764;',
             'private const uint FontCrc32 = 0x%08Xu;' % zlib.crc32(target),
@@ -143,28 +199,26 @@ public static void Main()
     byte[] original = new byte[FontByteCount];
     for (int i = 0; i < original.Length; i++) original[i] = (byte)((i * 73 + 19) & 255);
     byte[] snapshot = (byte[])original.Clone();
-    byte[] fixedBytes = TryNormalizeExternalFont(original);
+    byte[] fixedBytes = TryNormalizeFont(original);
     Require(fixedBytes != null && !Object.ReferenceEquals(original, fixedBytes), "Legacy migration failed");
     Require(FontDigestMatches(fixedBytes, FontSha256), "Wrong target bytes");
-    Require(Object.ReferenceEquals(fixedBytes, TryNormalizeExternalFont(fixedBytes)), "Corrected font was not reused");
-    Func<byte[]> absent = delegate { throw new Exception("Unexpected external font search"); };
-    Require(FontDigestMatches(ReadFont(Convert.ToBase64String(fixedBytes), absent), FontSha256), "Cold install from v111");
-    Require(FontDigestMatches(ReadFont(Convert.ToBase64String(original), absent), FontSha256), "Cold install from v110");
-    Require(Object.ReferenceEquals(fixedBytes, ReadFont("", delegate { return fixedBytes; })), "Public external path");
-    foreach (string corrupt in new string[] { "%!", Convert.ToBase64String(new byte[FontByteCount]) })
+    Require(Object.ReferenceEquals(fixedBytes, TryNormalizeFont(fixedBytes)), "Corrected font was not reused");
+    Require(FontDigestMatches(ReadBundledFont(Convert.ToBase64String(fixedBytes)), FontSha256), "Cold install from v111");
+    Require(FontDigestMatches(ReadBundledFont(Convert.ToBase64String(original)), FontSha256), "Cold install from v110");
+    foreach (string corrupt in new string[] { null, "", "%!", Convert.ToBase64String(new byte[FontByteCount]) })
     {
-        try { ReadFont(corrupt, absent); }
+        try { ReadBundledFont(corrupt); }
         catch (InvalidOperationException) { continue; }
         throw new Exception("Damaged packaged font was accepted");
     }
     for (int i = 0; i < original.Length; i++) Require(original[i] == snapshot[i], "Original bytes changed");
-    Require(TryNormalizeExternalFont(null) == null, "Null accepted");
-    Require(TryNormalizeExternalFont(new byte[FontByteCount - 1]) == null, "Wrong length accepted");
-    Require(TryNormalizeExternalFont(new byte[FontByteCount]) == null, "Unknown bytes accepted");
+    Require(TryNormalizeFont(null) == null, "Null accepted");
+    Require(TryNormalizeFont(new byte[FontByteCount - 1]) == null, "Wrong length accepted");
+    Require(TryNormalizeFont(new byte[FontByteCount]) == null, "Unknown bytes accepted");
     original[FontByteCount - 1] ^= 1;
-    Require(TryNormalizeExternalFont(original) == null, "Damaged source accepted");
+    Require(TryNormalizeFont(original) == null, "Damaged source accepted");
     fixedBytes[FontByteCount - 1] ^= 1;
-    Require(TryNormalizeExternalFont(fixedBytes) == null, "Damaged target accepted");
+    Require(TryNormalizeFont(fixedBytes) == null, "Damaged target accepted");
     Require(!FontDigestMatches(snapshot, new string('0', 64)), "Wrong SHA accepted");
     BadRecipe(snapshot, null);
     BadRecipe(snapshot, new byte[0]);

@@ -22,7 +22,7 @@ https://raw.githubusercontent.com/TonyFoxxxx/NXOpen-SCRIPTS/main/manifest.json
 
 6. Click **«Проверить» (Check)**. This saves the updater settings and reads the catalog; it does not replace working scripts.
 7. Select the scripts to install, click **«Применить выбранное» (Apply selected)**, review the confirmation and wait for completion.
-8. Configure scripts that need your paths or settings before running them.
+8. Configure scripts that need your paths or settings before running them. The ESKD journal already contains its font.
 
 The updater creates its own INI on Check if missing. Initial installation can create missing example INI files for new scripts. Existing settings are retained.
 
