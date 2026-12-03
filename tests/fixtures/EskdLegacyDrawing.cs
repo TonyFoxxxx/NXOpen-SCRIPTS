@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text;
 
 enum Tag { Null = 0 }
 class NXException : Exception {}
@@ -119,6 +120,7 @@ class Session {
 }
 
 class Checks {
+    const string Title="ESKD";
     static SheetStub Sheet=new SheetStub(); static UF U=new UF(); static Session S=new Session();
     static double DimensionArrowHeadLength=3, DimensionArrowAngle=20; const int ToleranceDisplayPrecision=3;
     static List<string> warnings=new List<string>();
@@ -133,6 +135,15 @@ class Checks {
         v.Tag=(Tag)id; v.Name=name; NXOpen.Utilities.NXObjectManager.Objects[v.Tag]=v; Sheet.Views.Add(v); return v;
     }
     static int Scenarios() {
+        string nl=Environment.NewLine;
+        Require(WarningText("OK")=="ESKD"+nl+"OK","unexpected empty warning section");
+        Warnings.Add("Проекция сохранена");
+        AddObjectIssue("B", (Tag)9, "первое"); AddObjectIssue("A", (Tag)3, "единственное");
+        AddObjectIssue("B", (Tag)7, "второе");
+        string grouped=String.Join(nl, new string[] { "ESKD", "Итог", "", "Проекция сохранена", "",
+            "Замечания по объектам:", "A — 1", "B — 2", "", "Подробности:", "A", "tag 3: единственное",
+            "", "B", "tag 9: первое", "tag 7: второе" });
+        Require(WarningText("Итог")==grouped,"warning counts, group order or tag details changed");
         Linear d=Register(new Linear(),1);
         d.Mode.ArrowDisplay=ArrowDisplay.First; d.Arrows.FirstArrowType=ArrowheadType.ClosedSolidArrow;
         d.Arrows.SecondArrowType=ArrowheadType.TickMark;

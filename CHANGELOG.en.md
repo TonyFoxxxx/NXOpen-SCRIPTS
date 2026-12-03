@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-03 — ESKD drawing formatting V1.43
+
+- Fixed the V1.42 journal compiler error on NX installations without a reference to `System.Collections.dll` and the related `>` errors on warning counts. Group names are sorted when displaying warnings. Counts, tags, full details, message order, drawing formatting and INI handling are unchanged.
+
 ## 2026-12-03 — ESKD drawing formatting V1.42
 
 - Fixed verification of arrowheads and three-place precision on existing dimensions. Only displayed ends and applicable formats and tolerances are checked; unconfirmed values are retried against the object and read back.

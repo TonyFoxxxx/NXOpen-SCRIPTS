@@ -8,14 +8,19 @@ Creates an ESKD border and title block on the current metric drawing sheet and u
 
 ## Latest release
 
-**V1.42 · 2026-12-03**
+**V1.43 · 2026-12-03**
+
+- Fixed **Journal syntax error** before the settings menu opened. NX could not resolve `SortedDictionary` and reported related `>` errors when evaluating warning counts. No manual reference to `System.Collections.dll` is needed.
+- The summary and details retain the same group order; messages within each group stay in occurrence order. **Copy all**, drawing formatting and INI handling are unchanged.
+
+Using the same NXOpen 2412 assemblies and no reference to `System.Collections.dll`, the V1.42 error was reproduced and the complete V1.43 journal compiled. Warning text was checked separately. The journal was not run on a drawing in the target NX / Designcenter build. The obsolete surface-finish API warnings in newer NX builds are unrelated to this compilation error.
+
+## Existing drawings
 
 - Existing dimensions are read back from the object after editing. Verification follows the displayed arrow ends and preserves ticks, dots and other special ends. When NX retains the old value, the journal applies one targeted edit and reads the object again.
 - Precision is checked independently of arrows. Decimal linear dimensions use three nominal places; numeric tolerances use three places in the applicable format. Inactive dual dimensions, unused angular tolerance bounds and fractional formats do not have to match decimal precision. Tolerance values and expressions are not replaced.
 - A current non-section view with the requested widths is not rebuilt. If another view cannot update, its edit is rolled back, its name and sheet are reported and the remaining views continue. Sheets containing views retain their projection. The journal does not repair geometry or broken model references.
 - The warnings dialog groups issues and provides scrollable details including object type or view name, sheet, tag and either the unconfirmed values or the NX error. **Copy all** copies the text on request; no diagnostic file is created.
-
-The complete journal was compiled against NXOpen 2412 assemblies. Legacy dimension and failed view update cases are exercised with a simulated API. The actual part and drawing appearance still need to be checked in the target NX / Designcenter.
 
 ## Features
 

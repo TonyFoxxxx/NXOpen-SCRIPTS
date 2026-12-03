@@ -1,9 +1,9 @@
 // NX_ESKD_Format_GOST_A.cs — Оформление чертежа ЕСКД
-// SCRIPT_VERSION: V1.42
-// V1.42: read legacy dimension styles from the object and isolate view updates.
+// SCRIPT_VERSION: V1.43
+// Group and order legacy drawing warnings without an extra journal compiler reference.
 // Repair metadata of the compatible external v110 font to the v111 face.
 // Corrected glyph bounds/metrics preserve outlines and searchable PDF text.
-// Distribution filename: NX_ESKD_Format_GOST_A_V1.42.cs.
+// Distribution filename: NX_ESKD_Format_GOST_A_V1.43.cs.
 // Chamfer separator spacing: h/7 on either side; tolerance precision: 3 places.
 // Apply to part defaults and existing dimensions on every drawing sheet.
 // Delete previous current-sheet frames, title/auxiliary tables and their labels.
@@ -87,7 +87,7 @@ using NXOpen.UF;
 
 public class NX_ESKD_Format_GOST_A
 {
-    private const string SCRIPT_VERSION = "V1.42";
+    private const string SCRIPT_VERSION = "V1.43";
     private static readonly string Title = "ЕСКД: GOST type A Italic — " + SCRIPT_VERSION +
         " — " + Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
     private const string FontName = "NX_ESKD_GOST_A_Italic_v111";
@@ -103,8 +103,8 @@ public class NX_ESKD_Format_GOST_A
     private static int ObjectNumber;
     private static string Prefix;
     private static readonly List<string> Warnings = new List<string>();
-    private static readonly SortedDictionary<string, List<string>> ObjectWarnings =
-        new SortedDictionary<string, List<string>>(StringComparer.Ordinal);
+    private static readonly Dictionary<string, List<string>> ObjectWarnings =
+        new Dictionary<string, List<string>>(StringComparer.Ordinal);
     private static readonly List<Tag> SheetViews = new List<Tag>();
     private static readonly List<Tag> Visible = new List<Tag>();
     private static readonly HashSet<Tag> CreatedFormatObjects = new HashSet<Tag>();
@@ -2712,14 +2712,18 @@ public class NX_ESKD_Format_GOST_A
         foreach (string message in Warnings) text.AppendLine().AppendLine(message);
         if (ObjectWarnings.Count > 0)
         {
+            // Some NX journal hosts do not reference System.Collections.dll.
+            // Sort the group names once for both the summary and its details.
+            List<string> contexts = new List<string>(ObjectWarnings.Keys);
+            contexts.Sort(StringComparer.Ordinal);
             text.AppendLine().AppendLine("Замечания по объектам:");
-            foreach (KeyValuePair<string, List<string>> group in ObjectWarnings)
-                text.AppendLine(group.Key + " — " + group.Value.Count.ToString(CultureInfo.InvariantCulture));
+            foreach (string context in contexts)
+                text.AppendLine(context + " — " + ObjectWarnings[context].Count.ToString(CultureInfo.InvariantCulture));
             text.AppendLine().AppendLine("Подробности:");
-            foreach (KeyValuePair<string, List<string>> group in ObjectWarnings)
+            foreach (string context in contexts)
             {
-                text.AppendLine(group.Key);
-                foreach (string detail in group.Value) text.AppendLine(detail);
+                text.AppendLine(context);
+                foreach (string detail in ObjectWarnings[context]) text.AppendLine(detail);
                 text.AppendLine();
             }
         }
