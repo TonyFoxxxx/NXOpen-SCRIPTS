@@ -1,9 +1,9 @@
 // NX_ESKD_Format_GOST_A.cs — Оформление чертежа ЕСКД
-// SCRIPT_VERSION: V1.43
-// Group and order legacy drawing warnings without an extra journal compiler reference.
+// SCRIPT_VERSION: V1.44
+// Refresh stale views before styling; protect dimensions with unresolved model references.
 // Repair metadata of the compatible external v110 font to the v111 face.
 // Corrected glyph bounds/metrics preserve outlines and searchable PDF text.
-// Distribution filename: NX_ESKD_Format_GOST_A_V1.43.cs.
+// Distribution filename: NX_ESKD_Format_GOST_A_V1.44.cs.
 // Chamfer separator spacing: h/7 on either side; tolerance precision: 3 places.
 // Apply to part defaults and existing dimensions on every drawing sheet.
 // Delete previous current-sheet frames, title/auxiliary tables and their labels.
@@ -87,7 +87,7 @@ using NXOpen.UF;
 
 public class NX_ESKD_Format_GOST_A
 {
-    private const string SCRIPT_VERSION = "V1.43";
+    private const string SCRIPT_VERSION = "V1.44";
     private static readonly string Title = "ЕСКД: GOST type A Italic — " + SCRIPT_VERSION +
         " — " + Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
     private const string FontName = "NX_ESKD_GOST_A_Italic_v111";
@@ -123,7 +123,7 @@ public class NX_ESKD_Format_GOST_A
         bool started = false;
         bool fontInstalled = false;
         string step = "проверка открытого листа";
-        Warnings.Clear(); ObjectWarnings.Clear(); SheetViews.Clear(); Visible.Clear(); ObjectNumber = 0; SettingsPath = "";
+        Warnings.Clear(); ObjectWarnings.Clear(); ResetDimensionLinks(); SheetViews.Clear(); Visible.Clear(); ObjectNumber = 0; SettingsPath = "";
         SiemensTemplateFound = false; Prefix = "";
         CreatedFormatObjects.Clear(); CreatedTables.Clear(); ExpectedCellLineCounts.Clear();
         CharacterSpacingFactor = 1.0; GeneralLineFactor = 1.0; LinePitchBaseRatio = 0.0; LinePitchSlopeRatio = 0.0; StyledSheets = 0; StyledTables = 0; StyledViewLabels = 0; StyledSectionLines = 0; StyledDimensions = 0; StyledSectionLabels = 0;
@@ -171,6 +171,9 @@ public class NX_ESKD_Format_GOST_A
 
             // Use exactly the fields accepted in the unified dialog. No INI write
             // occurs until all drawing changes succeed; Cancel is entirely read-only.
+            // Snapshot before the first write to the drawing, without opening other sheets.
+            step = "чтение исходного состояния размеров";
+            CaptureInitialDimensionLinks(P.Dimensions.ToArray());
             step = "подключение внешнего шрифта GOST type A Italic";
             string installedFontPath = ExternalFontInstaller.Install();
             fontInstalled = true;
@@ -248,6 +251,8 @@ public class NX_ESKD_Format_GOST_A
             AuditFinalSectionHatches();
             step = "проверка текста основной надписи";
             AuditCreatedTableText();
+            step = "проверка привязок обработанных размеров";
+            VerifyWatchedDimensionLinks();
 
             // A persistence problem must not undo a successfully formatted drawing.
             // No LastUsed update is attempted on Cancel or an NX formatting failure.
@@ -277,7 +282,7 @@ public class NX_ESKD_Format_GOST_A
             return;
         }
 
-        if (Warnings.Count > 0 || ObjectWarnings.Count > 0)
+        if (Warnings.Count > 0 || ObjectWarnings.Count > 0 || DeferredDimensionCount > 0)
             ShowDrawingMessage(false, "Оформление завершено с замечаниями. Листов обработано: " + StyledSheets +
                 ". Размеров с подтверждённым стилем: " + StyledDimensions + ".");
 
@@ -1030,46 +1035,113 @@ public class NX_ESKD_Format_GOST_A
         }
         foreach (Tag tag in tags)
         {
-            string context = "Толщины линий вида, лист «" + sheetName + "»";
-            Session.UndoMarkId local = default(Session.UndoMarkId);
-            bool marked = false;
+            string context = "Вид, лист «" + sheetName + "»";
+            bool section, stale;
             try
             {
-                DraftingView view = NXOpen.Utilities.NXObjectManager.Get(tag) as DraftingView;
-                if (view == null || view.IsDecoration || view.IsSlave) continue;
-                context = "Вид «" + view.Name + "», лист «" + sheetName + "»";
-                bool changeVisible = view.Style.VisibleLines.VisibleWidth != widths.Contour;
-                bool changeHidden = view.Style.HiddenLines.HiddenlineWidth != widths.ThinView;
-                bool section = view is SectionView;
-                // The existing geometry pass updates sections once. For other views,
-                // do not rebuild a current view just to reapply the same widths.
-                if (!changeVisible && !changeHidden && (section || !view.IsOutOfDate)) continue;
-                local = S.SetUndoMark(Session.MarkVisibility.Invisible, "Оформление вида ЕСКД");
-                marked = true;
-                if (changeVisible || changeHidden)
-                {
-                    if (changeVisible) view.Style.VisibleLines.VisibleWidth = widths.Contour;
-                    if (changeHidden) view.Style.HiddenLines.HiddenlineWidth = widths.ThinView;
-                    view.Commit();
-                }
-                view = (DraftingView)NXOpen.Utilities.NXObjectManager.Get(tag);
-                if (!section && view.IsOutOfDate)
-                {
-                    U.Draw.UpdateOneView(sheetTag, tag);
-                    view = (DraftingView)NXOpen.Utilities.NXObjectManager.Get(tag);
-                    if (view.IsOutOfDate) throw new InvalidOperationException("Вид остался Out of Date (не обновлён).");
-                }
-                if (view.Style.VisibleLines.VisibleWidth != widths.Contour || view.Style.HiddenLines.HiddenlineWidth != widths.ThinView)
-                    throw new InvalidOperationException("NX не сохранил заданные толщины линий вида.");
+                DraftingView v = (DraftingView)NXOpen.Utilities.NXObjectManager.Get(tag);
+                if (v.IsDecoration || v.IsSlave) continue;
+                context = "Вид «" + v.Name + "», лист «" + sheetName + "»";
+                section = v is SectionView;
+                stale = !section && v.IsOutOfDate;
             }
-            catch (Exception ex)
+            catch (Exception ex) { AddStyleWarning(context, tag, ex); continue; }
+
+            // On an old drawing Commit can try to rebuild the view itself (NX 731018).
+            // Resolve the model first. A later cosmetic failure must not undo that refresh.
+            Action refresh = delegate { UpdateOneViewChecked(sheetTag, tag); };
+            if (stale && TryViewStep(tag, context, "обновление исходного вида до оформления", refresh) != ViewStep.Done) continue;
+
+            bool visible, hidden;
+            try
             {
-                if (marked) S.UndoToMark(local, null); // If rollback fails, the outer transaction must handle it.
-                AddStyleWarning(context + (marked ? ": попытка изменения вида отменена" : ": не удалось прочитать вид") +
-                    ". Проверьте исходную модель и обновите этот вид в NX", tag, ex);
+                DraftingView v = (DraftingView)NXOpen.Utilities.NXObjectManager.Get(tag);
+                visible = v.Style.VisibleLines.VisibleWidth != widths.Contour;
+                hidden = v.Style.HiddenLines.HiddenlineWidth != widths.ThinView;
             }
-            finally { if (marked) S.DeleteUndoMark(local, null); }
+            catch (Exception ex) { AddStyleWarning(context, tag, ex); continue; }
+            if (!visible && !hidden) continue;
+            Action writeWidths = delegate
+            {
+                DraftingView v = (DraftingView)NXOpen.Utilities.NXObjectManager.Get(tag);
+                bool changeVisible = v.Style.VisibleLines.VisibleWidth != widths.Contour;
+                bool changeHidden = v.Style.HiddenLines.HiddenlineWidth != widths.ThinView;
+                if (!changeVisible && !changeHidden) return;
+                if (changeVisible) v.Style.VisibleLines.VisibleWidth = widths.Contour;
+                if (changeHidden) v.Style.HiddenLines.HiddenlineWidth = widths.ThinView;
+                v.Commit();
+                v = (DraftingView)NXOpen.Utilities.NXObjectManager.Get(tag);
+                // Sections are updated by the existing dedicated geometry pass.
+                if (!section && v.IsOutOfDate) v = UpdateOneViewChecked(sheetTag, tag);
+                if (v.Style.VisibleLines.VisibleWidth != widths.Contour || v.Style.HiddenLines.HiddenlineWidth != widths.ThinView)
+                    throw new InvalidOperationException("NX не сохранил заданные толщины линий вида.");
+            };
+            // Only a regular view that claimed to be current gets one forced refresh on 731018.
+            if (TryViewStep(tag, context, "запись и проверка толщин линий", writeWidths, !stale && !section)
+                != ViewStep.NeedsRefresh) continue;
+            if (TryViewStep(tag, context, "обновление исходного вида после ошибки NX 731018", refresh) == ViewStep.Done)
+                TryViewStep(tag, context, "повторная запись толщин после ошибки NX 731018", writeWidths);
         }
+    }
+
+    private static DraftingView UpdateOneViewChecked(Tag sheetTag, Tag tag)
+    {
+        U.Draw.UpdateOneView(sheetTag, tag);
+        DraftingView fresh = (DraftingView)NXOpen.Utilities.NXObjectManager.Get(tag);
+        if (fresh.IsOutOfDate) throw new InvalidOperationException("Вид остался Out of Date (не обновлён).");
+        return fresh;
+    }
+
+    private enum ViewStep { Done, Failed, NeedsRefresh }
+
+    private static ViewStep TryViewStep(Tag tag, string context, string stage, Action action, bool retryOnUpdateError = false)
+    {
+        Session.UndoMarkId mark = default(Session.UndoMarkId);
+        bool marked = false;
+        try
+        {
+            mark = S.SetUndoMark(Session.MarkVisibility.Invisible, stage); marked = true;
+            action();
+            return ViewStep.Done;
+        }
+        catch (Exception ex)
+        {
+            if (marked)
+            {
+                try { S.UndoToMark(mark, null); }
+                catch (Exception undo)
+                {
+                    throw new InvalidOperationException(context + ", этап: " + stage +
+                        ". Не удалось отменить изменение вида. Исходная ошибка: " + ExplainException(ex), undo);
+                }
+            }
+            NXException nx = ex as NXException;
+            if (marked && retryOnUpdateError && nx != null && nx.ErrorCode == 731018) return ViewStep.NeedsRefresh;
+            AddObjectIssue(context, tag, "Этап: " + stage + ". " +
+                (marked ? "Изменения этого этапа отменены." : "Изменения этого этапа не начаты.") +
+                "\n" + ViewModelStatus(tag) +
+                "\nПроверьте исходную модель и выполните Update Views (Обновить виды) для этого вида.\n" + ExplainException(ex));
+            return ViewStep.Failed;
+        }
+        finally { if (marked) S.DeleteUndoMark(mark, null); }
+    }
+
+    private static string ViewModelStatus(Tag tag)
+    {
+        string source;
+        try { U.Draw.GetViewModelViewPart(tag, out source); }
+        catch (Exception ex) { return "Ссылка на исходную модель недоступна: " + ex.Message; }
+        if (String.IsNullOrWhiteSpace(source)) return "NX не вернул имя исходной модели вида.";
+        string state;
+        try
+        {
+            // UF_PART_is_loaded: 0 not loaded, 1 fully loaded, 2 partially loaded.
+            int code = U.Part.IsLoaded(source);
+            state = code == 0 ? "не загружена в сеансе" : code == 1 ? "полностью загружена" :
+                code == 2 ? "загружена частично" : "статус загрузки не определён (код " + code + ")";
+        }
+        catch (Exception ex) { state = "статус загрузки недоступен: " + ex.Message; }
+        return "Исходная модель вида: «" + source + "» — " + state + ".";
     }
 
     private static void SetNativeThinLine(Tag tag, int parameterIndex)
@@ -1458,6 +1530,99 @@ public class NX_ESKD_Format_GOST_A
             return states.Count == 0 ? "" : "Состояние NX: " + String.Join(", ", states.ToArray()) + ". ";
         }
         catch (Exception) { return ""; } // The original, specific mismatch is still reported.
+    }
+
+    private sealed class DimensionLinkFailure : InvalidOperationException
+    {
+        public DimensionLinkFailure(string message, Exception inner) : base(message, inner) { }
+    }
+
+    private static readonly Dictionary<Tag, bool> InitialRetention = new Dictionary<Tag, bool>();
+    private static readonly Dictionary<Tag, string> WatchedDimensions = new Dictionary<Tag, string>();
+    private static readonly Dictionary<string, Dictionary<string, List<string>>> DeferredDimensions =
+        new Dictionary<string, Dictionary<string, List<string>>>(StringComparer.Ordinal);
+    private static int DeferredDimensionCount;
+
+    private static void ResetDimensionLinks()
+    {
+        InitialRetention.Clear(); WatchedDimensions.Clear(); DeferredDimensions.Clear(); DeferredDimensionCount = 0;
+    }
+
+    private static void CaptureInitialDimensionLinks(Dimension[] dimensions)
+    {
+        foreach (Dimension d in dimensions)
+        {
+            if (d == null) continue;
+            try { InitialRetention[d.Tag] = d.IsRetained; }
+            catch (NXException) { } // Unknown is distinct from an initially good link.
+        }
+    }
+
+    private static DimensionLinkFailure LostDimensionLink(Tag tag, string sheet)
+    {
+        return new DimensionLinkFailure("Размер tag " + tag + ", лист «" + sheet +
+            "»: во время этого запуска NX изменил состояние на Retained (потеря привязки).", null);
+    }
+
+    private static bool DeferIfRetained(Dimension d, string sheet)
+    {
+        Tag tag = d.Tag;
+        if (!d.IsRetained) { WatchedDimensions[tag] = sheet; return false; }
+        bool initial;
+        bool known = InitialRetention.TryGetValue(tag, out initial);
+        if ((known && !initial) || WatchedDimensions.ContainsKey(tag)) throw LostDimensionLink(tag, sheet);
+        Dictionary<string, List<string>> kinds;
+        if (!DeferredDimensions.TryGetValue(sheet, out kinds))
+            DeferredDimensions.Add(sheet, kinds = new Dictionary<string, List<string>>(StringComparer.Ordinal));
+        string kind = d.GetType().Name;
+        List<string> notes;
+        if (!kinds.TryGetValue(kind, out notes)) kinds.Add(kind, notes = new List<string>());
+        notes.Add(tag.ToString() + (known ? "" : " (исходное состояние не прочитано)"));
+        DeferredDimensionCount++;
+        return true;
+    }
+
+    private static void RequireLiveAssociation(Tag tag, string sheet)
+    {
+        bool retained;
+        try { retained = LiveDimension(tag).IsRetained; }
+        catch (Exception ex)
+        {
+            throw new DimensionLinkFailure("Лист «" + sheet + "»: не удалось проверить ранее доступный размер tag " + tag + ".", ex);
+        }
+        if (retained) throw LostDimensionLink(tag, sheet);
+    }
+
+    private static void TrackCommittedDimension(Tag oldTag, Tag liveTag, string sheet)
+    {
+        RequireLiveAssociation(liveTag, sheet);
+        if (oldTag != liveTag) WatchedDimensions.Remove(oldTag);
+        WatchedDimensions[liveTag] = sheet;
+    }
+
+    private static void VerifyWatchedDimensionLinks()
+    {
+        foreach (KeyValuePair<Tag, string> d in WatchedDimensions) RequireLiveAssociation(d.Key, d.Value);
+    }
+
+    private static void AppendDeferredDimensions(StringBuilder text)
+    {
+        if (DeferredDimensionCount == 0) return;
+        text.AppendLine().AppendLine("Оформление отложено: размеры Retained (без действующей привязки) — " +
+            DeferredDimensionCount + ". Они не входят в число размеров с подтверждённым стилем.");
+        List<string> sheets = new List<string>(DeferredDimensions.Keys); sheets.Sort(StringComparer.Ordinal);
+        foreach (string sheet in sheets)
+        {
+            Dictionary<string, List<string>> kinds = DeferredDimensions[sheet];
+            List<string> names = new List<string>(kinds.Keys); names.Sort(StringComparer.Ordinal);
+            int count = 0; foreach (string name in names) count += kinds[name].Count;
+            text.AppendLine("Лист «" + sheet + "» — " + count + ":");
+            foreach (string name in names)
+                text.AppendLine("  " + name + " — " + kinds[name].Count + "; tag: " + String.Join(", ", kinds[name].ToArray()));
+        }
+        text.AppendLine("Без отдельной пометки NX показывал Retained уже перед этим запуском.");
+        text.AppendLine("Проверьте исходную модель и выполните Update Views (Обновить виды). Если размер остался Retained, " +
+            "укажите правильные элементы в Edit Associativity (Изменить привязки) или в редакторе размера и повторите ЕСКД.");
     }
 
     private static bool SectionLabelStyleMatches(ViewSectionLabelBuilder b)
@@ -2710,6 +2875,7 @@ public class NX_ESKD_Format_GOST_A
     {
         StringBuilder text = new StringBuilder(Title).AppendLine().AppendLine(headline);
         foreach (string message in Warnings) text.AppendLine().AppendLine(message);
+        AppendDeferredDimensions(text);
         if (ObjectWarnings.Count > 0)
         {
             // Some NX journal hosts do not reference System.Collections.dll.
@@ -2877,6 +3043,11 @@ public class NX_ESKD_Format_GOST_A
                             processed.Add(tag); count++;
                             continue;
                         }
+                        if (isDimension && DeferIfRetained((Dimension)a, sheetName))
+                        {
+                            processed.Add(tag);
+                            continue; // No style builder, precision write, tolerance conversion or guessed replacement.
+                        }
                         DimensionTargets target = isDimension ? new DimensionTargets((Dimension)a) : null;
                         Tag updatedTag = tag;
                         EditSettingsBuilder b = P.SettingsManager.CreateAnnotationEditSettingsBuilder(
@@ -2898,6 +3069,7 @@ public class NX_ESKD_Format_GOST_A
                         if (fresh == null) throw new InvalidOperationException("Не удалось перечитать аннотацию.");
                         if (isDimension)
                         {
+                            TrackCommittedDimension(tag, updatedTag, sheetName);
                             List<string> differences = CheckExistingDimension(updatedTag, target);
                             EditSettingsBuilder check = null;
                             try
@@ -2930,6 +3102,7 @@ public class NX_ESKD_Format_GOST_A
                         count++;
                     }
                     catch (LocalUndoFailure) { throw; }
+                    catch (DimensionLinkFailure) { throw; }
                     catch (Exception ex) { AddStyleWarning(context, tag, ex); }
                 }
                 foreach (ExistingTable table in ExistingTables())

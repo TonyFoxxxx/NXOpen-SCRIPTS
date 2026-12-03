@@ -2,6 +2,11 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-03 — ESKD drawing formatting V1.44
+
+- Out-of-date regular views update before line widths are written. If NX reports a current view but raises 731018 during styling, the journal rolls back that edit, updates only that view and retries once. Failed steps identify the source model and its load state when NX provides them.
+- Dimensions still marked Retained keep their values, tolerances and references. They are listed separately by sheet and type. If a checked live reference is lost during the run, the journal rolls back the formatting operation.
+
 ## 2026-12-03 — ESKD drawing formatting V1.43
 
 - Fixed the V1.42 journal compiler error on NX installations without a reference to `System.Collections.dll` and the related `>` errors on warning counts. Group names are sorted when displaying warnings. Counts, tags, full details, message order, drawing formatting and INI handling are unchanged.

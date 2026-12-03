@@ -8,16 +8,19 @@ Creates an ESKD border and title block on the current metric drawing sheet and u
 
 ## Latest release
 
-**V1.43 · 2026-12-03**
+**V1.44 · 2026-12-03**
 
-- Fixed **Journal syntax error** before the settings menu opened. NX could not resolve `SortedDictionary` and reported related `>` errors when evaluating warning counts. No manual reference to `System.Collections.dll` is needed.
-- The summary and details retain the same group order; messages within each group stay in occurrence order. **Copy all**, drawing formatting and INI handling are unchanged.
+- Regular stale views update in a separate step before line widths change. If NX considered the view current but raised 731018 while styling it, the journal rolls back that edit, updates only that view and retries the width change once. A failed width edit does not undo an earlier successful view update.
+- A failed step reports the view, sheet, NX error and, where available, the source model recorded by NX and its load state in the session. The journal does not load or substitute the source part.
+- Dimensions still marked **Retained** are not edited. The dialog lists their counts and tags by sheet and type. If a previously checked live dimension becomes retained during formatting, the journal rolls back the run.
 
-Using the same NXOpen 2412 assemblies and no reference to `System.Collections.dll`, the V1.42 error was reproduced and the complete V1.43 journal compiled. Warning text was checked separately. The journal was not run on a drawing in the target NX / Designcenter build. The obsolete surface-finish API warnings in newer NX builds are unrelated to this compilation error.
+The complete journal compiled against NXOpen 2412 without a reference to `System.Collections.dll`. Refresh order, local rollback and dimension handling were exercised with test objects. The user's PRT has not been run in NX / Designcenter 2606.
 
 ## Existing drawings
 
-- Existing dimensions are read back from the object after editing. Verification follows the displayed arrow ends and preserves ticks, dots and other special ends. When NX retains the old value, the journal applies one targeted edit and reads the object again.
+- Select the affected view and run **Update Views**. If it fails, check the source part identified by NX. “Not loaded in this session” does not mean that the file is missing.
+- If a dimension remains Retained, use **Edit Associativity** or open its dimension editor and select the geometry intended by the design. Check the measurement and run the journal again. An **Out of Date** flag alone does not exclude a dimension from styling.
+- Existing dimensions with live references are read back from the object after editing. Verification follows the displayed arrow ends and preserves ticks, dots and other special ends. When NX retains the old value, the journal applies one targeted edit and reads the object again.
 - Precision is checked independently of arrows. Decimal linear dimensions use three nominal places; numeric tolerances use three places in the applicable format. Inactive dual dimensions, unused angular tolerance bounds and fractional formats do not have to match decimal precision. Tolerance values and expressions are not replaced.
 - A current non-section view with the requested widths is not rebuilt. If another view cannot update, its edit is rolled back, its name and sheet are reported and the remaining views continue. Sheets containing views retain their projection. The journal does not repair geometry or broken model references.
 - The warnings dialog groups issues and provides scrollable details including object type or view name, sheet, tag and either the unconfirmed values or the NX error. **Copy all** copies the text on request; no diagnostic file is created.
