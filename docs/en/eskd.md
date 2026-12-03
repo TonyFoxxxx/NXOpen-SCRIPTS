@@ -8,16 +8,15 @@ Creates an ESKD border and title block on the current metric drawing sheet and u
 
 ## Latest release
 
-**V1.45 · 2026-12-03**
+**V1.46 · 2026-12-03**
 
-- If the part has dimensions, the journal temporarily delays implicit view updates and verifies that the original setting is restored before committing the result. It does not reopen the active sheet.
-- A sheet with an out-of-date view keeps the existing view geometry, line widths, section lines, hatching and view labels. The journal redraws the display rather than forcing a sheet or view rebuild. This applies to that sheet; the current sheet can still get its border and title block. Part defaults and eligible dimensions remain available.
-- A previously current section that goes stale immediately after its own section line was edited completes its regular update. The journal checks its background, widths and dimension links. Sections already stale before the edit do not qualify.
-- On a protected sheet, each live dimension gets its own undo mark. If editing it breaks a previously observed link, even on a different dimension, the journal undoes the edit and checks the links before continuing. If restoration cannot be verified, it stops, requests a whole-run undo and compares the original dimension states. Warnings identify the sheet, view, step or dimension involved.
+On a new PC, use a personal copy of the journal containing the same GOST type A Italic face (`v111`). Open a drawing sheet in NX, run that `.cs` and apply the settings. The target PC needs neither a separate TTF nor Python. If NX asks for a restart, save your work, restart it and apply again.
 
-The complete C# journal compiled against NXOpen 2412 without referencing `System.Collections.dll`. Automated scenarios reproduced an update that left a view stale and changed a live dimension to Retained. They also exercised incomplete undo and restoration of the update preference. No actual customer PRT was tested in NX / Designcenter 2606.
+On first use the journal verifies the font in memory and installs it for the current Windows user. Subsequent public updater versions find that installed copy. GitHub does not distribute the font itself. [Build a personal journal from your own font](configuration.md#build-a-personal-journal).
 
 ## Existing drawings
+
+On dimensioned parts, the journal temporarily delays implicit view updates and restores the original setting on exit. A sheet with a stale view retains its view geometry, sections and hatching. If editing a dimension breaks a known link, the journal undoes that edit and checks the links. If it cannot verify their restoration, it rolls back the run.
 
 - You can run the journal without manually updating a stale view. To repair its geometry separately, select only the affected view and run **Update Views**. If it fails, check the source part identified by NX. “Not loaded in this session” does not mean that the file is missing.
 - If a dimension remains Retained, use **Edit Associativity** or open its dimension editor and select the geometry intended by the design. Check the measurement and run the journal again. An **Out of Date** flag alone does not exclude a dimension from styling.
@@ -55,8 +54,8 @@ Cancel leaves the drawing unchanged. Successful choices are stored in `LastUsed`
 
 ## Configuration and limits
 
-Use `NX_ESKD_Settings.ini` beside the script. The exact compatible external font is required; it is not bundled. See [font setup and requirements](configuration.md#external-font) and [third-party notices](../../THIRD_PARTY_NOTICES.en.md).
+Use `NX_ESKD_Settings.ini` beside the script. A personal journal can supply the exact font internally. The public build needs an installed or separately supplied compatible copy. See [font setup and requirements](configuration.md#external-font) and [third-party notices](../../THIRD_PARTY_NOTICES.en.md).
 
 Cleanup also deletes loose labels and lines within the old title/auxiliary areas. Script-created technical requirements are handled separately; dimensions and view geometry are not deleted. A single Undo operation restores the drawing changes.
 
-The script accepts compatible `NX_ESKD_GOST_A_Italic_v111.ttf` or the earlier `NX_ESKD_GOST_A_Italic_v110.ttf`; it repairs and installs `v111` automatically when given `v110`. If neither compatible font is available, formatting does not proceed. After updating, apply ESKD formatting to the drawing before using [PDF exporter V1.13](export-pdf.md). If NX requests a restart, save your work, restart NX and apply ESKD again. Previously created PDFs must be exported again. Automatic formatting does not verify the engineering correctness of dimensions, technical requirements or drawing layout.
+The script accepts compatible `NX_ESKD_GOST_A_Italic_v111.ttf` or the earlier `NX_ESKD_GOST_A_Italic_v110.ttf`; it repairs and installs `v111` automatically when given `v110`. If the public journal finds neither compatible file, formatting does not proceed. After updating, apply ESKD formatting to the drawing before using [PDF exporter V1.13](export-pdf.md). If NX requests a restart, save your work, restart NX and apply ESKD again. Previously created PDFs must be exported again. Automatic formatting does not verify the engineering correctness of dimensions, technical requirements or drawing layout.

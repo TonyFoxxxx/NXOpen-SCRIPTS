@@ -1,16 +1,17 @@
 // NX_ESKD_Format_GOST_A.cs — Оформление чертежа ЕСКД
-// SCRIPT_VERSION: V1.45
+// SCRIPT_VERSION: V1.46
+// A personal one-file copy can install the same verified v111 face on a new PC.
 // Format dimensioned sheets with stale views without forcing their geometry to rebuild.
 // Repair metadata of the compatible external v110 font to the v111 face.
 // Corrected glyph bounds/metrics preserve outlines and searchable PDF text.
-// Distribution filename: NX_ESKD_Format_GOST_A_V1.45.cs.
+// Distribution filename: NX_ESKD_Format_GOST_A_V1.46.cs.
 // Chamfer separator spacing: h/7 on either side; tolerance precision: 3 places.
 // Apply to part defaults and existing dimensions on every drawing sheet.
 // Delete previous current-sheet frames, title/auxiliary tables and their labels.
 // Material grade and standard use explicit wrapped lines before reducing text.
 // Upper duplicate designation stays horizontal on every supported sheet.
 // Title cells wrap first, then reduce text size; native fitting prevents overflow hashes.
-// Public edition: external authorized font; font bytes are not distributed.
+// The public source contains no font data; it can reuse an installed compatible face.
 // Working filename: NX_ESKD_Format_GOST_A.cs (constant across updates).
 // Designation and name start from the current part filename on every launch.
 // Saved sheet attributes and INI LastUsed values cannot override these two fields.
@@ -87,7 +88,7 @@ using NXOpen.UF;
 
 public class NX_ESKD_Format_GOST_A
 {
-    private const string SCRIPT_VERSION = "V1.45";
+    private const string SCRIPT_VERSION = "V1.46";
     private static readonly string Title = "ЕСКД: GOST type A Italic — " + SCRIPT_VERSION +
         " — " + Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
     private const string FontName = "NX_ESKD_GOST_A_Italic_v111";
@@ -176,11 +177,11 @@ public class NX_ESKD_Format_GOST_A
             step = "чтение исходного состояния размеров";
             Dimension[] startingDimensions = P.Dimensions.ToArray();
             CaptureInitialDimensionLinks(startingDimensions);
-            step = "подключение внешнего шрифта GOST type A Italic";
-            string installedFontPath = ExternalFontInstaller.Install();
+            step = "подключение шрифта GOST type A Italic";
+            string installedFontPath = FontInstaller.Install();
             fontInstalled = true;
             step = "настройка каталога шрифтов NX";
-            string nxFontDirectory = ExternalFontInstaller.ConfigureNxFontDirectory(installedFontPath);
+            string nxFontDirectory = FontInstaller.ConfigureNxFontDirectory(installedFontPath);
 
             mark = S.SetUndoMark(Session.MarkVisibility.Visible, Title);
             started = true;
@@ -5685,12 +5686,14 @@ public class NX_ESKD_Format_GOST_A
     // Internal family name matches InstalledStem; the only face has Regular style metadata.
     // It is visually inclined by the original outlines, without synthetic italics.
     // Bounds and horizontal bearings are repaired without altering glyph programs.
-    // The repair recipe contains metadata only; the external font is still required.
+    // The public repair recipe contains metadata only.
     // Original SHA-256: 2dc556a737c16eb93f0776b753a58f123fbadaff8aea5d00e1fad8008e09f3bd
     // Repaired SHA-256: 373668d649781dc756f7a623f3e411cb4532f0d51e243e583f4a65fffbee368b
     // https://learn.microsoft.com/windows/win32/api/wingdi/nf-wingdi-getfontdata
-    private static class ExternalFontInstaller
+    private static class FontInstaller
     {
+        // Filled only in a personal copy. Never put font bytes in the public repository.
+        private const string PersonalFontBase64 = "";
         private const string InstalledStem = "NX_ESKD_GOST_A_Italic_v111";
         private const string FontSha256 = "373668d649781dc756f7a623f3e411cb4532f0d51e243e583f4a65fffbee368b";
         private const string LegacyFontSha256 = "648fa9e071903291a0e707312aa44f1f4638309440087363ff752989eb9e0c7b";
@@ -5746,11 +5749,9 @@ public class NX_ESKD_Format_GOST_A
         public static string Install()
         {
             if (Environment.OSVersion.Platform != PlatformID.Win32NT)
-                throw new InvalidOperationException("Подключение внешнего шрифта рассчитано на Windows.");
+                throw new InvalidOperationException("Подключение шрифта ЕСКД рассчитано на Windows.");
 
-            byte[] fontBytes = ReadExternalFont();
-            if (fontBytes.Length != FontByteCount || Crc32(fontBytes) != FontCrc32 || !FontDigestMatches(fontBytes, FontSha256))
-                throw new InvalidOperationException("Файл шрифта не соответствует ожидаемой редакции.");
+            byte[] fontBytes = ReadFont(PersonalFontBase64, ReadExternalFont);
 
             string localData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (String.IsNullOrEmpty(localData))
@@ -5766,7 +5767,7 @@ public class NX_ESKD_Format_GOST_A
                 // A process-private registration takes precedence over another file
                 // with the same family name. It remains needed until NX exits.
                 if (AddFontResourceExW(path, FrPrivate, IntPtr.Zero) == 0)
-                    throw new InvalidOperationException("Windows не смог подключить внешний шрифт к NX.");
+                    throw new InvalidOperationException("Windows не смог подключить шрифт ЕСКД к NX.");
                 AppDomain.CurrentDomain.SetData(LoadedMarker, path);
             }
 
@@ -6059,6 +6060,22 @@ public class NX_ESKD_Format_GOST_A
             "zKsAATLMrwABMsyzAAEyzLcAATXMuwABNszXAAE2zOcAATXM6wABNszvAAE1zPMAATXM+wABNcz/AAEAzQcAATXNCwABGc0TAAE2zScAAZbNKwABMs0vAAEy" +
             "zTMAATLNNwABNc07AAE2zT4AAv/+zUMAAWjNTwABOdwYAAEx3M0AATE=";
 
+        // Do not look at the machine's files if this copy already supplies its font.
+        private static byte[] ReadFont(string packaged, Func<byte[]> readExternal)
+        {
+            if (String.IsNullOrEmpty(packaged)) return readExternal();
+            byte[] bytes;
+            try { bytes = Convert.FromBase64String(packaged); }
+            catch (FormatException ex)
+            {
+                throw new InvalidOperationException("Повреждены встроенные данные шрифта. Заново скопируйте персональный файл журнала.", ex);
+            }
+            byte[] verified = TryNormalizeExternalFont(bytes);
+            if (verified == null)
+                throw new InvalidOperationException("Встроенный шрифт не совпадает с проверенной редакцией. Заново скопируйте персональный файл журнала.");
+            return verified;
+        }
+
         // The public package does not redistribute the ASCON font. Reuse only
         // an authorized external copy: accept v111 or repair the exact v110 revision.
         private static byte[] ReadExternalFont()
@@ -6099,9 +6116,9 @@ public class NX_ESKD_Format_GOST_A
                 }
             }
             throw new InvalidOperationException("Нужен совместимый внешний шрифт " + InstalledStem + ".ttf или " + LegacyStem + ".ttf.\n" +
-                "Шрифт не входит в публичный комплект. Используйте разрешённую вам копию из прежней установки " +
-                "или обратитесь к автору. Произвольный шрифт с похожим названием не подходит.\n" +
-                "Положите совместимый файл рядом со скриптом и запустите журнал снова. См. docs/configuration.md.");
+                "В этой публичной копии шрифт не встроен. Если у вас есть персональный журнал со шрифтом, " +
+                "один раз примените его под текущей учётной записью Windows. Затем заработает и публичная версия.\n" +
+                "Также можно положить разрешённую вам копию совместимого TTF рядом со скриптом и запустить его снова. См. docs/configuration.md.");
         }
     }
 

@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-03 — ESKD drawing formatting V1.46
+
+- A personal journal can carry a verified v111 or compatible v110 font. It installs v111 for the current Windows user without a separate TTF; future public updates reuse it. The public source and updater still ship no font. A local packaging tool creates just the requested journal outside the checkout.
+
 ## 2026-12-03 — ESKD drawing formatting V1.45
 
 - Stale views on dimensioned drawings no longer have to rebuild to format dimensions and the current sheet. Implicit view updates are temporarily delayed; the original setting is checked on exit. Sheet curves recognized as dimension references are excluded from loose template cleanup.

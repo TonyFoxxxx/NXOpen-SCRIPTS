@@ -1,6 +1,7 @@
 """Check font metadata migration without redistributing the external font."""
 import base64
 import hashlib
+import importlib.util
 import os
 from pathlib import Path
 import re
@@ -9,6 +10,7 @@ import struct
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -59,11 +61,44 @@ class EskdFontRepairTests(unittest.TestCase):
         source, _, recipe = source_and_recipe()
         self.assertLess(len(recipe), 4096)
         self.assertNotIn("EmbeddedFontChunks", source)
+        self.assertEqual(source.count('private const string PersonalFontBase64 = "";'), 1)
         changes = metadata_changes(recipe, 57764)
         self.assertGreater(len(changes), 0)
         self.assertLess(sum(len(data) for _, data in changes), 2048)
         for suffix in (".ttf", ".otf"):
             self.assertEqual(list((ROOT / "scripts").rglob("*" + suffix)), [])
+
+    def test_personal_file_packager(self):
+        spec = importlib.util.spec_from_file_location("pack_eskd", ROOT / "tools/package_eskd_font.py")
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        source, _, _ = source_and_recipe()
+        fake = bytes(range(256)) * 225 + bytes(164)
+        synthetic = re.sub(r'(private const string FontSha256 = ")[a-f0-9]{64}', lambda m: m[1] + hashlib.sha256(fake).hexdigest(), source)
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            template = directory / "NX_ESKD_Format_GOST_A.cs"
+            template.write_bytes(synthetic.encode("utf-8"))
+            font = directory / "test.ttf"
+            font.write_bytes(fake)
+            with patch.object(tool, "SOURCE", template):
+                with self.assertRaises(ValueError):
+                    tool.package(font, ROOT / "scripts")
+                font.write_bytes(fake[:-1])
+                with self.assertRaises(ValueError):
+                    tool.package(font, directory)
+                self.assertCountEqual(directory.iterdir(), [template, font])
+                font.write_bytes(fake)
+                result = tool.package(font, directory)
+                version = source.splitlines()[1].split(": ")[1]
+                self.assertEqual(result.name, template.stem + "_" + version + ".cs")
+                built = result.read_bytes().decode("utf-8")
+                declaration = re.search(r'private const string PersonalFontBase64\s*=\s*((?:"[A-Za-z0-9+/=]+"\s*\+?\s*)+);', built)
+                self.assertEqual(base64.b64decode("".join(re.findall(r'"([^"]+)"', declaration[1])), validate=True), fake)
+                self.assertEqual(built.replace(declaration[0], tool.SLOT), synthetic)
+                with self.assertRaises(FileExistsError):
+                    tool.package(font, directory)
+                self.assertEqual(template.read_bytes(), synthetic.encode("utf-8"))
 
     def test_production_migration_and_rejection(self):
         source, declaration, recipe = source_and_recipe()
@@ -74,7 +109,7 @@ class EskdFontRepairTests(unittest.TestCase):
         for offset, data in metadata_changes(recipe, len(original)):
             target[offset:offset + len(data)] = data
         methods = "\n".join(production_method(source, name) for name in (
-            "ReadFontUInt16", "Crc32", "FontDigestMatches", "TryNormalizeExternalFont", "ApplyFontMetadataRepair"))
+            "ReadFontUInt16", "Crc32", "FontDigestMatches", "TryNormalizeExternalFont", "ApplyFontMetadataRepair", "ReadFont"))
         constants = "\n".join([
             'private const int FontByteCount = 57764;',
             'private const uint FontCrc32 = 0x%08Xu;' % zlib.crc32(target),
@@ -112,6 +147,16 @@ public static void Main()
     Require(fixedBytes != null && !Object.ReferenceEquals(original, fixedBytes), "Legacy migration failed");
     Require(FontDigestMatches(fixedBytes, FontSha256), "Wrong target bytes");
     Require(Object.ReferenceEquals(fixedBytes, TryNormalizeExternalFont(fixedBytes)), "Corrected font was not reused");
+    Func<byte[]> absent = delegate { throw new Exception("Unexpected external font search"); };
+    Require(FontDigestMatches(ReadFont(Convert.ToBase64String(fixedBytes), absent), FontSha256), "Cold install from v111");
+    Require(FontDigestMatches(ReadFont(Convert.ToBase64String(original), absent), FontSha256), "Cold install from v110");
+    Require(Object.ReferenceEquals(fixedBytes, ReadFont("", delegate { return fixedBytes; })), "Public external path");
+    foreach (string corrupt in new string[] { "%!", Convert.ToBase64String(new byte[FontByteCount]) })
+    {
+        try { ReadFont(corrupt, absent); }
+        catch (InvalidOperationException) { continue; }
+        throw new Exception("Damaged packaged font was accepted");
+    }
     for (int i = 0; i < original.Length; i++) Require(original[i] == snapshot[i], "Original bytes changed");
     Require(TryNormalizeExternalFont(null) == null, "Null accepted");
     Require(TryNormalizeExternalFont(new byte[FontByteCount - 1]) == null, "Wrong length accepted");

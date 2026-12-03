@@ -60,7 +60,7 @@ Place `NX_ESKD_Settings.ini` beside the script. [Example](../../config/NX_ESKD_S
 
 The active family is `NX_ESKD_GOST_A_Italic_v111`. The earlier compatible `NX_ESKD_GOST_A_Italic_v110.ttf` is also accepted: the journal repairs its metadata in memory and installs a separate `v111` copy while retaining the original file. Glyph outlines, advance widths, hinting and the character map are retained. An already corrected `v111` is reused.
 
-**The font file is not included**; supply a compatible copy you are lawfully entitled to use. The source-code repair recipe contains no glyph outlines and cannot create a font without the original file. Other GOST fonts are not substituted automatically.
+**The public build does not include the font file**; supply a compatible copy you are lawfully entitled to use. The source-code repair recipe contains no glyph outlines and cannot create a font without the original file. Other GOST fonts are not substituted automatically.
 
 The script searches both family filenames, including numbered variants `_1` through `_99`, beside the `.cs` file, in `UGII_STANDARD_FONT_DIR`, NX/user font locations and `%WINDIR%\Fonts`.
 
@@ -71,9 +71,21 @@ The script searches both family filenames, including numbered variants `_1` thro
 
 Size, CRC32 and SHA-256 are verified before installation; the Windows-selected face is checked by its actual font tables afterward. The distinct family name avoids matching the old family in NX's cache. Compatibility checks do not grant redistribution rights.
 
-Compatible copies may already exist in `%LOCALAPPDATA%\Microsoft\Windows\Fonts` or `%LOCALAPPDATA%\Siemens\NX_ESKD\Fonts`. The corrected file uses the same installation mechanism and retains an existing `UGII_STANDARD_FONT_DIR` setting. Neither the repository nor the updater downloads the font itself. If no compatible file is available, formatting stops with a message. See [third-party notices](../../THIRD_PARTY_NOTICES.en.md).
+Compatible copies may already exist in `%LOCALAPPDATA%\Microsoft\Windows\Fonts` or `%LOCALAPPDATA%\Siemens\NX_ESKD\Fonts`. The corrected file uses the same installation mechanism and retains an existing `UGII_STANDARD_FONT_DIR` setting. Neither the repository nor the updater downloads the font itself. If the public journal cannot find a compatible file, it stops formatting with a message. See [third-party notices](../../THIRD_PARTY_NOTICES.en.md).
 
 After updating, apply ESKD to the drawing and export the PDF again. If NX requests a restart, save your work, restart NX and apply ESKD again. No manual INI changes or deletion of old fonts are required.
+
+### Build a personal journal
+
+If you already have a personal journal containing the font, take only that `.cs` to the target PC and run it on a drawing sheet in NX. Put it beside your working journal to use the same `NX_ESKD_Settings.ini`. The versioned file can run directly without changing the NX button. Once you apply the settings, subsequent updater builds can use the installed face under the same Windows account.
+
+To build one from a copy you are entitled to use, open the repository folder on the source PC. Supply the installed v111 or v110 and an existing private output directory outside the checkout, for example:
+
+```powershell
+py tools/package_eskd_font.py "$env:LOCALAPPDATA\Microsoft\Windows\Fonts\NX_ESKD_GOST_A_Italic_v111.ttf" "D:\NX-Private"
+```
+
+The only output is `NX_ESKD_Format_GOST_A_V1.46.cs`. The tool rejects unknown fonts, refuses to overwrite a file and leaves the working journal unchanged. Python is needed only for packaging. Do not publish the personal journal containing the font in the public repository.
 
 ## Program-folder numbering
 
