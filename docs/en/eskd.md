@@ -8,17 +8,18 @@ Creates an ESKD border and title block on the current metric drawing sheet and u
 
 ## Latest release
 
-**V1.44 · 2026-12-03**
+**V1.45 · 2026-12-03**
 
-- Regular stale views update in a separate step before line widths change. If NX considered the view current but raised 731018 while styling it, the journal rolls back that edit, updates only that view and retries the width change once. A failed width edit does not undo an earlier successful view update.
-- A failed step reports the view, sheet, NX error and, where available, the source model recorded by NX and its load state in the session. The journal does not load or substitute the source part.
-- Dimensions still marked **Retained** are not edited. The dialog lists their counts and tags by sheet and type. If a previously checked live dimension becomes retained during formatting, the journal rolls back the run.
+- If the part has dimensions, the journal temporarily delays implicit view updates and verifies that the original setting is restored before committing the result. It does not reopen the active sheet.
+- A sheet with an out-of-date view keeps the existing view geometry, line widths, section lines, hatching and view labels. The journal redraws the display rather than forcing a sheet or view rebuild. This applies to that sheet; the current sheet can still get its border and title block. Part defaults and eligible dimensions remain available.
+- A previously current section that goes stale immediately after its own section line was edited completes its regular update. The journal checks its background, widths and dimension links. Sections already stale before the edit do not qualify.
+- On a protected sheet, each live dimension gets its own undo mark. If editing it breaks a previously observed link, even on a different dimension, the journal undoes the edit and checks the links before continuing. If restoration cannot be verified, it stops, requests a whole-run undo and compares the original dimension states. Warnings identify the sheet, view, step or dimension involved.
 
-The complete journal compiled against NXOpen 2412 without a reference to `System.Collections.dll`. Refresh order, local rollback and dimension handling were exercised with test objects. The user's PRT has not been run in NX / Designcenter 2606.
+The complete C# journal compiled against NXOpen 2412 without referencing `System.Collections.dll`. Automated scenarios reproduced an update that left a view stale and changed a live dimension to Retained. They also exercised incomplete undo and restoration of the update preference. No actual customer PRT was tested in NX / Designcenter 2606.
 
 ## Existing drawings
 
-- Select the affected view and run **Update Views**. If it fails, check the source part identified by NX. “Not loaded in this session” does not mean that the file is missing.
+- You can run the journal without manually updating a stale view. To repair its geometry separately, select only the affected view and run **Update Views**. If it fails, check the source part identified by NX. “Not loaded in this session” does not mean that the file is missing.
 - If a dimension remains Retained, use **Edit Associativity** or open its dimension editor and select the geometry intended by the design. Check the measurement and run the journal again. An **Out of Date** flag alone does not exclude a dimension from styling.
 - Existing dimensions with live references are read back from the object after editing. Verification follows the displayed arrow ends and preserves ticks, dots and other special ends. When NX retains the old value, the journal applies one targeted edit and reads the object again.
 - Precision is checked independently of arrows. Decimal linear dimensions use three nominal places; numeric tolerances use three places in the applicable format. Inactive dual dimensions, unused angular tolerance bounds and fractional formats do not have to match decimal precision. Tolerance values and expressions are not replaced.
@@ -41,7 +42,7 @@ The complete journal compiled against NXOpen 2412 without a reference to `System
 - Chamfer-separator spacing is 1/7 of text height. Linear nominal values and tolerances use 3 decimal places; stored tolerances are retained.
 - Checks section letters, lines and arrow positions; retains hatch spacing/directions and supports symmetric tolerances.
 
-Annotation style changes affect existing annotations on all sheets and future annotations in the part. The border and title block are created on the current sheet only.
+Annotation styling covers existing annotations on all sheets and future annotations in the part. On a protected sheet, view-dependent annotations other than eligible dimensions are left as they are. The border and title block are created on the current sheet only.
 
 ## Use
 

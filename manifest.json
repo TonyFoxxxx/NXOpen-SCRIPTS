@@ -149,9 +149,9 @@
       "id": "NX_ESKD_Format_GOST_A",
       "name": "ЕСКД",
       "file": "NX_ESKD_Format_GOST_A.cs",
-      "version": "V1.44",
+      "version": "V1.45",
       "path": "scripts/NX_ESKD_Format_GOST_A.cs",
-      "sha256": "dfd92a64cc0f45cb3313c8f23393e6afd4ed8c06bd08b449ba80bdfb3495c065",
+      "sha256": "1efd424442ca8e0204860e5bf6f2ac91d9e1e9431e4cd98cecce2bf64cbc92fa",
       "description": "Оформление рамки, основной надписи и аннотаций чертежа по ЕСКД. Нужен совместимый внешний шрифт.",
       "config": {
         "path": "config/NX_ESKD_Settings.example.ini",

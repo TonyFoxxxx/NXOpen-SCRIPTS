@@ -18,6 +18,8 @@ namespace NXOpen.Annotations {
     struct Value { public int ValuePrecision; public double ItemValue; public string ValueExpression; }
 }
 class Disposable : IDisposable { public void Dispose() {} }
+class Support { public Tag Tag; }
+class Associativity : Disposable { public Support FirstObject, SecondObject; }
 enum ArrowheadType { NoArrow, OpenArrow, ClosedArrow, ClosedSolidArrow, FilledArrow, TickMark }
 enum ArrowDisplay { First, Second, Two, None }
 enum ToleranceType { None, BilateralOneLine, BilateralTwoLines, UnilateralAbove, UnilateralBelow,
@@ -51,6 +53,9 @@ class DimensionPreferences : Disposable {
     public UnitsFormatPreferences GetUnitsFormatPreferences() { return Units; }
 }
 class Dimension {
+    public List<Associativity> Supports=new List<Associativity>();
+    public int NumberOfAssociativities { get { return Supports.Count; } }
+    public Associativity GetAssociativity(int i) { return Supports[i-1]; }
     public Tag Tag; public ToleranceType ToleranceType; public bool RejectArrows, IsRetained, IsOutOfDate;
     public int Nom=2, Tol=2, Dual=2, Writes, EnglishWrites;
     public LineAndArrowPreferences Arrows = new LineAndArrowPreferences();
@@ -87,6 +92,12 @@ class Angle : Dimension, IAngularTolerance {
 class UF {
     public UF Drf { get { return this; } } public UF Draw { get { return this; } }
     public UF Part { get { return this; } }
+    public UF Disp { get { return this; } }
+    public bool Suppressed, RejectChange;
+    public int SuppressWrites, Redraws;
+    public void AskSuppressViewUpdat(out bool value) { value=Suppressed; }
+    public void SetSuppressViewUpdat(bool value) { SuppressWrites++; if (!RejectChange) Suppressed=value; }
+    public void RegenerateDisplay() { Redraws++; }
     public Dictionary<string,int> Loads = new Dictionary<string,int>();
     public void GetViewModelViewPart(Tag t, out string source) {
         var v=(DraftingView)NXOpen.Utilities.NXObjectManager.Get(t);
@@ -98,17 +109,25 @@ class UF {
         Dimension d=(Dimension)NXOpen.Utilities.NXObjectManager.Get(t); i[3]=d.Nom; i[4]=d.Tol; i[23]=d.Dual; radius=diameter="";
     }
     public void UpdateOneView(Tag sheet, Tag tag) {
-        if (sheet!=(Tag)100) throw new Exception("Updated wrong sheet");
         DraftingView v=(DraftingView)NXOpen.Utilities.NXObjectManager.Get(tag); v.Updates++;
+        if (sheet!=v.Owner) throw new Exception("Updated wrong sheet");
+        if (v.Retains!=null) v.Retains.IsRetained=true;
         if (v.Broken) throw new NXException(731018,"legacy view cannot update");
         v.IsOutOfDate=v.StaysStale;
         if (!v.IsOutOfDate && v.Recovers!=null) v.Recovers.IsRetained=v.Recovers.IsOutOfDate=false;
     }
+    public void AskDrawingOfView(Tag tag,out Tag owner) { owner=((DraftingView)NXOpen.Utilities.NXObjectManager.Get(tag)).Owner; }
+    public void AskSxviewDisplay(Tag tag,out UFDraw.SxviewPrfs state) {
+        var v=(SectionView)NXOpen.Utilities.NXObjectManager.Get(tag);
+        state=new UFDraw.SxviewPrfs{sx_background=v.Background ? UFDraw.SxBackground.SxBackgroundOn : UFDraw.SxBackground.Off};
+    }
 }
+class UFDraw { public enum SxBackground { Off,SxBackgroundOn } public struct SxviewPrfs { public SxBackground sx_background; } }
 class DraftingView {
-    public Tag Tag; public string Name; public bool IsDecoration, IsSlave, IsOutOfDate, Broken;
+    public Tag Tag,Owner=(Tag)100; public string Name; public bool IsDecoration, IsSlave, IsOutOfDate, Broken;
+    public bool Background,Foreground=true,CrossHatch=true; public DraftingView Section {get{return this;}}
     public string Source=""; public bool StaysStale, RejectStale, RejectFirstUntilRefresh, FailCommit;
-    public Dimension Recovers;
+    public Dimension Recovers, Retains;
     public int VisibleWidth=5, HiddenlineWidth=2, Updates, Commits;
     public DraftingView Style { get { return this; } } public DraftingView VisibleLines { get { return this; } }
     public DraftingView HiddenLines { get { return this; } }
@@ -120,32 +139,53 @@ class DraftingView {
     }
 }
 class SectionView : DraftingView {}
-class SheetStub { public Tag Tag=(Tag)100; public List<DraftingView> Views=new List<DraftingView>(); public List<DraftingView> GetDraftingViews() { return Views; } }
-class LineProfile { public int Contour=5, ThinView=2; public LineProfile(SheetStub sheet) {} }
+class DrawingSheet {
+    public Tag Tag=(Tag)100; public string Name="Sheet 1"; public int Opens;
+    public List<DraftingView> Views=new List<DraftingView>();
+    public List<DraftingView> GetDraftingViews() { return Views; }
+    public Action<DrawingSheet> Activate; public void Open() { Opens++; Activate(this); }
+}
+class SheetManager {
+    public SheetManager DrawingSheets { get { return this; } }
+    public DrawingSheet CurrentDrawingSheet; public int Refreshes;
+    public Action OnRefresh; public void RefreshCurrentSheet() { Refreshes++; if (OnRefresh!=null) OnRefresh(); }
+}
+class LineProfile { public int Contour=5, ThinView=2; public LineProfile(DrawingSheet sheet) {} }
 class Session {
     public enum MarkVisibility { Invisible } public class UndoMarkId { public List<Action> Undo=new List<Action>(); }
-    public int Rollbacks;
+    public int Rollbacks; public bool IncompleteUndo;
     public UndoMarkId SetUndoMark(MarkVisibility v, string description) {
         UndoMarkId mark=new UndoMarkId();
+        var original=new Dictionary<Tag,object>(NXOpen.Utilities.NXObjectManager.Objects);
+        mark.Undo.Add(delegate { NXOpen.Utilities.NXObjectManager.Objects.Clear();
+            foreach(var pair in original) NXOpen.Utilities.NXObjectManager.Objects.Add(pair.Key,pair.Value); });
         foreach (object o in NXOpen.Utilities.NXObjectManager.Objects.Values) {
             Dimension dim=o as Dimension;
             if (dim!=null) {
-                bool r=dim.IsRetained, s=dim.IsOutOfDate;
-                mark.Undo.Add(delegate { dim.IsRetained=r; dim.IsOutOfDate=s; });
+                bool r=dim.IsRetained, s=dim.IsOutOfDate; int nom=dim.Nom,tol=dim.Tol; var arrows=dim.Arrows.Copy();
+                mark.Undo.Add(delegate { dim.IsRetained=r; dim.IsOutOfDate=s; dim.Nom=nom; dim.Tol=tol; dim.Arrows=arrows; });
             }
             DraftingView view=o as DraftingView; if (view==null) continue;
-            int a=view.VisibleWidth, b=view.HiddenlineWidth; bool stale=view.IsOutOfDate;
-            mark.Undo.Add(delegate { view.VisibleWidth=a; view.HiddenlineWidth=b; view.IsOutOfDate=stale; });
+            int a=view.VisibleWidth, b=view.HiddenlineWidth; bool stale=view.IsOutOfDate,bg=view.Background;
+            mark.Undo.Add(delegate { view.VisibleWidth=a; view.HiddenlineWidth=b; view.IsOutOfDate=stale; view.Background=bg; });
         }
         return mark;
     }
-    public void UndoToMark(UndoMarkId mark, object name) { Rollbacks++; foreach (Action undo in mark.Undo) undo(); }
+    public void UndoToMark(UndoMarkId mark, object name) { Rollbacks++; if (!IncompleteUndo) foreach (Action undo in mark.Undo) undo(); }
     public void DeleteUndoMark(UndoMarkId mark, object name) {}
 }
 
 class Checks {
     const string Title="ESKD";
-    static SheetStub Sheet=new SheetStub(); static UF U=new UF(); static Session S=new Session();
+    static DrawingSheet Sheet=new DrawingSheet(); static UF U=new UF(); static Session S=new Session();
+    static SheetManager P=new SheetManager();
+    static int StyledDimensions, NormalizedSymmetricTolerances;
+    static int UpdatedSectionViews;
+    class SectionVisibilityState { public int Visible, SystemErasedBodies; }
+    static SectionVisibilityState ReadSectionVisibility(Tag tag) {return new SectionVisibilityState{Visible=10,SystemErasedBodies=0};}
+    static void SetNativeSectionBackground(Tag tag,bool visible) {((SectionView)NXOpen.Utilities.NXObjectManager.Get(tag)).Background=visible;}
+    static bool IsLiveTag(Tag tag) {return NXOpen.Utilities.NXObjectManager.Objects.ContainsKey(tag);}
+    static void NormalizeSymmetricTolerance(Tag t, string context) { }
     static double DimensionArrowHeadLength=3, DimensionArrowAngle=20; const int ToleranceDisplayPrecision=3;
     static List<string> warnings=new List<string>();
     static string ExplainException(Exception e) { return e.Message; }
@@ -156,12 +196,95 @@ class Checks {
         d.Tag=(Tag)id; NXOpen.Utilities.NXObjectManager.Objects[d.Tag]=d; return d;
     }
     static T View<T>(T v, int id, string name) where T : DraftingView {
-        v.Tag=(Tag)id; v.Name=name; NXOpen.Utilities.NXObjectManager.Objects[v.Tag]=v; Sheet.Views.Add(v); return v;
+        v.Tag=(Tag)id; v.Owner=Sheet.Tag; v.Name=name; NXOpen.Utilities.NXObjectManager.Objects[v.Tag]=v; Sheet.Views.Add(v); return v;
     }
     static void RequireLinkFailure(Action action, string marker) {
         try { action(); }
         catch (DimensionLinkFailure e) { Require(e.Message.Contains(marker),"wrong association guard"); return; }
         throw new Exception("missing association guard for "+marker);
+    }
+    static void ProtectedSheetScenarios() {
+        Warnings.Clear(); ObjectWarnings.Clear(); ResetDimensionLinks();
+        U=new UF(); S=new Session(); P=new SheetManager(); StyledDimensions=0;
+        Sheet=new DrawingSheet { Name="Archive" }; P.CurrentDrawingSheet=Sheet;
+        var other=new DrawingSheet { Tag=(Tag)101, Name="Other" };
+        var dim=Register(new Linear { Tol=2, ToleranceType=ToleranceType.BilateralTwoLines },4001);
+        dim.Mode.ArrowDisplay=ArrowDisplay.Two;
+        dim.Arrows.FirstArrowType=dim.Arrows.SecondArrowType=ArrowheadType.ClosedSolidArrow;
+        dim.Arrows.ArrowheadLength=3.5; dim.Arrows.ArrowheadIncludedAngle=30;
+        var sibling=Register(new Linear(),4002);
+        var oldRetained=Register(new Linear { IsRetained=true },4003);
+        dim.Supports.Add(new Associativity { FirstObject=new Support{Tag=(Tag)91}, SecondObject=new Support{Tag=(Tag)92} });
+        var baseView=View(new DraftingView { IsOutOfDate=true, StaysStale=true, Retains=dim, VisibleWidth=8 },4100,"archive master");
+        Action implicitUpdate=delegate { if (!U.Suppressed) dim.IsRetained=true; };
+        Sheet.Activate=other.Activate=delegate(DrawingSheet selected) { P.CurrentDrawingSheet=selected; implicitUpdate(); };
+        P.OnRefresh=implicitUpdate;
+        CaptureInitialDimensionLinks(new Dimension[]{dim,sibling,oldRetained});
+        // An untreated update returns success, leaves the view stale and detaches a previously live dimension.
+        var probe=S.SetUndoMark(Session.MarkVisibility.Invisible,"reproduce");
+        U.UpdateOneView(Sheet.Tag,baseView.Tag);
+        Require(dim.IsRetained && baseView.IsOutOfDate,"fixture did not reproduce the reported stale-but-loaded case");
+        S.UndoToMark(probe,null); CheckOriginalRetention();
+        int updates=baseView.Updates;
+        Require(PreserveSheetGeometry(Sheet) && !PreserveSheetGeometry(other),"protection must be sheet-specific");
+        var delay=new DrawingUpdateDelay(); delay.Begin();
+        RememberDimensionSupports(new Dimension[]{dim,sibling,oldRetained});
+        Require(DimensionSupports.ContainsKey((Tag)91) && DimensionSupports.ContainsKey((Tag)92),"lost dimension support before cleanup");
+        RefreshFormatSheet("layout"); OpenFormatSheet(Sheet); ApplyCurrentViewLineWidths("Archive");
+        Require(Sheet.Opens==0 && baseView.Updates==updates && baseView.Commits==0 && baseView.VisibleWidth==8 &&
+            U.Redraws==1 && P.Refreshes==0 && !dim.IsRetained && ObjectWarnings.Count==1,"protected view was rebuilt or reopened");
+        OpenFormatSheet(other); OpenFormatSheet(Sheet); Require(other.Opens==1 && Sheet.Opens==1 && !dim.IsRetained,"sheet switch updated geometry");
+        var savedSheet=Sheet; Sheet=other; RefreshFormatSheet("other sheet"); Sheet=savedSheet;
+        Require(P.Refreshes==1 && !dim.IsRetained,"healthy sheet no longer refreshes or suppression ineffective");
+        Sheet=other;
+        var cut=View(new SectionView {VisibleWidth=8},4105,"linked cut");
+        var beforeLineEdit=CurrentLinkedSections(new Tag[]{cut.Tag});
+        cut.IsOutOfDate=true; RecordSectionLineEffect(beforeLineEdit);
+        ApplyCurrentViewLineWidths("Other"); UpdateCurrentSectionGeometry("Other");
+        Require(!PreserveSheetGeometry(other) && cut.VisibleWidth==5 && cut.Background && cut.Foreground && cut.CrossHatch &&
+            !cut.IsOutOfDate && cut.Updates==1 && cut.Commits==1 && !PendingSectionUpdates.ContainsKey(cut.Tag),
+            "a previously healthy section was mistaken for an unsafe view after editing its own line or widths");
+        cut.IsOutOfDate=true; RecordSectionLineEffect(CurrentLinkedSections(new Tag[]{cut.Tag}));
+        UpdateCurrentSectionGeometry("Other");
+        Require(PreserveSheetGeometry(other) && cut.Updates==1,"a preexisting stale section was treated as a journal effect");
+        Sheet=savedSheet;
+        Require(DeferIfRetained(oldRetained,"Archive") && !DeferIfRetained(dim,"Archive"),"wrong dimension chosen");
+        Tag got;
+        Func<Tag,List<string>> inspect=delegate(Tag t){return CheckExistingDimension(t,new DimensionTargets(LiveDimension(t)));};
+        Require(EditDimensionStyle(dim.Tag,"Archive","dim",true,delegate {return dim.Tag;},inspect,out got) &&
+            got==dim.Tag && dim.Tol==3 && dim.Arrows.ArrowheadLength==3 && StyledDimensions==1,"live dimension was not formatted on stale sheet");
+        // The sibling has never been visited. A mutating builder creates a replacement tag as well.
+        Require(!EditDimensionStyle(dim.Tag,"Archive","dim",true,delegate {
+            var replace=Register(new Linear(),4800); NXOpen.Utilities.NXObjectManager.Objects.Remove(dim.Tag);
+            sibling.IsRetained=true; return replace.Tag;
+        },inspect,out got) && got==dim.Tag && !sibling.IsRetained &&
+            NXOpen.Utilities.NXObjectManager.Objects.ContainsKey(dim.Tag) && !NXOpen.Utilities.NXObjectManager.Objects.ContainsKey((Tag)4800) &&
+            StyledDimensions==1 && ReplacedDimensions.Count==0,"partial rollback lost original or falsely counted success");
+        CheckDrawingLinks("after isolated dimension");
+        Require(!EditDimensionStyle(dim.Tag,"Archive","dim",true,delegate {dim.Nom=1;dim.IsRetained=true;return dim.Tag;},inspect,out got) &&
+            !dim.IsRetained && dim.Nom==3 && StyledDimensions==1,"offending dimension not rolled back");
+        Require(!DeferIfRetained(sibling,"Other") && EditDimensionStyle(sibling.Tag,"Other","dim",false,
+            delegate {return sibling.Tag;},inspect,out got) && StyledDimensions==2,"another sheet was blocked");
+        var global=S.SetUndoMark(Session.MarkVisibility.Invisible,"global");
+        S.IncompleteUndo=true;
+        RequireLinkFailure(delegate { Tag outTag; EditDimensionStyle(dim.Tag,"Archive","dim",true,
+            delegate {sibling.IsRetained=true;return dim.Tag;},inspect,out outTag); },"Локальный откат");
+        RequireLinkFailure(delegate {CheckOriginalRetention();},"4002");
+        S.IncompleteUndo=false; S.UndoToMark(global,null); CheckOriginalRetention();
+        delay.Restore(); Require(!U.Suppressed && U.SuppressWrites==2,"initial delay not restored");
+        U.Suppressed=true; int before=U.SuppressWrites; var already=new DrawingUpdateDelay(); already.Begin(); already.Restore();
+        Require(U.Suppressed && U.SuppressWrites==before,"preexisting user setting changed");
+        U.Suppressed=false; var refused=new DrawingUpdateDelay(); U.RejectChange=true;
+        try { refused.Begin(); throw new Exception("unverified suppression was accepted"); } catch (InvalidOperationException) {}
+        U.RejectChange=false; refused.Restore();
+        var refusedRestore=new DrawingUpdateDelay(); refusedRestore.Begin(); U.RejectChange=true;
+        try { refusedRestore.Restore(); throw new Exception("unverified restoration was accepted"); } catch (InvalidOperationException) {}
+        U.RejectChange=false; refusedRestore.Restore(); Require(!U.Suppressed,"recovery did not restore setting");
+        // View that became stale only after preflight still receives protection.
+        var later=new DrawingSheet { Tag=(Tag)102, Name="Later" }; var laterView=new DraftingView {Tag=(Tag)4101, Name="late view"};
+        later.Views.Add(laterView); Require(!PreserveSheetGeometry(later),"healthy view preflight");
+        laterView.IsOutOfDate=true; Require(PreserveSheetGeometry(later),"late stale view not protected");
+        ResetDimensionLinks(); Require(!PreserveSheetGeometry(Sheet) && DimensionSupports.Count==0,"protection leaked into next run");
     }
     static int Scenarios() {
         string nl=Environment.NewLine;
@@ -226,7 +349,6 @@ class Checks {
         }
         Linear revived=Register(new Linear { IsRetained=true, IsOutOfDate=true },2000);
         Linear stillLive=Register(new Linear { IsOutOfDate=true },2001);
-        CaptureInitialDimensionLinks(old); CaptureInitialDimensionLinks(new Dimension[]{ revived,stillLive });
         var current=View(new DraftingView(),10,"current");
         var broken=View(new DraftingView { Broken=true, IsOutOfDate=true, VisibleWidth=9, Source="base.prt" },11,"old base");
         var stale=View(new DraftingView { IsOutOfDate=true },12,"stale");
@@ -261,6 +383,7 @@ class Checks {
             changed.HiddenlineWidth==2 && section.Updates==0 && decoration.Commits==0 && slave.Commits==0,"view isolation");
 
         Warnings.Clear(); ObjectWarnings.Clear();
+        CaptureInitialDimensionLinks(old); CaptureInitialDimensionLinks(new Dimension[]{ revived,stillLive });
         for (int i=0;i<old.Length;i++) {
             Dimension x=old[i];
             if (!DeferIfRetained(x,i<40 ? "Sheet 1" : "Sheet 2")) CheckExistingDimension(x.Tag,new DimensionTargets(x));
@@ -291,6 +414,7 @@ class Checks {
         RequireLinkFailure(delegate { VerifyWatchedDimensionLinks(); },"3001");
         ResetDimensionLinks(); VerifyWatchedDimensionLinks();
         Require(DeferredDimensionCount==0 && !WarningText("Fresh run").Contains("Retained"),"states leaked between runs");
+        ProtectedSheetScenarios();
         return 0;
     }
     public static int Main() { return ManagedTestHost.Run(Scenarios); }

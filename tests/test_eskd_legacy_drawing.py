@@ -15,7 +15,8 @@ class LegacyDrawingTests(unittest.TestCase):
     def test_effective_object_styles_and_isolated_view_updates(self):
         source = (ROOT / 'scripts/NX_ESKD_Format_GOST_A.cs').read_text(encoding='utf-8')
         parts = []
-        for begin, end in [('private static void ApplyCurrentViewLineWidths', 'private static void SetNativeThinLine'),
+        for begin, end in [('private sealed class DrawingUpdateDelay', 'private static void SetNativeThinLine'),
+                           ('private static void UpdateCurrentSectionGeometry', 'private static void VerifyNewSectionDefaults'),
                            ('private static ArrowheadType NormalizeDimensionArrow', 'private static void ApplyDimensionAppearance'),
                            ('private sealed class DimensionTargets', 'private static bool SectionLabelStyleMatches'),
                            ('private static readonly List<string> Warnings', 'private static readonly List<Tag> SheetViews'),

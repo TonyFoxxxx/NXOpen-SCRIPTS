@@ -2,6 +2,11 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-03 — ESKD drawing formatting V1.45
+
+- Stale views on dimensioned drawings no longer have to rebuild to format dimensions and the current sheet. Implicit view updates are temporarily delayed; the original setting is checked on exit. Sheet curves recognized as dimension references are excluded from loose template cleanup.
+- A failed dimension edit on a protected sheet is rolled back individually. Known links are checked, including dimensions not yet visited. If the rollback cannot be verified the run stops; the result distinguishes the NX undo call from verification of the original retention states.
+
 ## 2026-12-03 — ESKD drawing formatting V1.44
 
 - Out-of-date regular views update before line widths are written. If NX reports a current view but raises 731018 during styling, the journal rolls back that edit, updates only that view and retries once. Failed steps identify the source model and its load state when NX provides them.
