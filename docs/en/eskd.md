@@ -8,14 +8,14 @@ Creates an ESKD border and title block on the current metric drawing sheet and u
 
 ## Latest release
 
-**V1.41 · 2026-10-23**
+**V1.42 · 2026-12-03**
 
-- Fixed the journal compilation error `SHA256 does not exist in the namespace System.Security.Cryptography`. Font verification resolves the system SHA-256 implementation at runtime without an additional NX compiler assembly reference.
-- Retained size, CRC32 and SHA-256 checks before and after font repair. An unavailable system algorithm stops processing with an explicit error; verification is never skipped.
-- Retained external `v110` to `v111` font metadata repair and reuse of an already corrected `v111`. Outlines, advance widths, hinting and the character map remain unchanged; the source copy is not overwritten. The font itself is not included in the public package.
-- Formatting, chamfer spacing, three-place tolerances, paths and INI behavior are unchanged. No additional files, reports or logs are created.
+- Existing dimensions are read back from the object after editing. Verification follows the displayed arrow ends and preserves ticks, dots and other special ends. When NX retains the old value, the journal applies one targeted edit and reads the object again.
+- Precision is checked independently of arrows. Decimal linear dimensions use three nominal places; numeric tolerances use three places in the applicable format. Inactive dual dimensions, unused angular tolerance bounds and fractional formats do not have to match decimal precision. Tolerance values and expressions are not replaced.
+- A current non-section view with the requested widths is not rebuilt. If another view cannot update, its edit is rolled back, its name and sheet are reported and the remaining views continue. Sheets containing views retain their projection. The journal does not repair geometry or broken model references.
+- The warnings dialog groups issues and provides scrollable details including object type or view name, sheet, tag and either the unconfirmed values or the NX error. **Copy all** copies the text on request; no diagnostic file is created.
 
-Checked C# syntax, the catalog, SHA-256 execution without compiler references to cryptographic assemblies, font migration with synthetic data and rejection of damaged data. This revision was not executed in NX / Designcenter here. NX warnings about the obsolete surface-finish API may remain; this release does not change that API usage.
+The complete journal was compiled against NXOpen 2412 assemblies. Legacy dimension and failed view update cases are exercised with a simulated API. The actual part and drawing appearance still need to be checked in the target NX / Designcenter.
 
 ## Features
 

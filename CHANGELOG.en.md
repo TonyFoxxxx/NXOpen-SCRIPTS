@@ -2,6 +2,11 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-03 — ESKD drawing formatting V1.42
+
+- Fixed verification of arrowheads and three-place precision on existing dimensions. Only displayed ends and applicable formats and tolerances are checked; unconfirmed values are retried against the object and read back.
+- Current views are not rebuilt unnecessarily. A failed view edit is isolated; grouped warnings include actual values and can be copied in full without creating a file.
+
 ## 2026-11-24 — Curves for PLANAR V1.12
 
 The options dialog, palette and report headings now use DirectWrite at the monitor’s pixel resolution. Small text has more distinct strokes, and secondary labels have higher contrast in both themes. Long labels use an ellipsis. The diagnostic report uses a larger monospace font and supports text selection and copying. [Guide](docs/en/planar-add-curves.md#latest-release).

@@ -1,9 +1,9 @@
 // NX_ESKD_Format_GOST_A.cs — Оформление чертежа ЕСКД
-// SCRIPT_VERSION: V1.41
-// V1.41: resolve system SHA-256 at runtime without extra journal compiler refs.
+// SCRIPT_VERSION: V1.42
+// V1.42: read legacy dimension styles from the object and isolate view updates.
 // Repair metadata of the compatible external v110 font to the v111 face.
 // Corrected glyph bounds/metrics preserve outlines and searchable PDF text.
-// Distribution filename: NX_ESKD_Format_GOST_A_V1.41.cs.
+// Distribution filename: NX_ESKD_Format_GOST_A_V1.42.cs.
 // Chamfer separator spacing: h/7 on either side; tolerance precision: 3 places.
 // Apply to part defaults and existing dimensions on every drawing sheet.
 // Delete previous current-sheet frames, title/auxiliary tables and their labels.
@@ -87,7 +87,7 @@ using NXOpen.UF;
 
 public class NX_ESKD_Format_GOST_A
 {
-    private const string SCRIPT_VERSION = "V1.41";
+    private const string SCRIPT_VERSION = "V1.42";
     private static readonly string Title = "ЕСКД: GOST type A Italic — " + SCRIPT_VERSION +
         " — " + Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
     private const string FontName = "NX_ESKD_GOST_A_Italic_v111";
@@ -103,6 +103,8 @@ public class NX_ESKD_Format_GOST_A
     private static int ObjectNumber;
     private static string Prefix;
     private static readonly List<string> Warnings = new List<string>();
+    private static readonly SortedDictionary<string, List<string>> ObjectWarnings =
+        new SortedDictionary<string, List<string>>(StringComparer.Ordinal);
     private static readonly List<Tag> SheetViews = new List<Tag>();
     private static readonly List<Tag> Visible = new List<Tag>();
     private static readonly HashSet<Tag> CreatedFormatObjects = new HashSet<Tag>();
@@ -121,7 +123,7 @@ public class NX_ESKD_Format_GOST_A
         bool started = false;
         bool fontInstalled = false;
         string step = "проверка открытого листа";
-        Warnings.Clear(); SheetViews.Clear(); Visible.Clear(); ObjectNumber = 0; SettingsPath = "";
+        Warnings.Clear(); ObjectWarnings.Clear(); SheetViews.Clear(); Visible.Clear(); ObjectNumber = 0; SettingsPath = "";
         SiemensTemplateFound = false; Prefix = "";
         CreatedFormatObjects.Clear(); CreatedTables.Clear(); ExpectedCellLineCounts.Clear();
         CharacterSpacingFactor = 1.0; GeneralLineFactor = 1.0; LinePitchBaseRatio = 0.0; LinePitchSlopeRatio = 0.0; StyledSheets = 0; StyledTables = 0; StyledViewLabels = 0; StyledSectionLines = 0; StyledDimensions = 0; StyledSectionLabels = 0;
@@ -271,14 +273,13 @@ public class NX_ESKD_Format_GOST_A
                 catch (Exception undo) { status = "Отмена не завершена: " + undo.Message; }
             }
             if (fontInstalled) status += "\nGOST type A Italic установлен для текущего пользователя Windows.";
-            UI.GetUI().NXMessageBox.Show(Title, NXMessageBox.DialogType.Error,
-                "Этап: " + step + ".\n" + ex.Message + "\n\n" + status);
+            ShowDrawingMessage(true, "Этап: " + step + ".\n" + status + "\n\n" + ExplainException(ex));
             return;
         }
 
-        if (Warnings.Count > 0)
-            UI.GetUI().NXMessageBox.Show(Title, NXMessageBox.DialogType.Warning,
-                "Оформление завершено с замечаниями:\n\n" + String.Join("\n\n", Warnings.ToArray()));
+        if (Warnings.Count > 0 || ObjectWarnings.Count > 0)
+            ShowDrawingMessage(false, "Оформление завершено с замечаниями. Листов обработано: " + StyledSheets +
+                ". Размеров с подтверждённым стилем: " + StyledDimensions + ".");
 
     }
 
@@ -1020,19 +1021,54 @@ public class NX_ESKD_Format_GOST_A
     private static void ApplyCurrentViewLineWidths(string sheetName)
     {
         LineProfile widths = new LineProfile(Sheet);
+        Tag sheetTag = Sheet.Tag;
+        List<Tag> tags = new List<Tag>();
         foreach (DraftingView view in Sheet.GetDraftingViews())
         {
-            if (view.IsDecoration) continue;
-            Tag tag = view.Tag;
+            try { tags.Add(view.Tag); }
+            catch (NXException ex) { AddStyleWarning("Список видов, лист «" + sheetName + "»", Tag.Null, ex); }
+        }
+        foreach (Tag tag in tags)
+        {
+            string context = "Толщины линий вида, лист «" + sheetName + "»";
+            Session.UndoMarkId local = default(Session.UndoMarkId);
+            bool marked = false;
             try
             {
-                view.Style.VisibleLines.VisibleWidth = widths.Contour;
-                view.Style.HiddenLines.HiddenlineWidth = widths.ThinView;
-                view.Commit();
-                // Sections are updated once by the existing geometry guard below.
-                if (!(view is SectionView)) view.Update();
+                DraftingView view = NXOpen.Utilities.NXObjectManager.Get(tag) as DraftingView;
+                if (view == null || view.IsDecoration || view.IsSlave) continue;
+                context = "Вид «" + view.Name + "», лист «" + sheetName + "»";
+                bool changeVisible = view.Style.VisibleLines.VisibleWidth != widths.Contour;
+                bool changeHidden = view.Style.HiddenLines.HiddenlineWidth != widths.ThinView;
+                bool section = view is SectionView;
+                // The existing geometry pass updates sections once. For other views,
+                // do not rebuild a current view just to reapply the same widths.
+                if (!changeVisible && !changeHidden && (section || !view.IsOutOfDate)) continue;
+                local = S.SetUndoMark(Session.MarkVisibility.Invisible, "Оформление вида ЕСКД");
+                marked = true;
+                if (changeVisible || changeHidden)
+                {
+                    if (changeVisible) view.Style.VisibleLines.VisibleWidth = widths.Contour;
+                    if (changeHidden) view.Style.HiddenLines.HiddenlineWidth = widths.ThinView;
+                    view.Commit();
+                }
+                view = (DraftingView)NXOpen.Utilities.NXObjectManager.Get(tag);
+                if (!section && view.IsOutOfDate)
+                {
+                    U.Draw.UpdateOneView(sheetTag, tag);
+                    view = (DraftingView)NXOpen.Utilities.NXObjectManager.Get(tag);
+                    if (view.IsOutOfDate) throw new InvalidOperationException("Вид остался Out of Date (не обновлён).");
+                }
+                if (view.Style.VisibleLines.VisibleWidth != widths.Contour || view.Style.HiddenLines.HiddenlineWidth != widths.ThinView)
+                    throw new InvalidOperationException("NX не сохранил заданные толщины линий вида.");
             }
-            catch (Exception ex) { AddStyleWarning("Толщины линий вида, лист " + sheetName, tag, ex); }
+            catch (Exception ex)
+            {
+                if (marked) S.UndoToMark(local, null); // If rollback fails, the outer transaction must handle it.
+                AddStyleWarning(context + (marked ? ": попытка изменения вида отменена" : ": не удалось прочитать вид") +
+                    ". Проверьте исходную модель и обновите этот вид в NX", tag, ex);
+            }
+            finally { if (marked) S.DeleteUndoMark(local, null); }
         }
     }
 
@@ -1124,15 +1160,18 @@ public class NX_ESKD_Format_GOST_A
         return original;
     }
 
-    private static void ApplyDimensionAppearance(StyleBuilder b, bool existing = false)
+    private static void ApplyDimensionAppearance(StyleBuilder b, DimensionTargets target = null)
     {
         LineArrowStyleBuilder a = b.LineArrowStyle;
-        a.ArrowheadLength = DimensionArrowHeadLength;
-        a.ArrowheadIncludedAngle = DimensionArrowAngle;
+        if (target == null || target.HasArrowHead)
+        {
+            a.ArrowheadLength = DimensionArrowHeadLength;
+            a.ArrowheadIncludedAngle = DimensionArrowAngle;
+        }
         a.DotArrowheadDiameter = 1.0;
         ApplyAnnotationLineWidths(b);
-        a.FirstArrowType = existing ? NormalizeDimensionArrow(a.FirstArrowType) : ArrowheadType.FilledArrow;
-        a.SecondArrowType = existing ? NormalizeDimensionArrow(a.SecondArrowType) : ArrowheadType.FilledArrow;
+        if (target == null || target.First) a.FirstArrowType = target == null ? ArrowheadType.FilledArrow : target.FirstType;
+        if (target == null || target.Second) a.SecondArrowType = target == null ? ArrowheadType.FilledArrow : target.SecondType;
         NXColor black = P.Colors.Find(216);
         a.FirstArrowheadColor = black;
         a.SecondArrowheadColor = black;
@@ -1140,8 +1179,10 @@ public class NX_ESKD_Format_GOST_A
         a.SecondArrowLineColor = black;
         a.FirstExtensionLineColor = black;
         a.SecondExtensionLineColor = black;
-        a.FirstArrowheadFont = DisplayableObject.ObjectFont.Solid;
-        a.SecondArrowheadFont = DisplayableObject.ObjectFont.Solid;
+        if (target == null || (target.First && target.FirstType != ArrowheadType.NoArrow))
+            a.FirstArrowheadFont = DisplayableObject.ObjectFont.Solid;
+        if (target == null || (target.Second && target.SecondType != ArrowheadType.NoArrow))
+            a.SecondArrowheadFont = DisplayableObject.ObjectFont.Solid;
         a.FirstArrowLineFont = DisplayableObject.ObjectFont.Solid;
         a.SecondArrowLineFont = DisplayableObject.ObjectFont.Solid;
         a.FirstExtensionLineFont = DisplayableObject.ObjectFont.Solid;
@@ -1157,10 +1198,10 @@ public class NX_ESKD_Format_GOST_A
         b.UnitsStyle.DecimalPointCharacter = DecimalPointCharacter.Comma;
         // Dimension > Text > Units > Decimal Places (the user's screenshot).
         // Tolerance precision has separate primary, dual and angular controls.
-        b.DimensionStyle.DimensionValuePrecision = 3;
-        b.DimensionStyle.ToleranceValuePrecision = ToleranceDisplayPrecision;
-        b.DimensionStyle.DualToleranceValuePrecision = ToleranceDisplayPrecision;
-        b.DimensionStyle.AngularToleranceValuePrecision = ToleranceDisplayPrecision;
+        if (target == null || target.LinearDecimal) b.DimensionStyle.DimensionValuePrecision = 3;
+        if (target == null || (target.LinearDecimal && NumericDeviation(target.Tolerance))) b.DimensionStyle.ToleranceValuePrecision = ToleranceDisplayPrecision;
+        if (target == null || (target.DualDecimal && NumericDeviation(target.Tolerance))) b.DimensionStyle.DualToleranceValuePrecision = ToleranceDisplayPrecision;
+        if (target == null || (target.AngularDecimal && NumericDeviation(target.Tolerance))) b.DimensionStyle.AngularToleranceValuePrecision = ToleranceDisplayPrecision;
         // Compact equal gaps around the existing chamfer separator (x).
         // Keep the native dimension, its form, values, angle and separator.
         b.DimensionStyle.ChamferSpaceFactor = ChamferTextGapFactor;
@@ -1184,15 +1225,239 @@ public class NX_ESKD_Format_GOST_A
         return Math.Abs(b.ChamferSpaceFactor - ChamferTextGapFactor) < 0.0001;
     }
 
-    private static bool DimensionArrowStyleMatches(LineArrowStyleBuilder b, bool existing = false)
+    private static bool DimensionArrowStyleMatches(LineArrowStyleBuilder b)
     {
         const double eps = 0.0001;
-        return (existing ? b.FirstArrowType == NormalizeDimensionArrow(b.FirstArrowType) : b.FirstArrowType == ArrowheadType.FilledArrow) &&
-            (existing ? b.SecondArrowType == NormalizeDimensionArrow(b.SecondArrowType) : b.SecondArrowType == ArrowheadType.FilledArrow) &&
+        return b.FirstArrowType == ArrowheadType.FilledArrow && b.SecondArrowType == ArrowheadType.FilledArrow &&
             Math.Abs(b.ArrowheadLength - DimensionArrowHeadLength) < eps &&
             Math.Abs(b.ArrowheadIncludedAngle - DimensionArrowAngle) < eps &&
             b.FirstArrowheadFont == DisplayableObject.ObjectFont.Solid &&
             b.SecondArrowheadFont == DisplayableObject.ObjectFont.Solid;
+    }
+
+    // Capture intent before Commit: comparing each returned arrow to itself can
+    // both reject a hidden end and accept a lost special (tick/dot/origin) end.
+    private sealed class DimensionTargets
+    {
+        public readonly bool First, Second, LinearDecimal, DualDecimal, AngularDecimal, Metric, Chamfer;
+        public readonly ArrowheadType FirstType, SecondType;
+        public readonly ToleranceType Tolerance;
+        public bool HasArrowHead { get { return (First && FirstType == ArrowheadType.FilledArrow) ||
+            (Second && SecondType == ArrowheadType.FilledArrow); } }
+        public bool HasDecimalText { get { return LinearDecimal || DualDecimal || AngularDecimal; } }
+        public DimensionTargets(Dimension d)
+        {
+            Tolerance = d.ToleranceType; Chamfer = d is BaseChamferDimension;
+            using (DimensionPreferences prefs = d.GetDimensionPreferences())
+            using (UnitsFormatPreferences u = prefs.GetUnitsFormatPreferences())
+            using (LineAndArrowPreferences a = d.GetLineAndArrowPreferences())
+            {
+                ArrowDisplay display = prefs.ArrowDisplay;
+                if (display != ArrowDisplay.First && display != ArrowDisplay.Second && display != ArrowDisplay.Two && display != ArrowDisplay.None)
+                    throw new InvalidOperationException("Неизвестный режим показа стрелок: " + display);
+                First = display == ArrowDisplay.First || display == ArrowDisplay.Two;
+                Second = display == ArrowDisplay.Second || display == ArrowDisplay.Two;
+                if (First) FirstType = NormalizeDimensionArrow(a.FirstArrowType);
+                if (Second) SecondType = NormalizeDimensionArrow(a.SecondArrowType);
+                bool angular = d is IAngularTolerance;
+                LinearDecimal = !angular && u.PrimaryDimensionTextFormat == DimensionTextFormat.Decimal;
+                DualDecimal = !angular && u.DualDimensionPlacement != DualDimensionPlacement.None &&
+                    u.DualDimensionTextFormat == DimensionTextFormat.Decimal;
+                AngularDecimal = angular && u.AngularToleranceFormat == AngularDimensionFormat.FractionalDegrees && !u.FractionalDisplay;
+                Metric = u.PrimaryDimensionUnit == DimensionUnit.Millimeters || u.PrimaryDimensionUnit == DimensionUnit.Meters;
+            }
+        }
+    }
+
+    private static void Difference<T>(List<string> list, string field, T actual, T expected)
+    {
+        if (!EqualityComparer<T>.Default.Equals(actual, expected))
+            list.Add(field + ": " + Convert.ToString(actual, CultureInfo.InvariantCulture) + " → " +
+                Convert.ToString(expected, CultureInfo.InvariantCulture) + " (требуется)");
+    }
+
+    private static void CheckArrowEnd(LineAndArrowPreferences a, bool first, ArrowheadType expected, bool repair, List<string> diff)
+    {
+        string end = first ? "Стрелка 1" : "Стрелка 2";
+        ArrowheadType actual = first ? a.FirstArrowType : a.SecondArrowType;
+        Difference(diff, end, actual, expected);
+        if (repair && actual != expected)
+        {
+            if (first) a.FirstArrowType = expected; else a.SecondArrowType = expected;
+        }
+        if (expected == ArrowheadType.NoArrow) return;
+        LineCfw cfw = first ? a.GetFirstArrowheadCfw() : a.GetSecondArrowheadCfw();
+        Difference(diff, end + ", линия", cfw.Font, DisplayableObject.ObjectFont.Solid);
+        if (repair && cfw.Font != DisplayableObject.ObjectFont.Solid)
+        {
+            cfw.Font = DisplayableObject.ObjectFont.Solid; // Keep the current color and width.
+            if (first) a.SetFirstArrowheadCfw(cfw); else a.SetSecondArrowheadCfw(cfw);
+        }
+    }
+
+    private static List<string> ObjectArrows(Dimension d, DimensionTargets t, bool repair)
+    {
+        List<string> diff = new List<string>();
+        if (!t.First && !t.Second) return diff;
+        using (LineAndArrowPreferences a = d.GetLineAndArrowPreferences())
+        {
+            if (t.First) CheckArrowEnd(a, true, t.FirstType, repair, diff);
+            if (t.Second) CheckArrowEnd(a, false, t.SecondType, repair, diff);
+            if (t.HasArrowHead)
+            {
+                if (!(Math.Abs(a.ArrowheadLength - DimensionArrowHeadLength) < 0.0001))
+                {
+                    Difference(diff, "Длина стрелки, мм", a.ArrowheadLength, DimensionArrowHeadLength);
+                    if (repair) a.ArrowheadLength = DimensionArrowHeadLength;
+                }
+                if (!(Math.Abs(a.ArrowheadIncludedAngle - DimensionArrowAngle) < 0.0001))
+                {
+                    Difference(diff, "Угол стрелки, °", a.ArrowheadIncludedAngle, DimensionArrowAngle);
+                    if (repair) a.ArrowheadIncludedAngle = DimensionArrowAngle;
+                }
+            }
+            if (repair && diff.Count != 0) d.SetLineAndArrowPreferences(a);
+        }
+        return diff;
+    }
+
+    private static bool NumericDeviation(ToleranceType type)
+    {
+        return type == ToleranceType.BilateralOneLine || type == ToleranceType.BilateralTwoLines ||
+            type == ToleranceType.UnilateralAbove || type == ToleranceType.UnilateralBelow ||
+            type == ToleranceType.LimitOneLine || type == ToleranceType.LimitTwoLines ||
+            type == ToleranceType.LimitLargerFirst || type == ToleranceType.LimitLargerBelow || type == ToleranceType.LimitsAndFits;
+    }
+
+    private static List<string> ObjectPrecision(Dimension d, DimensionTargets t, bool repair)
+    {
+        List<string> diff = new List<string>();
+        bool numeric = NumericDeviation(t.Tolerance);
+        if (t.LinearDecimal || (t.DualDecimal && numeric))
+        {
+            // UF reports effective PRIMARY and DUAL precision, regardless of which
+            // units happen to be primary. Read only; never write its whole 100/70
+            // tables back to a legacy dimension (includes values, fonts and symbols).
+            int[] i = new int[100]; double[] reals = new double[70]; string r, dia;
+            U.Drf.AskObjectPreferences(d.Tag, i, reals, out r, out dia);
+            if (t.LinearDecimal)
+            {
+                Difference(diff, "Номинал, знаков", i[3], 3);
+                if (repair && i[3] != 3)
+                {
+                    if (t.Metric) d.MetricNominalDecimalPlaces = 3; else d.NominalDecimalPlaces = 3;
+                }
+                if (numeric)
+                {
+                    Difference(diff, "Основной допуск, знаков", i[4], ToleranceDisplayPrecision);
+                    if (repair && i[4] != ToleranceDisplayPrecision)
+                    {
+                        if (t.Metric) d.MetricToleranceDecimalPlaces = ToleranceDisplayPrecision;
+                        else d.ToleranceDecimalPlaces = ToleranceDisplayPrecision;
+                    }
+                }
+            }
+            if (t.DualDecimal && numeric)
+            {
+                Difference(diff, "Двойной допуск, знаков", i[23], ToleranceDisplayPrecision);
+                if (repair && i[23] != ToleranceDisplayPrecision && d is ILinearTolerance)
+                {
+                    ILinearTolerance owner = (ILinearTolerance)d;
+                    using (LinearTolerance values = owner.GetTolerance())
+                    {
+                        values.DualToleranceDecimalPlaces = ToleranceDisplayPrecision;
+                        owner.SetTolerance(values);
+                    }
+                }
+            }
+        }
+        if (t.AngularDecimal && numeric)
+        {
+            // Keep the numeric values and any expressions in the returned Value
+            // structs. Some one-sided modes have no meaningful opposite bound.
+            IAngularTolerance owner = (IAngularTolerance)d;
+            using (AngularTolerance values = owner.GetTolerance())
+            {
+                if (t.Tolerance != ToleranceType.UnilateralBelow)
+                {
+                    NXOpen.Annotations.Value upper = values.GetUpperToleranceDegrees();
+                    Difference(diff, "Верхний угловой допуск, знаков", upper.ValuePrecision, ToleranceDisplayPrecision);
+                    if (repair && upper.ValuePrecision != ToleranceDisplayPrecision)
+                    { upper.ValuePrecision = ToleranceDisplayPrecision; values.SetUpperToleranceDegrees(upper); }
+                }
+                if (t.Tolerance != ToleranceType.UnilateralAbove && t.Tolerance != ToleranceType.BilateralOneLine)
+                {
+                    NXOpen.Annotations.Value lower = values.GetLowerToleranceDegrees();
+                    Difference(diff, "Нижний угловой допуск, знаков", lower.ValuePrecision, ToleranceDisplayPrecision);
+                    if (repair && lower.ValuePrecision != ToleranceDisplayPrecision)
+                    { lower.ValuePrecision = ToleranceDisplayPrecision; values.SetLowerToleranceDegrees(lower); }
+                }
+                if (repair && diff.Count != 0) owner.SetTolerance(values);
+            }
+        }
+        return diff;
+    }
+
+    private sealed class LocalUndoFailure : Exception
+    {
+        public LocalUndoFailure(Exception error) : base("Не удалось отменить локальную правку размера: " + error.Message, error) { }
+    }
+
+    private delegate List<string> DimensionCheck(Dimension dimension, DimensionTargets target, bool repair);
+    private static Dimension LiveDimension(Tag tag)
+    {
+        Dimension d = NXOpen.Utilities.NXObjectManager.Get(tag) as Dimension;
+        if (d == null) throw new InvalidOperationException("Размер больше недоступен.");
+        return d;
+    }
+
+    private static void VerifyObjectFields(Tag tag, DimensionTargets target, DimensionCheck check, string name, List<string> result)
+    {
+        Session.UndoMarkId mark = default(Session.UndoMarkId); bool marked = false;
+        List<string> before = null;
+        try
+        {
+            Dimension d = LiveDimension(tag);
+            before = check(d, target, false);
+            if (before.Count == 0) return;
+            mark = S.SetUndoMark(Session.MarkVisibility.Invisible, name); marked = true;
+            check(d, target, true); // At most one targeted retry; always verify on a fresh object.
+            result.AddRange(check(LiveDimension(tag), target, false));
+        }
+        catch (Exception ex)
+        {
+            if (marked)
+            {
+                try { S.UndoToMark(mark, null); }
+                catch (Exception undo) { throw new LocalUndoFailure(undo); }
+            }
+            if (before != null) result.AddRange(before);
+            result.Add(name + (marked ? ": повторная правка отменена: " : ": не проверено: ") + ExplainException(ex));
+        }
+        finally { if (marked) S.DeleteUndoMark(mark, null); }
+    }
+
+    private static List<string> CheckExistingDimension(Tag tag, DimensionTargets target)
+    {
+        List<string> result = new List<string>();
+        VerifyObjectFields(tag, target, ObjectArrows, "Стрелки", result);
+        VerifyObjectFields(tag, target, ObjectPrecision, "Точность", result);
+        return result;
+    }
+
+    // Stale/retained status can explain what the operator sees on old prints.
+    // It is context for an actual mismatch, never a reason to detach or delete a dimension.
+    private static string ExistingDimensionStatus(Tag tag)
+    {
+        try
+        {
+            Dimension d = LiveDimension(tag);
+            List<string> states = new List<string>();
+            if (d.IsRetained) states.Add("Retained (сохранённый размер)");
+            if (d.IsOutOfDate) states.Add("Out of Date (не обновлён)");
+            return states.Count == 0 ? "" : "Состояние NX: " + String.Join(", ", states.ToArray()) + ". ";
+        }
+        catch (Exception) { return ""; } // The original, specific mismatch is still reported.
     }
 
     private static bool SectionLabelStyleMatches(ViewSectionLabelBuilder b)
@@ -2420,12 +2685,55 @@ public class NX_ESKD_Format_GOST_A
         U.Tabnot.Update(table);
     }
 
+    private static string ExplainException(Exception ex)
+    {
+        NXException nx = ex as NXException;
+        return (nx == null ? "" : "Код NX " + nx.ErrorCode.ToString(CultureInfo.InvariantCulture) + ". ") + ex.ToString();
+    }
+
+    private static void AddObjectIssue(string context, Tag tag, string reason)
+    {
+        List<string> group;
+        if (!ObjectWarnings.TryGetValue(context, out group))
+            ObjectWarnings.Add(context, group = new List<string>());
+        group.Add("tag " + tag.ToString() + ": " + reason);
+    }
+
     private static void AddStyleWarning(string context, Tag tag, Exception ex)
     {
-        // Never read a managed object's Tag or Name while handling its failure.
-        string item = context + " (tag " + tag.ToString() + "): ";
-        Warnings.Add(item + ex.Message);
+        // Tags and names were captured while the NX objects were still valid.
+        if (tag != Tag.Null) AddObjectIssue(context, tag, ExplainException(ex));
+        else Warnings.Add(context + ": " + ExplainException(ex));
+    }
 
+    private static string WarningText(string headline)
+    {
+        StringBuilder text = new StringBuilder(Title).AppendLine().AppendLine(headline);
+        foreach (string message in Warnings) text.AppendLine().AppendLine(message);
+        if (ObjectWarnings.Count > 0)
+        {
+            text.AppendLine().AppendLine("Замечания по объектам:");
+            foreach (KeyValuePair<string, List<string>> group in ObjectWarnings)
+                text.AppendLine(group.Key + " — " + group.Value.Count.ToString(CultureInfo.InvariantCulture));
+            text.AppendLine().AppendLine("Подробности:");
+            foreach (KeyValuePair<string, List<string>> group in ObjectWarnings)
+            {
+                text.AppendLine(group.Key);
+                foreach (string detail in group.Value) text.AppendLine(detail);
+                text.AppendLine();
+            }
+        }
+        return text.ToString().TrimEnd();
+    }
+
+    private static void ShowDrawingMessage(bool error, string headline)
+    {
+        string text = WarningText(headline);
+        try { DraftingSetupDialog.ShowDrawingMessage(U.Ui.GetDefaultParent(), text, error); }
+        catch (Exception)
+        {
+            UI.GetUI().NXMessageBox.Show(Title, error ? NXMessageBox.DialogType.Error : NXMessageBox.DialogType.Warning, text);
+        }
     }
 
     private static List<Tag> CurrentAnnotationTags()
@@ -2565,14 +2873,15 @@ public class NX_ESKD_Format_GOST_A
                             processed.Add(tag); count++;
                             continue;
                         }
+                        DimensionTargets target = isDimension ? new DimensionTargets((Dimension)a) : null;
                         Tag updatedTag = tag;
                         EditSettingsBuilder b = P.SettingsManager.CreateAnnotationEditSettingsBuilder(
                             new DisplayableObject[] { a });
                         try
                         {
                             ApplyLetteringStyle(b.AnnotationStyle.LetteringStyle);
-                            ApplyAnnotationLineWidths(b.AnnotationStyle);
-                            if (isDimension) ApplyDimensionAppearance(b.AnnotationStyle, true);
+                            if (isDimension) ApplyDimensionAppearance(b.AnnotationStyle, target);
+                            else ApplyAnnotationLineWidths(b.AnnotationStyle);
                             NXObject committed = b.Commit();
                             if (committed is Annotation) updatedTag = committed.Tag;
                         }
@@ -2585,21 +2894,27 @@ public class NX_ESKD_Format_GOST_A
                         if (fresh == null) throw new InvalidOperationException("Не удалось перечитать аннотацию.");
                         if (isDimension)
                         {
-                            EditSettingsBuilder check = P.SettingsManager.CreateAnnotationEditSettingsBuilder(
-                                new DisplayableObject[] { fresh });
+                            List<string> differences = CheckExistingDimension(updatedTag, target);
+                            EditSettingsBuilder check = null;
                             try
                             {
-                                if (!DimensionArrowStyleMatches(check.AnnotationStyle.LineArrowStyle, true))
-                                    throw new InvalidOperationException("NX не подтвердил настройки размерных стрелок.");
+                                check = P.SettingsManager.CreateAnnotationEditSettingsBuilder(new DisplayableObject[] { LiveDimension(updatedTag) });
                                 if (!DimensionSpacingMatches(check.AnnotationStyle.LetteringStyle))
-                                    throw new InvalidOperationException("NX не подтвердил межбуквенный интервал или отступы префикса и отклонений.");
-                                if (!DimensionPrecisionMatches(check.AnnotationStyle))
-                                    throw new InvalidOperationException("NX не подтвердил три знака после запятой у размера и допусков.");
-                                if (fresh is BaseChamferDimension && !ChamferSpacingMatches(check.AnnotationStyle.DimensionStyle))
-                                    throw new InvalidOperationException("NX не подтвердил интервалы вокруг x в Chamfer Dimension (Размере фаски).");
+                                    differences.Add("NX не подтвердил межбуквенный интервал или отступы префикса и отклонений.");
+                                if (target.HasDecimalText)
+                                {
+                                    UnitsStyleBuilder u = check.AnnotationStyle.UnitsStyle;
+                                    Difference(differences, "Десятичный разделитель", u.DecimalPointCharacter, DecimalPointCharacter.Comma);
+                                    Difference(differences, "Показывать ведущий ноль", u.DisplayLeadingDimensionZeros, true);
+                                    Difference(differences, "Показывать завершающие нули", u.DisplayTrailingZeros, false);
+                                }
+                                if (target.Chamfer && !ChamferSpacingMatches(check.AnnotationStyle.DimensionStyle))
+                                    Difference(differences, "Интервал у x фаски", check.AnnotationStyle.DimensionStyle.ChamferSpaceFactor, ChamferTextGapFactor);
                             }
-                            finally { check.Destroy(); }
-                            StyledDimensions++;
+                            catch (Exception ex) { differences.Add("Проверка текста размера: " + ExplainException(ex)); }
+                            finally { if (check != null) check.Destroy(); }
+                            if (differences.Count != 0) AddObjectIssue(context, updatedTag, ExistingDimensionStatus(updatedTag) + String.Join("; ", differences.ToArray()));
+                            else StyledDimensions++;
                             NormalizeSymmetricTolerance(updatedTag, context);
                         }
                         else
@@ -2610,6 +2925,7 @@ public class NX_ESKD_Format_GOST_A
                         processed.Add(tag); processed.Add(updatedTag);
                         count++;
                     }
+                    catch (LocalUndoFailure) { throw; }
                     catch (Exception ex) { AddStyleWarning(context, tag, ex); }
                 }
                 foreach (ExistingTable table in ExistingTables())
@@ -3934,6 +4250,63 @@ public class NX_ESKD_Format_GOST_A
             IntPtr edit = GetDlgItem(window, id);
             SetFocus(edit);
             SendMessageW(edit, 0x00B1, IntPtr.Zero, new IntPtr(-1)); // EM_SETSEL
+        }
+
+        // Reuse the dialog's native Unicode controls; no Forms, files or clipboard
+        // changes on open. The existing warning/error window is the only result UI.
+        public static void ShowDrawingMessage(IntPtr parent, string message, bool error)
+        {
+            const int body = 501, copy = 502;
+            string full = message.Replace("\r\n", "\n").Replace("\r", "\n").Replace("\n", "\r\n");
+            byte[] template;
+            using (MemoryStream stream = new MemoryStream())
+            using (BinaryWriter writer = new BinaryWriter(stream, Encoding.Unicode))
+            {
+                writer.Write(0x80C808C0u); writer.Write(0u); writer.Write((ushort)3);
+                writer.Write((short)0); writer.Write((short)0); writer.Write((short)440); writer.Write((short)238);
+                writer.Write((ushort)0); writer.Write((ushort)0); WriteString(writer, Title + (error ? " — Ошибка" : " — Замечания"));
+                writer.Write((ushort)9); WriteString(writer, "Segoe UI"); ushort count = 0;
+                AddControl(writer, ref count, 0x50A10844u, 8, 8, 424, 192, body, 0x0081, ""); // read-only multiline with scroll
+                AddControl(writer, ref count, 0x50010000u, 202, 209, 120, 20, copy, 0x0080, "Копировать всё");
+                AddControl(writer, ref count, 0x50010001u, 330, 209, 102, 20, 1, 0x0080, "Закрыть");
+                writer.Flush(); template = stream.ToArray();
+            }
+            Exception problem = null;
+            DialogProcedure callback = delegate(IntPtr window, uint msg, IntPtr wParam, IntPtr lParam)
+            {
+                try
+                {
+                    if (msg == 0x0110)
+                    {
+                        IntPtr edit = GetDlgItem(window, body);
+                        SendMessageW(edit, 0x00C5, new IntPtr(full.Length + 1), IntPtr.Zero); // EM_SETLIMITTEXT
+                        if (!SetDlgItemTextW(window, body, full) || SendMessageW(edit, 0x000E, IntPtr.Zero, IntPtr.Zero).ToInt64() != full.Length)
+                            throw new InvalidOperationException("Не удалось отобразить полный текст замечаний.");
+                        SetFocus(GetDlgItem(window, 1)); return IntPtr.Zero;
+                    }
+                    int id = (int)(wParam.ToInt64() & 0xffff);
+                    if (msg == 0x0010 || (msg == 0x0111 && (id == 1 || id == 2)))
+                    { EndDialog(window, new IntPtr(1)); return new IntPtr(1); }
+                    if (msg == 0x0111 && id == copy)
+                    {
+                        IntPtr edit = GetDlgItem(window, body);
+                        SendMessageW(edit, 0x00B1, IntPtr.Zero, new IntPtr(-1)); // EM_SETSEL: entire text, including off-screen lines
+                        SendMessageW(edit, 0x0301, IntPtr.Zero, IntPtr.Zero); // WM_COPY
+                        return new IntPtr(1);
+                    }
+                }
+                catch (Exception ex) { problem = ex; EndDialog(window, new IntPtr(2)); return new IntPtr(1); }
+                return IntPtr.Zero;
+            };
+            IntPtr memory = Marshal.AllocHGlobal(template.Length);
+            try
+            {
+                Marshal.Copy(template, 0, memory, template.Length);
+                IntPtr outcome = DialogBoxIndirectParamW(IntPtr.Zero, memory, parent, callback, IntPtr.Zero);
+                if (problem != null) throw problem;
+                if (outcome.ToInt64() != 1) throw new InvalidOperationException("Не удалось открыть окно замечаний.");
+            }
+            finally { GC.KeepAlive(callback); Marshal.FreeHGlobal(memory); }
         }
 
         private static byte[] BuildTemplate(double width, double height)
