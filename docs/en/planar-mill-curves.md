@@ -4,7 +4,15 @@
 
 ## Latest release
 
-**V1.19 · 2026-12-04**
+**V1.20 · 2026-12-04**
+
+On a circular 6, the straight stem joins the bowl tangentially. The journal adds one **Open** Part Boundary starting at the free end of the stem. The returning arc stops short of the stem.
+
+The journal checks the circular inner wall, the concentric exposed outer arc, both straight stem walls and the end cap. The centerline follows the middle radius. NX receives one line and one circular arc. The return clearance is the shortest distance to the straight stem. The target is 0.02 mm, with the existing 0.01, 0.005 and 0.004 mm options for a tight junction. The free stem end retains its half-local-width setback.
+
+V1.20 source SHA-256 is `ae7bd698c9d01fc1594935d03f15bc166943f1a83ea69ec3ee0ed556d7f06805`.
+
+### Rounded terminals (V1.19)
 
 A rounded tip on a digit such as 2 could split one centerline into two branches and stop the setback calculation. V1.19 uses the face outline to identify branches that belong to one cap. The free end sits half the local stroke width from the cap.
 
@@ -74,7 +82,7 @@ Each chain is a separate **NXOpen BoundarySetPlanarMill**. Loops and dot circles
 
 When appending to a **preselected operation**, the journal reopens the builder to check the previous and added boundaries, their member curves and the Open/Closed types. A changed type or an extra closing member triggers rollback. The result shows the number of existing boundaries retained. The selected operation keeps its tool, feeds, depths, compensation and smoothing. Use **Cut Pattern = Profile**. A height difference between the curves and the cut level can look like an offset in perspective.
 
-**To rebuild axes created by V1.18 or earlier**, undo the run in NX, or remove the old curves for the affected face groups from the operation boundaries and the model. Then select those faces again with the current journal.
+**To rebuild axes created by V1.19 or earlier**, undo the run in NX, or remove the old curves for the affected face groups from the operation boundaries and the model. Then select those faces again with the current journal. To rebuild just the 6, remove its old chain from Part Boundaries and its centerline curves from the model. Select only its bottom faces when running the journal again.
 
 An unchanged face group processed by the current algorithm is skipped. Changed source geometry, changed generated boundary membership or a partially selected previous group causes an explanatory stop. For a recalculation, remove the previous axes from the operation and model, or undo the previous run. Repeat detection uses attributes on generated curves; no attributes are added to source faces.
 
@@ -93,6 +101,10 @@ A construction error reports the failed selected face group. Highlight its sourc
 - The journal creates model curves, one shared boundary plane and the operation boundaries. The creation workflow adds one operation. Toolpath calculation and PRT saving are separate NX commands.
 
 ## Validation
+
+The 104 synthetic cases cover the tangent point, radius, stem-first traversal, arc direction and measured return clearance. They include rotation, reflection, millimeters and inches, three cap shapes, circular outlines and their cubic approximations. Separate checks cover an independent closed ring, an oval or eccentric inner wall, a modified outer wall, a secant stem and two stems. On the reference construction, V1.19 left the straight stem before reaching the tangent point.
+
+In a separate test covering 12 arc placements on a tilted plane, the NXOpen API double received the line and arc in order, the free stem endpoint as the starting point, Open and Tool Position On. All 115 font outlines from the V1.19 check also completed. The C# 5 source compiled against NXOpen 2412 for .NET Framework 4.8 and Windows .NET 10.0.7. Live verification on the original part in Designcenter 2606 is pending.
 
 The 96 synthetic cases cover an open 2 with dissimilar caps, a U-shaped stroke, a short T arm and thin straight serifs on wide stems. They check endpoint positions, open boundary counts, coverage of the bend and intersections. The matrix includes millimeters and inches, rotation and reflection, different contour starts and winding, and three curve subdivisions.
 

@@ -2,6 +2,14 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-04 — Engraving centerlines for PLANAR_MILL V1.20
+
+On a circular 6, the straight stem joins the bowl tangentially. The journal adds one **Open** Part Boundary starting at the free end of the stem. The returning arc stops short of the stem.
+
+The journal checks the circular inner wall, the concentric exposed outer arc, both straight stem walls and the end cap. The centerline follows the middle radius. NX receives one line and one circular arc. The return clearance is the shortest distance to the straight stem. The target is 0.02 mm, with the existing 0.01, 0.005 and 0.004 mm options for a tight junction. The free stem end retains its half-local-width setback. [Guide](docs/en/planar-mill-curves.md#latest-release).
+
+V1.20 source SHA-256 is `ae7bd698c9d01fc1594935d03f15bc166943f1a83ea69ec3ee0ed556d7f06805`.
+
 ## 2026-12-04 — Engraving centerlines for PLANAR_MILL V1.19
 
 A rounded tip on a digit such as 2 could split one centerline into two branches and stop the setback calculation. V1.19 uses the face outline to identify branches that belong to one cap. The free end sits half the local stroke width from the cap.

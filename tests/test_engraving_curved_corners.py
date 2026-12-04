@@ -19,6 +19,9 @@ class EngravingCurvedCornerTests(unittest.TestCase):
     def test_rounded_terminals_and_genuine_short_arms(self):
         self.run_fixture('EngravingRoundedEnds', '96 rounded-terminal scenarios passed')
 
+    def test_tangent_return_is_one_directed_open_path(self):
+        self.run_fixture('EngravingTangentReturns', '104 tangent-return scenarios passed')
+
     def run_fixture(self, fixture, expected):
         source = (ROOT / 'scripts/NX_PlanarMill_Select_Curves.cs').read_text(encoding='utf-8-sig')
         core = source.split('// BEGIN PORTABLE ENGRAVING CENTERLINE CORE\n', 1)[1].split('// END PORTABLE ENGRAVING CENTERLINE CORE', 1)[0]
