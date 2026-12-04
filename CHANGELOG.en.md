@@ -2,6 +2,14 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-04 — Engraving centerlines for PLANAR_MILL V1.19
+
+A rounded tip on a digit such as 2 could split one centerline into two branches and stop the setback calculation. V1.19 uses the face outline to identify branches that belong to one cap. The free end sits half the local stroke width from the cap.
+
+On a curved stroke the terminal direction uses adjacent points of the centerline up to the nearest corner or junction. If a measured pair of walls on a short arm produced only one junction point in the straight-wall reconstruction, the journal traces the medial axis of the complete face. A straight outer wall across a T-junction carries a thin serif through to the center of its stem. [Guide](docs/en/planar-mill-curves.md#latest-release).
+
+V1.19 source SHA-256 is `78efe5caa3110c6f94c1ca89c7aaa6de15f9a087c55ecfa069e3bea2dbc00b63`.
+
 ## 2026-12-03 — ESKD drawing formatting V1.47
 
 - The GitHub/updater journal now contains the exact v111 font (57,764 bytes). On first application it verifies the payload and installs it for the current Windows user; it reuses identical installed copies. A clean PC does not need a GitHub account, separate TTF or personal journal. Existing drawing settings and INI files are preserved.

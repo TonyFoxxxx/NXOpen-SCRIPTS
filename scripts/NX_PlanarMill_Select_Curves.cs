@@ -1,9 +1,9 @@
 // NX_PlanarMill_Select_Curves.cs - centerlines from planar engraving faces.
-// SCRIPT_VERSION: V1.18
+// SCRIPT_VERSION: V1.19
 // Select an existing PLANAR_MILL or choose the parents for a new engraving operation.
 // Reconstructs straight and curved centerlines; round/compact square dots use half-width circles.
 // Free physical ends stop half the local stroke width before the terminal boundary.
-// Rechecks corner spurs after merging nodes; preserves genuine short branches and islands.
+// Trims medial spurs on rounded ends from measured outline contact; preserves real branches and islands.
 // Restores sharp bevels and curved serifs from their walls, preserving tangential fillets.
 // Part Boundary type follows each chain: Closed for loops, Open for separated/open strokes.
 // Existing operations keep their cutting settings. Floor for a new operation is selected in NX.
@@ -27,10 +27,10 @@ using R = EngravingCenterlines.Region;
 
 public class NXPlanarMillSelectCurves
 {
-    private const string SCRIPT_VERSION = "V1.18";
+    private const string SCRIPT_VERSION = "V1.19";
     private const string GroupAttribute = "NX_PM_AXIS_GROUP", ShapeAttribute = "NX_PM_AXIS_SHAPE";
     private const string SourceAttribute = "NX_PM_AXIS_FACE", CountAttribute = "NX_PM_AXIS_COUNT";
-    private const string RevisionAttribute = "NX_PM_AXIS_REVISION", GeometryRevision = "16";
+    private const string RevisionAttribute = "NX_PM_AXIS_REVISION", GeometryRevision = "19";
     private static readonly string Title = "Оси гравировки для PLANAR_MILL — " + SCRIPT_VERSION + " — "
         + Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
     private sealed class CurveInfo
@@ -2045,10 +2045,11 @@ public static class EngravingCenterlines
         }
         return inside;
     }
-    public static P Closest(Segment s, P p)
+    public static P Closest(Segment s, P p) { return Closest(s.A, s.B, p); }
+    private static P Closest(P a, P b, P p)
     {
-        P d = s.B - s.A; double d2 = P.Dot(d, d);
-        return s.A + d * (d2 > 0 ? Math.Max(0, Math.Min(1, P.Dot(p - s.A, d) / d2)) : 0);
+        P d = b - a; double d2 = P.Dot(d, d);
+        return a + d * (d2 > 0 ? Math.Max(0, Math.Min(1, P.Dot(p - a, d) / d2)) : 0);
     }
     public static List<Region> Regions(List<List<P>> loops)
     {
@@ -2112,6 +2113,7 @@ public static class EngravingCenterlines
         // Merging nearby medial nodes exposes the two continuing strokes of a
         // rounded/bevelled corner. Recheck wall support on that consolidated graph.
         PruneSideWallLeaves(nodes, region, step, tolerance);
+        PruneRoundedFlanks(nodes, region, step, tolerance);
         CheckTopology(nodes, region.Loops.Count - 1);
         List<Stroke> strokes = Trace(nodes);
         if (strokes.Count == 0)
@@ -2227,11 +2229,24 @@ public static class EngravingCenterlines
                 && a.Outside(path[0]) < a.Radius * 2 && score < best) { best = score; wall = a; }
         }
         double epsilon = tolerance * 0.001;
+        double tangentSpan = region.Distance(path[0]) * 0.25;
         Func<double, double> clearance = delegate(double distance)
         {
             P direction; P p = PathPoint(path, distance, out direction);
             if (!region.Inside(p)) return -1;
             if (wall != null) direction = wall.Direction * (P.Dot(inward, wall.Direction) < 0 ? -1 : 1);
+            else if (distance > 0 && distance < limit)
+            {
+                // A curved ridge is sampled as a polyline. Its single-segment tangent
+                // jumps at a vertex and can jump over the half-width solution.
+                double span = Math.Min(tangentSpan, Math.Min(distance, limit - distance));
+                if (span > epsilon)
+                {
+                    P unused;
+                    P chord = PathPoint(path, distance + span, out unused) - PathPoint(path, distance - span, out unused);
+                    if (chord.Length > epsilon) direction = chord.Unit();
+                }
+            }
             P normal = new P(-direction.Y, direction.X);
             double radius;
             if (wall != null)
@@ -2425,6 +2440,84 @@ public static class EngravingCenterlines
             if (a != b) merged[a].Links.Add(b);
         }
         return merged;
+    }
+    // The skeleton of a filleted end can contain two ridges into the flanks of
+    // the same cap. Follow shrinking inscribed disks on a single convex wall
+    // only. Between opposite stroke walls the two contacts face different ways.
+    private static void PruneRoundedFlanks(List<Node> nodes, Region region, double step, double tolerance)
+    {
+        var rings = new List<List<P>>();
+        foreach (List<P> loop in region.Loops)
+        {
+            var ring = new List<P>();
+            for (int i = 0; i < loop.Count; i++)
+                if ((loop[(i + 1) % loop.Count] - loop[i]).Length > 1e-12) ring.Add(loop[i]);
+            rings.Add(ring);
+        }
+        var leaves = new Queue<int>();
+        for (int i = 0; i < nodes.Count; i++) if (nodes[i].Links.Count == 1) leaves.Enqueue(i);
+        while (leaves.Count > 0)
+        {
+            int tip = leaves.Dequeue();
+            if (nodes[tip].Links.Count != 1) continue;
+            int next = -1; foreach (int id in nodes[tip].Links) next = id;
+            Node leaf = nodes[tip], root = nodes[next];
+            if (root.Links.Count < 2) continue;
+            P delta = leaf.Point - root.Point; double length = delta.Length;
+            if (length == 0 || root.Radius - leaf.Radius < length * 0.30) continue;
+            P outward = delta * (1 / length);
+            // Sample inside the branch. At the shared node a third wall can also
+            // touch the disk. The spacing of boundary samples bounds radial error.
+            P p = leaf.Point - delta * 0.25;
+            double radius = region.Distance(p);
+            double error = Math.Min(tolerance, step * step / (4 * radius));
+            if (!TouchesOneRoundedFlank(rings, p, radius, outward, error)) continue;
+            leaf.Links.Clear(); root.Links.Remove(tip);
+            if (root.Links.Count == 1) leaves.Enqueue(next);
+        }
+    }
+    private static bool TouchesOneRoundedFlank(List<List<P>> rings, P center, double radius, P outward, double error)
+    {
+        bool found = false;
+        foreach (List<P> loop in rings)
+        {
+            int start = -1, end = -1, count = loop.Count;
+            double minAngle = double.MaxValue, maxAngle = -double.MaxValue;
+            for (int i = 0; i < count; i++)
+            {
+                P a = loop[i], b = loop[(i + 1) % count];
+                P contact = Closest(a, b, center) - center;
+                if (contact.Length > radius + error) continue;
+                if (P.Dot(contact, outward) < radius * 0.20) return false;
+                double angle = Math.Atan2(P.Cross(outward, contact), P.Dot(outward, contact));
+                if (angle < minAngle) { minAngle = angle; start = i; }
+                if (angle > maxAngle) { maxAngle = angle; end = i; }
+            }
+            if (start < 0) continue;
+            if (found || start == end) return false;
+            found = true;
+            // The contact arc must fit on one forward-facing flank. A small
+            // reverse turn allows a fillet to join a curved wall. A shoulder,
+            // an opposing wall or contact on another loop ends the proof.
+            int direction = Math.Sign(P.Cross(loop[(start + 1) % count] - loop[start], center - loop[start]));
+            if (direction == 0) return false;
+            int edge = start; double walked = 0, turn = 0, maxTurn = 0;
+            while (edge != end)
+            {
+                int next = (edge + direction + count) % count;
+                P u = loop[(edge + 1) % count] - loop[edge], v = loop[(next + 1) % count] - loop[next];
+                P a = u.Unit(), b = v.Unit();
+                if (P.Dot(a, b) < 0.45 || P.Cross(outward, a) * direction <= 0
+                    || P.Cross(outward, b) * direction <= 0) return false;
+                turn += Math.Atan2(P.Cross(a, b), P.Dot(a, b));
+                maxTurn = Math.Max(maxTurn, turn);
+                if (turn < maxTurn - Math.PI / 6) return false;
+                if (edge != start) walked += u.Length;
+                if (walked > 3 * radius) return false;
+                edge = next;
+            }
+        }
+        return found;
     }
     private static void PruneCorners(List<Node> nodes, double step, Region region, double tolerance)
     {
@@ -2941,6 +3034,9 @@ public static class EngravingCenterlines
                 int index = nodes.Count; nodes.Add(new Node { Point = endpoint, Radius = axis.Radius });
                 if (end == 0) sequence.Insert(0, index); else sequence.Add(index);
             }
+            // A short pair of walls can end in a fillet close to a junction. If
+            // neither end produced an edge, let the medial solver trace that arm.
+            if (sequence.Count < 2) return false;
             for (int j = 1; j < sequence.Count; j++)
             {
                 int a = sequence[j - 1], b = sequence[j];
@@ -3076,8 +3172,8 @@ public static class EngravingCenterlines
             if (runs.Count > 0)
             {
                 StraightRun firstRun = runs[0], lastRun = runs[runs.Count - 1];
-                if (AxisReachesEndpoint(firstRun.Axis, p, 0, firstRun.First, tolerance)) firstRun.First = 0;
-                if (AxisReachesEndpoint(lastRun.Axis, p, p.Count - 1, lastRun.Last, tolerance)) lastRun.Last = p.Count - 1;
+                if (AxisReachesEndpoint(firstRun.Axis, p, 0, firstRun.First, strokes, axes, region, tolerance)) firstRun.First = 0;
+                if (AxisReachesEndpoint(lastRun.Axis, p, p.Count - 1, lastRun.Last, strokes, axes, region, tolerance)) lastRun.Last = p.Count - 1;
             }
             for (int i = 0; i + 1 < runs.Count; i++)
             {
@@ -3497,16 +3593,45 @@ public static class EngravingCenterlines
     }
     private static void AddDistinct(List<P> points, P point, double tolerance)
     { if (points.Count == 0 || (points[points.Count - 1] - point).Length > tolerance * 0.001) points.Add(point); }
-    private static bool AxisReachesEndpoint(StraightAxis axis, List<P> p, int endpoint, int runEnd, double tolerance)
+    private static bool AxisReachesEndpoint(StraightAxis axis, List<P> p, int endpoint, int runEnd,
+        List<Stroke> strokes, List<StraightAxis> axes, Region region, double tolerance)
     {
-        if ((p[endpoint] - axis.Project(p[endpoint])).Length > tolerance * 0.1) return false;
-        double length = 0; int first = Math.Min(endpoint, runEnd), last = Math.Max(endpoint, runEnd);
+        P end = p[endpoint];
+        if (!axis.OnLine(end, tolerance)) return false;
+        double length = 0, offset = 0; int first = Math.Min(endpoint, runEnd), last = Math.Max(endpoint, runEnd);
         for (int i = first; i <= last; i++)
         {
-            if ((p[i] - axis.Project(p[i])).Length > axis.Radius * 0.6) return false;
+            offset = Math.Max(offset, (p[i] - axis.Project(p[i])).Length);
             if (i > first) length += (p[i] - p[i - 1]).Length;
         }
-        return length <= axis.Radius * 3;
+        if (offset <= axis.Radius * 0.6 && length <= axis.Radius * 3) return true;
+
+        // A thin straight serif crossing a thicker stem can pull its medial
+        // samples into the stem. Restore its measured line only within the
+        // intersection and only when a continuous wall backs the whole interval.
+        if (offset > axis.Radius + tolerance) return false;
+        int incident = 0;
+        foreach (Stroke s in strokes)
+        {
+            if (s.Points[0].Equals(end)) incident++;
+            if (s.Points[s.Points.Count - 1].Equals(end)) incident++;
+        }
+        if (incident < 3) return false;
+        foreach (StraightAxis stem in axes)
+        {
+            P junction;
+            if (!SharpIntersection(axis, stem, region, tolerance, out junction) || (end - junction).Length > tolerance) continue;
+            double reach = stem.Radius / Math.Abs(P.Cross(axis.Direction, stem.Direction));
+            if (length > 2 * reach + tolerance || (axis.Project(p[runEnd]) - end).Length > reach + tolerance) continue;
+            foreach (Segment wall in axis.Sides)
+            {
+                P along = (wall.B - wall.A).Unit();
+                double a = P.Dot(end - wall.A, along), b = P.Dot(p[runEnd] - wall.A, along);
+                if (Math.Min(a, b) >= -tolerance && Math.Max(a, b) <= (wall.B - wall.A).Length + tolerance
+                    && region.SegmentInside(end, axis.Project(p[runEnd]), tolerance)) return true;
+            }
+        }
+        return false;
     }
 
     public static List<Bezier> Fit(Stroke stroke, Region region, double tolerance)
