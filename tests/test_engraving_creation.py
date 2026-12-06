@@ -67,7 +67,7 @@ class EngravingCreationTests(unittest.TestCase):
         reader = section(source, '    private static void VerifyNewBoundaries(', '    private static bool SameMembers(')
         self.assertNotIn('EngravingPreset.', reader)
         self.assertIn('finally { reader.Destroy(); }', reader)
-        self.assertIn('GeometryRevision = "20"', source)
+        self.assertIn('GeometryRevision = "21"', source)
         for call in ('.GenerateToolPath(', '.Save(', '.SaveAs(', '.SetClearPlaneData(', '.SetClearPlaneTag(', '.CreateTool(', '.SetTagValue('):
             self.assertNotIn(call, source)
 

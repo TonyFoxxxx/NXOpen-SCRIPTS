@@ -156,11 +156,58 @@ public class TangentReturnChecks
             var face = new R(loops);
             var raw = EngravingCenterlines.Build(face,Tol);
             foreach(var path in raw.Curves) foreach(var curve in path) Require(curve.Sweep == 0, shape+" forced onto a circle");
+            Require((raw.Ellipse!=null)==(shape=="oval"),shape+" ambiguous tangent band");
+            if (shape!="oval")
+            {
+                foreach (var loop in loops) for (int i=0;i<loop.Count;i++)
+                { P p=loop[i]; loop[i]=new P(1.21*p.X+.22*p.Y,p.Y); }
+                var stretched=new R(loops);
+                var rejectedFit=EngravingCenterlines.Build(stretched,Tol);
+                Require(rejectedFit.Ellipse==null,shape+" incorrectly accepted after changing aspect ratio");
+            }
             var routed = EngravingRoutes.Build(raw,face,.02,Tol);
             EngravingRoutes.Validate(routed,face,Tol,.0002); scenarios++;
         }
     }
 
+    static void EllipticPass(double stretch, double shear, double angle, bool mirror, double unit, int cap)
+    {
+        const double r=.75, w=.25, length=1.9;
+        var loops=Outline(r,w,length,cap,true);
+        foreach (var loop in loops) for (int i=0;i<loop.Count;i++)
+        { P p=loop[i]; loop[i]=new P(stretch*p.X+shear*p.Y,p.Y); }
+        var face=Face(loops,unit,angle,mirror,mirror);
+        var source=EngravingCenterlines.Build(face,Tol*unit);
+        var result=EngravingRoutes.Build(source,face,.02*unit,Tol*unit);
+        Require(result.Curves.Count==1 && !result.Strokes[0].Closed,"oval needs one open boundary");
+        var path=result.Curves[0];
+        P join=Transform(new P(shear*r,r),unit,angle,mirror), center=Transform(new P(),unit,angle,mirror);
+        P x=(Transform(new P(1,0),unit,angle,mirror)-center)*(1/unit);
+        P y=(Transform(new P(0,1),unit,angle,mirror)-center)*(1/unit);
+        Require(path.Count>1 && path[0].Line && (path[0].D-join).Length<=Tol*unit,"oval straight stem bent before tangency");
+        P capHit=Transform(new P(stretch*(length+w)+shear*r,r),unit,angle,mirror);
+        Require(Math.Abs(P.Dot(capHit-path[0].A,x)/unit-w)<=Tol,"oval physical half-width setback");
+        P previous=path[0].D, tangent=(path[0].D-path[0].A).Unit();
+        double previousAngle=Math.PI/2;
+        for (int j=1;j<path.Count;j++)
+        {
+            B curve=path[j];
+            Require(!curve.Line && curve.Sweep==0 && (previous-curve.A).Length<1e-10*unit,"disconnected or circularized oval");
+            Require(P.Dot(tangent,(curve.B-curve.A).Unit())>1-1e-8,"cusp in oval route");
+            for (int k=1;k<=48;k++)
+            {
+                P d=(curve.At(k/48.0)-center)*(1/unit);
+                double v=P.Dot(d,y), u=(P.Dot(d,x)-shear*v)/stretch;
+                Require(Math.Abs(Math.Sqrt(u*u+v*v)-r)*Math.Max(1,stretch+Math.Abs(shear))<=Tol,"oval left measured walls");
+                double a=Math.Atan2(v,u);
+                if (a<previousAngle-Math.PI) a+=2*Math.PI;
+                Require(a>previousAngle && a-previousAngle<.1,"reversal or omitted interval on oval"); previousAngle=a;
+            }
+            previous=curve.D; tangent=(curve.D-curve.C).Unit();
+        }
+        double gap=(previous-EngravingCenterlines.Closest(new EngravingCenterlines.Segment(path[0].A,path[0].D),previous)).Length/unit;
+        Require(gap>=.02-1e-9 && gap<=.021 && previousAngle>2*Math.PI,"incorrect physical oval return gap"); scenarios++;
+    }
     static void Run()
     {
         foreach (double r in new double[] { .75, 1.40 })
@@ -182,6 +229,12 @@ public class TangentReturnChecks
         try { EngravingRoutes.Build(raw,small,.10,Tol); } catch (InvalidOperationException) { rejected = true; }
         Require(rejected,"impossible return clearance accepted"); scenarios++;
         GeneralGeometry();
+        foreach (double stretch in new double[]{1.13,1.3})
+        foreach (double shear in new double[]{0,.23})
+        foreach (bool mirror in new bool[]{false,true})
+        foreach (double unit in new double[]{1,1/25.4})
+        foreach (int cap in new int[]{0,1,2})
+            EllipticPass(stretch,shear,mirror?.43:-.82,mirror,unit,cap);
         Console.WriteLine(scenarios+" tangent-return scenarios passed");
     }
 

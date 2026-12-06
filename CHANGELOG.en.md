@@ -2,6 +2,16 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-06 — Engraving centerlines for PLANAR_MILL V1.21
+
+The fitted curve stays within 0.002 mm of the reconstructed polyline along its entire length. Thin sections have a tighter limit of 5% of the local stroke width. A confirmed elliptical bowl and its tangent stem form one **Open** pass.
+
+The journal measures cross-sections between the walls. An off-center sample is corrected when both walls also support the stroke on either side of that sample. The journal then bounds the whole spline on each interval and splits it into shorter curves where needed. For the 5% limit it takes twice the smallest distance from the reference segment to the nearest wall as the local width. At broad junctions, the position of the reference line itself depends on which walls establish the continuation.
+
+For an elliptical bowl the journal checks the inner contour, the exposed outer arc, both sides of the straight stem and the physical cap. The stem starts half its local width back from the cap. Return clearance is measured to the straight stem in the part plane. The target is 0.02 mm, with the existing 0.01, 0.005 and 0.004 mm options for tight junctions. [Guide](docs/en/planar-mill-curves.md#latest-release).
+
+V1.21 source SHA-256 is `47db69345d36eb629bcc1b722a8d1dcf43b5aa8ab2f95a7b961606cd64bed556`.
+
 ## 2026-12-04 — Engraving centerlines for PLANAR_MILL V1.20
 
 On a circular 6, the straight stem joins the bowl tangentially. The journal adds one **Open** Part Boundary starting at the free end of the stem. The returning arc stops short of the stem.

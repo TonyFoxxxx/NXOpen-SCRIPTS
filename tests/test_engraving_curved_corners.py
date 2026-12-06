@@ -20,7 +20,10 @@ class EngravingCurvedCornerTests(unittest.TestCase):
         self.run_fixture('EngravingRoundedEnds', '96 rounded-terminal scenarios passed')
 
     def test_tangent_return_is_one_directed_open_path(self):
-        self.run_fixture('EngravingTangentReturns', '104 tangent-return scenarios passed')
+        self.run_fixture('EngravingTangentReturns', '152 tangent-return scenarios passed')
+
+    def test_bound_every_span_and_center_wall_supported_excursions(self):
+        self.run_fixture('EngravingDeviation', '120 engraving-deviation scenarios passed')
 
     def run_fixture(self, fixture, expected):
         source = (ROOT / 'scripts/NX_PlanarMill_Select_Curves.cs').read_text(encoding='utf-8-sig')

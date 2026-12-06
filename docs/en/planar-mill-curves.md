@@ -4,7 +4,17 @@
 
 ## Latest release
 
-**V1.20 · 2026-12-04**
+**V1.21 · 2026-12-06**
+
+The fitted curve stays within 0.002 mm of the reconstructed polyline along its entire length. Thin sections have a tighter limit of 5% of the local stroke width. A confirmed elliptical bowl and its tangent stem form one **Open** pass.
+
+The journal measures cross-sections between the walls. An off-center sample is corrected when both walls also support the stroke on either side of that sample. The journal then bounds the whole spline on each interval and splits it into shorter curves where needed. For the 5% limit it takes twice the smallest distance from the reference segment to the nearest wall as the local width. At broad junctions, the position of the reference line itself depends on which walls establish the continuation.
+
+For an elliptical bowl the journal checks the inner contour, the exposed outer arc, both sides of the straight stem and the physical cap. The stem starts half its local width back from the cap. Return clearance is measured to the straight stem in the part plane. The target is 0.02 mm, with the existing 0.01, 0.005 and 0.004 mm options for tight junctions.
+
+V1.21 source SHA-256 is `47db69345d36eb629bcc1b722a8d1dcf43b5aa8ab2f95a7b961606cd64bed556`.
+
+### Circular bowl with a tangent stem (V1.20)
 
 On a circular 6, the straight stem joins the bowl tangentially. The journal adds one **Open** Part Boundary starting at the free end of the stem. The returning arc stops short of the stem.
 
@@ -82,7 +92,7 @@ Each chain is a separate **NXOpen BoundarySetPlanarMill**. Loops and dot circles
 
 When appending to a **preselected operation**, the journal reopens the builder to check the previous and added boundaries, their member curves and the Open/Closed types. A changed type or an extra closing member triggers rollback. The result shows the number of existing boundaries retained. The selected operation keeps its tool, feeds, depths, compensation and smoothing. Use **Cut Pattern = Profile**. A height difference between the curves and the cut level can look like an offset in perspective.
 
-**To rebuild axes created by V1.19 or earlier**, undo the run in NX, or remove the old curves for the affected face groups from the operation boundaries and the model. Then select those faces again with the current journal. To rebuild just the 6, remove its old chain from Part Boundaries and its centerline curves from the model. Select only its bottom faces when running the journal again.
+**To rebuild axes created by V1.20 or earlier**, undo the run in NX, or remove the old curves for the affected face groups from the operation boundaries and the model. Then select those faces again with the current journal. To rebuild just the 6, remove its old chain from Part Boundaries and its centerline curves from the model. Select only its bottom faces when running the journal again.
 
 An unchanged face group processed by the current algorithm is skipped. Changed source geometry, changed generated boundary membership or a partially selected previous group causes an explanatory stop. For a recalculation, remove the previous axes from the operation and model, or undo the previous run. Repeat detection uses attributes on generated curves; no attributes are added to source faces.
 
@@ -101,6 +111,8 @@ A construction error reports the failed selected face group. Highlight its sourc
 - The journal creates model curves, one shared boundary plane and the operation boundaries. The creation workflow adds one operation. Toolpath calculation and PRT saving are separate NX commands.
 
 ## Validation
+
+The 120 new scenarios cover lateral spikes, backtracking, closed-ring seams, sparse stations, narrow strokes and protected corners. Another 48 check stretched and sheared elliptical bowls, tangency, direction of the single pass, terminal setback and return clearance. They include rotations, reflections and millimeter/inch parts. These tests ran outside NX.
 
 The 104 synthetic cases cover the tangent point, radius, stem-first traversal, arc direction and measured return clearance. They include rotation, reflection, millimeters and inches, three cap shapes, circular outlines and their cubic approximations. Separate checks cover an independent closed ring, an oval or eccentric inner wall, a modified outer wall, a secant stem and two stems. On the reference construction, V1.19 left the straight stem before reaching the tangent point.
 
