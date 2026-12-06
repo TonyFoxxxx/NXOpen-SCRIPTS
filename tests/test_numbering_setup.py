@@ -129,7 +129,7 @@ class NumberingSetupTests(unittest.TestCase):
     def test_native_dialog_cancel_keeps_files_untouched(self):
         # A child process bounds a malformed template or modal-loop regression.
         code = r'''
-import ctypes, importlib.util, os, tempfile, threading, time
+import ctypes, importlib.util, os, tempfile, threading, time, traceback
 from ctypes import wintypes as W
 spec = importlib.util.spec_from_file_location('u', r"SOURCE")
 u = importlib.util.module_from_spec(spec); spec.loader.exec_module(u)
@@ -137,22 +137,33 @@ user = ctypes.WinDLL('user32', use_last_error=True)
 user.FindWindowW.argtypes = [W.LPCWSTR, W.LPCWSTR]; user.FindWindowW.restype = W.HWND
 user.PostMessageW.argtypes = [W.HWND, W.UINT, ctypes.c_size_t, ctypes.c_ssize_t]
 user.GetDlgItem.argtypes = [W.HWND, ctypes.c_int]; user.GetDlgItem.restype = W.HWND
-found = []
+controls = (102, 103, 105, 106, 107, 110, 111, 112, 2)
+missing = list(controls)
+errors = []
 def cancel():
-    for _ in range(200):
-        hwnd = user.FindWindowW(None, u.window_title('Настройка нумерации'))
+    hwnd = None
+    try:
+        for _ in range(200):
+            hwnd = user.FindWindowW(None, u.window_title('Настройка нумерации'))
+            if hwnd:
+                # The top-level HWND can exist while Windows is still creating the children.
+                missing[:] = [control for control in controls if not user.GetDlgItem(hwnd, control)]
+                if not missing:
+                    break
+            time.sleep(.025)
+    except Exception:
+        errors.append(traceback.format_exc())
+    finally:
         if hwnd:
-            found.extend(bool(user.GetDlgItem(hwnd, n)) for n in (102,103,105,106,107,110,111,112,2))
             user.PostMessageW(hwnd, 0x111, 2, 0)
-            return
-        time.sleep(.025)
 with tempfile.TemporaryDirectory() as folder:
     row = {'path': os.path.join(folder, 'NX_Number_Program_Folders.cs'),
            'remote': {'config': {'file': 'NX_Numbering_Settings_v1.0.ini'}}}
     worker = threading.Thread(target=cancel, daemon=True); worker.start()
     assert u.run_numbering_setup(None, row) is False
     worker.join(1)
-    assert len(found) == 9 and all(found), found
+    assert not errors, errors
+    assert not missing, missing
     assert os.listdir(folder) == []
 '''.replace('SOURCE', str(ROOT / 'scripts/NX_Update_Scripts.py'))
         result = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=15)
