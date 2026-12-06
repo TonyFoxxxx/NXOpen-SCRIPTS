@@ -1,7 +1,8 @@
 // NX_PlanarMill_Select_Curves.cs - centerlines from planar engraving faces.
-// SCRIPT_VERSION: V1.21
+// SCRIPT_VERSION: V1.22
 // Select an existing PLANAR_MILL or choose the parents for a new engraving operation.
 // Reconstructs engraving axes; a proven circular band and tangent stem form one open line-and-arc pass.
+// Measures both stem walls and the entire outline of near-circular font profiles before routing their return.
 // Bounds the full fitted spline against the measured axis and follows proven elliptic returns tangentially.
 // Free physical ends stop half the local stroke width before the terminal boundary.
 // Trims medial spurs on rounded ends from measured outline contact; preserves real branches and islands.
@@ -28,10 +29,10 @@ using R = EngravingCenterlines.Region;
 
 public class NXPlanarMillSelectCurves
 {
-    private const string SCRIPT_VERSION = "V1.21";
+    private const string SCRIPT_VERSION = "V1.22";
     private const string GroupAttribute = "NX_PM_AXIS_GROUP", ShapeAttribute = "NX_PM_AXIS_SHAPE";
     private const string SourceAttribute = "NX_PM_AXIS_FACE", CountAttribute = "NX_PM_AXIS_COUNT";
-    private const string RevisionAttribute = "NX_PM_AXIS_REVISION", GeometryRevision = "21";
+    private const string RevisionAttribute = "NX_PM_AXIS_REVISION", GeometryRevision = "22";
     private static readonly string Title = "Оси гравировки для PLANAR_MILL — " + SCRIPT_VERSION + " — "
         + Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
     private sealed class CurveInfo
@@ -251,7 +252,8 @@ public class NXPlanarMillSelectCurves
             throw new InvalidOperationException("Шаблон уже содержит границы детали. Проверьте родительскую геометрию.");
         List<Tag[]> oldMembers = new List<Tag[]>();
         foreach (IntPtr boundary in oldBoundaries) oldMembers.Add(MemberTags(uf, boundary));
-        List<CurveInfo> curves = new List<CurveInfo>(); List<PlanarCurveChains.Chain> chains = new List<PlanarCurveChains.Chain>(); int dots = 0, junctions = 0;
+        List<CurveInfo> curves = new List<CurveInfo>(); List<PlanarCurveChains.Chain> chains = new List<PlanarCurveChains.Chain>();
+        int dots = 0, junctions = 0, circularReturns = 0;
         double minimumGap = double.MaxValue, maximumGap = 0;
         foreach (FaceGroup group in groups)
         {
@@ -261,6 +263,7 @@ public class NXPlanarMillSelectCurves
             foreach (EngravingCenterlines.Result result in group.Results)
             {
                 junctions += result.SeparatedJunctions;
+                if (result.CircularReturn) circularReturns++;
                 if (result.SeparatedJunctions > 0) { minimumGap = Math.Min(minimumGap, result.JunctionGap / unit); maximumGap = Math.Max(maximumGap, result.JunctionGap / unit); }
                 for (int j = 0; j < result.Curves.Count; j++)
                 {
@@ -293,6 +296,7 @@ public class NXPlanarMillSelectCurves
         return target + "\nСоздано кривых: " + curves.Count
             + "\nЦепочек кривых: " + chains.Count + " (разомкнутых: " + (chains.Count - closed) + ", замкнутых: " + closed + ")"
             + "\nТочек (окружностей D/2): " + dots + (skipped > 0 ? "\nРанее обработанных граней пропущено: " + skipped : "")
+            + "\nКруговых возвратов (прямая + дуга, Open): " + circularReturns
             + "\nСуществующих границ сохранено: " + oldBoundaries.Length
             + "\nРазделено узлов: " + junctions + (junctions > 0 ? "; зазор: " + minimumGap.ToString("0.###")
                 + (maximumGap > minimumGap * 1.001 ? "–" + maximumGap.ToString("0.###") : "") + " мм." : "")
@@ -1437,7 +1441,7 @@ public static class EngravingRoutes
         if (projection <= 0 || projection >= (stem.A-stem.D).Length)
             throw new GapFitException("Конец возврата выходит за длину прямого штриха.");
         var result = new EngravingCenterlines.Result { WidthEstimate = source.WidthEstimate, SamplingStep = source.SamplingStep,
-            WallReconstruction = true, SeparatedJunctions = 1, JunctionGap = gap };
+            WallReconstruction = true, CircularReturn = source.Ellipse == null, SeparatedJunctions = 1, JunctionGap = gap };
         result.AddPath(path, false);
         Validate(result, region, tolerance, flat);
         return result;
@@ -2022,6 +2026,7 @@ public static class EngravingCenterlines
         public double WidthEstimate, SamplingStep;
         public bool WallReconstruction;
         internal EllipticBand Ellipse;
+        internal bool CircularReturn;
         internal void AddPath(List<Bezier> path, bool closed)
         {
             var stroke = new Stroke { Closed = closed };
@@ -2187,7 +2192,7 @@ public static class EngravingCenterlines
         if (RoundDot(region, tolerance, out dot) || SquareDot(region, tolerance, out dot)) { result.Circles.Add(dot); return result; }
         List<StraightAxis> axes = StraightAxes(region, tolerance);
         if (TangentReturn(region, axes, tolerance, result) || EllipticReturn(region, axes, tolerance, result)
-            || WallGraph(region, tolerance, axes, result)) return result;
+            || MeasuredTangentReturn(region,tolerance,result) || WallGraph(region, tolerance, axes, result)) return result;
         List<P> samples = Sample(region, step);
         result.BoundarySamples = samples.Count;
         if (samples.Count > 10000) throw new InvalidOperationException("Слишком сложная грань: более 10000 точек контура. Выбирайте отдельные грани букв.");
@@ -2342,15 +2347,9 @@ public static class EngravingCenterlines
         if (region.Loops.Count != 2 || axes.Count == 0 || region.Loops[1].Count < 8) return false;
         // Polygon area moments propose a change of coordinates. Uneven outline
         // tessellation must not weight a frequently sampled sector more heavily.
-        List<P> hole = region.Loops[1]; P origin = hole[0], sum = new P();
-        double area2 = 0;
-        for (int i = 0; i < hole.Count; i++)
-        {
-            P a = hole[i]-origin, b = hole[(i+1)%hole.Count]-origin; double cross = P.Cross(a,b);
-            area2 += cross; sum += (a+b)*cross;
-        }
+        List<P> hole = region.Loops[1]; double area2;
+        P center = AreaCenter(hole,out area2);
         if (Math.Abs(area2) < tolerance*tolerance) return false;
-        P center = origin+sum*(1/(3*area2));
         double xx = 0, xy = 0, yy = 0;
         for (int i = 0; i < hole.Count; i++)
         {
@@ -2393,6 +2392,135 @@ public static class EngravingCenterlines
             Sine=expand(new P(-r.Y,r.X)*Math.Sign(P.Cross(guide.Forward,r))) };
         result.Ellipse = ellipse;
         result.AddPath(ellipse.Path(stem,2*Math.PI,tolerance*0.1),false); result.WallReconstruction = true;
+        return true;
+    }
+    private struct ProfileCut
+    {
+        internal P Point;
+        internal int Edge;
+    }
+    // Intersect a transverse station with the outline. The half-open convention
+    // counts a vertex on the station once when the edge crosses it.
+    private static bool CutProfile(List<P> loop, P center, P along, P normal, double station,
+        out ProfileCut high, out ProfileCut low)
+    {
+        high = new ProfileCut(); low = new ProfileCut(); int count = 0;
+        for (int i = 0; i < loop.Count; i++)
+        {
+            P a = loop[i], b = loop[(i+1)%loop.Count];
+            double x = P.Dot(a-center, along), y = P.Dot(b-center, along);
+            if ((x > station) == (y > station)) continue;
+            var hit = new ProfileCut { Point = a + (b-a)*((station-x)/(y-x)), Edge = i };
+            if (count == 0) high = hit; else if (count == 1) low = hit; else return false;
+            count++;
+        }
+        if (count != 2) return false;
+        if (P.Dot(high.Point-low.Point, normal) < 0) { ProfileCut swap = high; high = low; low = swap; }
+        return true;
+    }
+    private static List<P> CutPath(List<P> loop, ProfileCut from, ProfileCut to, int step)
+    {
+        var path = new List<P> { from.Point };
+        int i = step > 0 ? (from.Edge+1)%loop.Count : from.Edge;
+        int last = step > 0 ? to.Edge : (to.Edge+1)%loop.Count;
+        for (;; i = (i+step+loop.Count)%loop.Count)
+        {
+            path.Add(loop[i]); if (i == last) break;
+        }
+        path.Add(to.Point); return path;
+    }
+    private static double[] Stations(List<P> path)
+    {
+        var s = new double[path.Count];
+        for (int i = 1; i < path.Count; i++) s[i] = s[i-1] + (path[i]-path[i-1]).Length;
+        return s;
+    }
+    private static bool MatchesStations(List<P> a, double[] sa, List<P> b, double[] sb, double error)
+    {
+        double ratio = sb[b.Count-1]/sa[a.Count-1]; int j = 0;
+        for (int i = 0; i < a.Count; i++)
+        {
+            double t = sa[i]*ratio;
+            while (j+2 < b.Count && sb[j+1] <= t) j++;
+            double span = sb[j+1]-sb[j];
+            P q = span > 0 ? b[j]+(b[j+1]-b[j])*((t-sb[j])/span) : b[j+1];
+            if ((q-a[i]).Length > error) return false;
+        }
+        return true;
+    }
+    private static bool MatchesBowl(List<P> body, P center, P forward, P normal, double radius, double halfWidth,
+        double cut, double form)
+    {
+        double outside = radius+halfWidth;
+        double sweep = 2*Math.PI-Math.Acos((radius-halfWidth)/outside);
+        // Reserve part of the form allowance for the sagitta between reference
+        // stations. Both polylines are linear between consecutive paired stations.
+        double chordError = form*0.05;
+        double maxAngle = 4*Math.Asin(Math.Sqrt(chordError/(2*outside)));
+        double intervals = Math.Ceiling(sweep/maxAngle);
+        // A matching polygon needs comparable resolution. Decline an extremely thin
+        // band before allocating a reference finer than the project sampling budget.
+        if (intervals > 10000) return false;
+        int count = (int)intervals;
+        var model = new List<P> { center+forward*cut+normal*outside };
+        for (int i = 0; i <= count; i++)
+        {
+            double a = sweep*i/count;
+            model.Add(center + (normal*Math.Cos(a)-forward*Math.Sin(a))*outside);
+        }
+        model.Add(center+forward*cut+normal*(radius-halfWidth));
+        double[] s = Stations(body), t = Stations(model);
+        return MatchesStations(body,s,model,t,form-chordError) && MatchesStations(model,t,body,s,form-chordError);
+    }
+    // Font splines need not be exact conics. Prove a swept circular stroke
+    // against the complete, ordered measured profile before replacing its medial junction.
+    private static bool MeasuredTangentReturn(Region region, double tolerance, Result result)
+    {
+        if (region.Loops.Count != 2) return false;
+        List<P> outer = region.Loops[0], hole = region.Loops[1];
+        if (hole.Count < 8) return false;
+        double area2;
+        P center = AreaCenter(hole,out area2);
+        if (!InLoop(hole,center)) return false;
+        double inner = Math.Sqrt(Math.Abs(area2)/(2*Math.PI));
+        P far = outer[0]; foreach (P p in outer) if ((p-center).Length > (far-center).Length) far = p;
+        P guess = (far-center).Unit(), transverse = new P(-guess.Y,guess.X);
+        double back = 0;
+        foreach (P p in outer) back = Math.Max(back, P.Dot(center-p,guess));
+        double estimatedHalf = (back-inner)*0.5, exposed = (far-center).Length-back-1.25*estimatedHalf;
+        if (estimatedHalf < 4*tolerance || exposed <= estimatedHalf) return false;
+        ProfileCut a0,b0,a1,b1;
+        if (!CutProfile(outer,center,guess,transverse,back+0.2*exposed,out a0,out b0)
+            || !CutProfile(outer,center,guess,transverse,back+0.8*exposed,out a1,out b1)) return false;
+        // Even an oblique cut through parallel walls has its midpoint on their axis.
+        P middle = (a0.Point+b0.Point)*0.5, dir = ((a1.Point+b1.Point)*0.5-middle).Unit();
+        double firstHalf = Math.Abs(P.Cross(dir,a0.Point-b0.Point))*0.5;
+        double secondHalf = Math.Abs(P.Cross(dir,a1.Point-b1.Point))*0.5;
+        double halfWidth = (firstHalf+secondHalf)*0.5;
+        double form = halfWidth*0.05; // 2.5% of the full measured stroke width
+        if (halfWidth < 4*tolerance || Math.Abs(firstHalf-secondHalf) > form) return false;
+        var axis = new StraightAxis { Origin = middle, Direction = dir, Radius = halfWidth };
+        axis.Sides.Add(new Segment(a0.Point,a1.Point)); axis.Sides.Add(new Segment(b0.Point,b1.Point));
+        P join = axis.Project(center), normal = (join-center).Unit();
+        double radius = (join-center).Length;
+        if (radius-halfWidth <= 4*tolerance || Math.Abs(radius-halfWidth-inner) > form
+            || !CircularWall(hole,0,1,0,center,radius-halfWidth,form)) return false;
+        double tipStation = 0;
+        foreach (P p in outer) tipStation = Math.Max(tipStation,P.Dot(p-center,dir));
+        double cut = tipStation-1.55*halfWidth;
+        if (cut <= 2*Math.Sqrt(radius*halfWidth)+form) return false;
+        ProfileCut high, low;
+        if (!CutProfile(outer,center,dir,normal,cut,out high,out low)) return false;
+        int step = P.Dot(outer[high.Edge]-center,dir) <= cut ? -1 : 1;
+        var cap = CutPath(outer,high,low,-step);
+        if (!SingleCap(cap,0,1,cap.Count-1,join,dir,normal,halfWidth,form)) return false;
+        if (!MatchesBowl(CutPath(outer,high,low,step),center,dir,normal,radius,halfWidth,cut,form)) return false;
+
+        axis.Low = axis.Parameter(join); axis.High = axis.Low+tipStation;
+        Bezier stem = TangentStem(region,axis,join,dir,tolerance);
+        if (stem == null) return false;
+        Bezier circle = Bezier.Circular(center,join,Math.Sign(P.Cross(dir,normal))*2*Math.PI);
+        result.AddPath(new List<Bezier> { stem,circle },false); result.WallReconstruction = true;
         return true;
     }
     private static bool CircularWall(List<P> loop, int first, int step, int last, P center, double radius, double tolerance)
@@ -2640,16 +2768,21 @@ public static class EngravingCenterlines
         if (!region.Inside(center) || halfWidth <= tolerance * 4) return false;
         circle = new Circle { Center = center, Radius = halfWidth * 0.5 }; return true;
     }
+    private static P AreaCenter(List<P> loop, out double area2)
+    {
+        P origin = loop[0], sum = new P(); area2 = 0;
+        for (int i = 0; i < loop.Count; i++)
+        {
+            P a = loop[i]-origin, b = loop[(i+1)%loop.Count]-origin; double cross = P.Cross(a,b);
+            sum += (a+b)*cross; area2 += cross;
+        }
+        return area2 == 0 ? origin : origin+sum*(1/(3*area2));
+    }
     private static bool RoundDot(Region region, double tolerance, out Circle circle)
     {
         circle = null; if (region.Loops.Count != 1) return false;
-        List<P> loop = region.Loops[0]; P origin = loop[0], center = new P(); double area6 = 0;
-        for (int i = 0; i < loop.Count; i++)
-        {
-            P a = loop[i] - origin, b = loop[(i + 1) % loop.Count] - origin; double cross = P.Cross(a, b);
-            center = center + (a + b) * cross; area6 += cross * 3;
-        }
-        if (Math.Abs(area6) < 1e-20) return false; center = center * (1 / area6) + origin;
+        List<P> loop = region.Loops[0]; double area2; P center = AreaCenter(loop,out area2);
+        if (Math.Abs(3*area2) < 1e-20) return false;
         double r = 0; foreach (P p in loop) r += (p - center).Length; r /= loop.Count;
         if (r < tolerance * 4 || !region.Inside(center)) return false;
         // Imported outline fonts often encode punctuation as a slightly oval spline.

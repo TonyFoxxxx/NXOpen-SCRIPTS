@@ -81,9 +81,9 @@
       "id": "NX_PlanarMill_Select_Curves",
       "name": "Оси гравировки для PLANAR_MILL",
       "file": "NX_PlanarMill_Select_Curves.cs",
-      "version": "V1.21",
+      "version": "V1.22",
       "path": "scripts/NX_PlanarMill_Select_Curves.cs",
-      "sha256": "47db69345d36eb629bcc1b722a8d1dcf43b5aa8ab2f95a7b961606cd64bed556",
+      "sha256": "03d91baa6c70c83e7136bdfbf078a499d796b3ebc3cf81acc78d90cfcda0c448",
       "description": "Оси гравировки и точки D/2 с Tool Position On в выбранной или новой PLANAR_MILL."
     },
     {

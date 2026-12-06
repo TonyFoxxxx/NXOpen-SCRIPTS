@@ -25,6 +25,9 @@ class EngravingCurvedCornerTests(unittest.TestCase):
     def test_bound_every_span_and_center_wall_supported_excursions(self):
         self.run_fixture('EngravingDeviation', '120 engraving-deviation scenarios passed')
 
+    def test_measured_font_outline_retains_its_straight_shaft_and_open_bowl(self):
+        self.run_fixture('EngravingMeasuredReturns', '74 measured-profile scenarios passed')
+
     def run_fixture(self, fixture, expected):
         source = (ROOT / 'scripts/NX_PlanarMill_Select_Curves.cs').read_text(encoding='utf-8-sig')
         core = source.split('// BEGIN PORTABLE ENGRAVING CENTERLINE CORE\n', 1)[1].split('// END PORTABLE ENGRAVING CENTERLINE CORE', 1)[0]

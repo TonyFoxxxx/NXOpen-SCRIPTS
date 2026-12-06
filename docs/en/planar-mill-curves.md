@@ -4,7 +4,17 @@
 
 ## Latest release
 
-**V1.21 · 2026-12-06**
+**V1.22 · 2026-12-06**
+
+Fixed a spike where the straight stem of a 6 meets a nearly circular bowl. The journal builds one **Open** boundary from a line and a tangent circular arc. The returning end stops short of the stem.
+
+The journal finds the stem axis from the midpoints of two wall cross-sections and uses the hole center to locate tangency. It checks the entire inner wall, exposed outer arc and both stem flanks. A font outline may deviate from these walls by up to 2.5% of the full measured stroke width. The end cap has a separate shape check. A distinct protrusion, an offset hole or an extra branch calls for reconstruction from the original outline.
+
+The Russian report entry **“Круговых возвратов (прямая + дуга, Open)”** counts these passes. A single selected 6 should show 1. The free end starts half a stroke width back from the cap. The target return clearance is 0.02 mm. [Compare V1.21 and V1.22 on the same profile](../images/engraving-six-v122.png).
+
+V1.22 source SHA-256 is `03d91baa6c70c83e7136bdfbf078a499d796b3ebc3cf81acc78d90cfcda0c448`.
+
+### Axis fitting and elliptical bowls (V1.21)
 
 The fitted curve stays within 0.002 mm of the reconstructed polyline along its entire length. Thin sections have a tighter limit of 5% of the local stroke width. A confirmed elliptical bowl and its tangent stem form one **Open** pass.
 
@@ -92,7 +102,7 @@ Each chain is a separate **NXOpen BoundarySetPlanarMill**. Loops and dot circles
 
 When appending to a **preselected operation**, the journal reopens the builder to check the previous and added boundaries, their member curves and the Open/Closed types. A changed type or an extra closing member triggers rollback. The result shows the number of existing boundaries retained. The selected operation keeps its tool, feeds, depths, compensation and smoothing. Use **Cut Pattern = Profile**. A height difference between the curves and the cut level can look like an offset in perspective.
 
-**To rebuild axes created by V1.20 or earlier**, undo the run in NX, or remove the old curves for the affected face groups from the operation boundaries and the model. Then select those faces again with the current journal. To rebuild just the 6, remove its old chain from Part Boundaries and its centerline curves from the model. Select only its bottom faces when running the journal again.
+**To rebuild axes created by V1.21 or earlier**, undo the run in NX, or remove the old curves for the affected face groups from the operation boundaries and the model. Then select those faces again with the current journal. To rebuild just the 6, remove its old chain from Part Boundaries and its centerline curves from the model. Select only its bottom faces when running the journal again.
 
 An unchanged face group processed by the current algorithm is skipped. Changed source geometry, changed generated boundary membership or a partially selected previous group causes an explanatory stop. For a recalculation, remove the previous axes from the operation and model, or undo the previous run. Repeat detection uses attributes on generated curves; no attributes are added to source faces.
 
@@ -111,6 +121,8 @@ A construction error reports the failed selected face group. Highlight its sourc
 - The journal creates model curves, one shared boundary plane and the operation boundaries. The creation workflow adds one operation. Toolpath calculation and PRT saving are separate NX commands.
 
 ## Validation
+
+On a profile traced from the black walls in the screenshot and scaled to a test height of 6 mm, V1.21 produced 37 curves and a spike. V1.22 produced a line and an arc. The 74 scenarios outside NX cover three heights, rotations, reflections, millimeter and inch units, unevenly sampled walls, an offset hole and a real protrusion.
 
 The 120 new scenarios cover lateral spikes, backtracking, closed-ring seams, sparse stations, narrow strokes and protected corners. Another 48 check stretched and sheared elliptical bowls, tangency, direction of the single pass, terminal setback and return clearance. They include rotations, reflections and millimeter/inch parts. These tests ran outside NX.
 

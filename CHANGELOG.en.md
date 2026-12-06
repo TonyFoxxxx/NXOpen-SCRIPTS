@@ -2,6 +2,16 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-06 — Engraving centerlines for PLANAR_MILL V1.22
+
+Fixed a spike where the straight stem of a 6 meets a nearly circular bowl. The journal builds one **Open** boundary from a line and a tangent circular arc. The returning end stops short of the stem.
+
+The journal finds the stem axis from the midpoints of two wall cross-sections and uses the hole center to locate tangency. It checks the entire inner wall, exposed outer arc and both stem flanks. A font outline may deviate from these walls by up to 2.5% of the full measured stroke width. The end cap has a separate shape check. A distinct protrusion, an offset hole or an extra branch calls for reconstruction from the original outline.
+
+On a profile traced from the black walls in the screenshot and scaled to a test height of 6 mm, V1.21 produced 37 curves and a spike. V1.22 produced a line and an arc. The 74 scenarios outside NX cover three heights, rotations, reflections, millimeter and inch units, unevenly sampled walls, an offset hole and a real protrusion. [Guide](docs/en/planar-mill-curves.md#latest-release).
+
+V1.22 source SHA-256 is `03d91baa6c70c83e7136bdfbf078a499d796b3ebc3cf81acc78d90cfcda0c448`.
+
 ## 2026-12-06 — Engraving centerlines for PLANAR_MILL V1.21
 
 The fitted curve stays within 0.002 mm of the reconstructed polyline along its entire length. Thin sections have a tighter limit of 5% of the local stroke width. A confirmed elliptical bowl and its tangent stem form one **Open** pass.
