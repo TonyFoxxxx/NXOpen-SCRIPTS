@@ -4,7 +4,17 @@
 
 ## Latest release
 
-**V1.24 · 2026-12-07**
+**V1.25 · 2026-12-07**
+
+At a widened bend such as the foot of a 2, the journal measures the diagonal and base widths separately before they enter the bend. It offsets each straight inner wall by half its local stroke width. The two axis lines meet at the same angle as the walls.
+
+The measured walls must meet at a real inside corner. Both straight flanks need a stable width and the outside wall must describe a single convex turn. The correction replaces only the local bend between those straight runs. When recovering a missing terminal run, the journal also identifies its full wall and cap and applies the usual half-width setback. Where the outline is ambiguous, the previous reconstruction applies. The report shows the number of corrected bends under **Углов по смещению стенок**.
+
+On 491 previously accepted outlines, V1.24 and V1.25 produced identical curve coordinates, member order, Open/Closed types and junction gaps. The same four outlines were rejected by both versions. [Compare the same traced bend in V1.24 and V1.25](../images/engraving-offset-corner-v125.png).
+
+V1.25 source SHA-256 is `5919b56c687dad27a754404b67daefa3697f7ec1f9f9946f4f6c629d13b69a90`.
+
+### Sharp joints and circular arcs (V1.24)
 
 The journal measures the direction of a nearly straight flank over a distance proportional to the stroke width. Where both pairs of walls support a sharp joint, their centerlines meet at their intersection. Genuine fillets retain their tangency. The final chain is checked against the original outline.
 
@@ -128,7 +138,7 @@ Each chain is a separate **NXOpen BoundarySetPlanarMill**. Loops and dot circles
 
 When appending to a **preselected operation**, the journal reopens the builder to check the previous and added boundaries, their member curves and the Open/Closed types. A changed type or an extra closing member triggers rollback. The result shows the number of existing boundaries retained. The selected operation keeps its tool, feeds, depths, compensation and smoothing. Use **Cut Pattern = Profile**. A height difference between the curves and the cut level can look like an offset in perspective.
 
-**To rebuild axes created by V1.23 or earlier**, undo the run in NX, or remove the old curves for the affected face groups from the operation boundaries and the model. Then select those faces again with the current journal. To rebuild individual digits such as the 2 and 8, remove their old chains from Part Boundaries and their centerlines from the model, then select only their bottom faces.
+**To rebuild just the 2 from V1.24 or an earlier release**, remove its old chains from Part Boundaries and its generated axes from the model, then select the bottom face of the 2 in the current journal. Leave the other face groups in the operation. If you want to rebuild the entire inscription, you can also undo its original run in NX and select its faces again.
 
 An unchanged face group processed by the current algorithm is skipped. Changed source geometry, changed generated boundary membership or a partially selected previous group causes an explanatory stop. For a recalculation, remove the previous axes from the operation and model, or undo the previous run. Repeat detection uses attributes on generated curves; no attributes are added to source faces.
 
@@ -148,13 +158,15 @@ A construction error reports the failed selected face group. Highlight its sourc
 
 ## Validation
 
+All 144 variants of the widened 2 gave one open chain. They used a traced outline, different widths, heights, orientations and wall sampling densities. The compatibility comparison covered 495 inputs, including 380 glyph/font combinations, 108 earlier screenshot-based profiles and seven model profiles. Each accepted result was compared using its native curve parameters, chain order, closure and gaps.
+
 All 96 variations of the traced 2 and 5 produced one Open chain each. Sharp vertices were within 1% of the full stroke width of the independently measured intersections. All 12 variations of the traced 8 produced two long circular arcs. The test heights were 1.5, 3 and 6 mm. The outlines were reconstructed from screenshots. The original PRT requires a live NX run.
 
-174 scenarios outside NX cover caps, arc directions and joins, fillets, ring closure, junction clearance, an offset hole and a protruding wall. They include rotation, reflection, uneven wall sampling, millimeters and inches.
+202 scenarios outside NX cover caps, arc directions and joins, genuine fillets, widened bends, ring closure, junction clearance, an offset hole, a chamfer and a real branch. They include rotation, reflection, uneven wall sampling, millimeters and inches.
 
 In a separate run at a 3 mm em size, 376 of 380 glyph and font combinations completed, including all 50 variants of digits 0–9. Each completed case retained the V1.23 chain counts and Open/Closed types. In both versions, italic osifont Э had a degenerate contour, Latin K in DejaVu Serif failed junction clearance, Й in the same font had insufficient terminal setback, and the branches of У in Liberation Sans Italic intersected. The set also included upright osifont and DejaVu Sans.
 
-In 21 NXOpen API double scenarios, 72 lines, arcs and splines were transferred to an inclined plane. The checks covered curve coordinates, member order and Open/Closed boundary types. The complete C# 5 journal compiled against NXOpen 2412 with .NET Framework 4.8 and Windows .NET 10.0.7. Live confirmation of V1.24 boundaries on the original part in Designcenter 2606 is pending.
+In 21 NXOpen API double scenarios, 72 lines, arcs and splines were transferred to an inclined plane. The checks covered curve coordinates, member order and Open/Closed boundary types. The complete C# 5 journal compiled against NXOpen 2412 with .NET Framework 4.8 and Windows .NET 10.0.7. Live confirmation of V1.25 boundaries on the original part in Designcenter 2606 is pending.
 
 On a profile traced from the black walls in the screenshot and scaled to a test height of 6 mm, V1.21 produced 37 curves and a spike. V1.22 produced a line and an arc. The 74 scenarios outside NX cover three heights, rotations, reflections, millimeter and inch units, unevenly sampled walls, an offset hole and a real protrusion.
 

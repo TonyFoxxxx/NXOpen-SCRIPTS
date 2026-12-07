@@ -29,7 +29,7 @@ class EngravingCurvedCornerTests(unittest.TestCase):
         self.run_fixture('EngravingMeasuredReturns', '74 measured-profile scenarios passed')
 
     def test_paired_walls_and_joined_bowls_in_different_orientations(self):
-        self.run_fixture('EngravingWallProfiles', '174 measured wall profile scenarios passed')
+        self.run_fixture('EngravingWallProfiles', '202 measured wall profile scenarios passed')
 
     def run_fixture(self, fixture, expected):
         source = (ROOT / 'scripts/NX_PlanarMill_Select_Curves.cs').read_text(encoding='utf-8-sig')

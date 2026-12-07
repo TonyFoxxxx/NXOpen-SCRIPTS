@@ -332,7 +332,7 @@ internal class EngravingWallProfiles
     // Approximate the visible outside and inside walls independently. This
     // contour was not offset from an ideal centerline. The two straight flank
     // pairs give a separate witness for the diagonal/base intersection.
-    static void OutlineCorner(int segments, double scale, bool mirror)
+    static List<P> MeasuredOutline()
     {
         var wall = new List<P> { new P(-0.555, 0.53) };
         SampleWall(wall, new P(-0.55344, 0.62676), new P(-0.53928, 0.72562), new P(-0.4917, 0.81137), 17);
@@ -362,7 +362,11 @@ internal class EngravingWallProfiles
         SampleWall(wall, new P(-0.44587, 0.37473), new P(-0.48793, 0.38825), new P(-0.51875, 0.41622), 7);
         SampleWall(wall, new P(-0.55, 0.4447), new P(-0.55986, 0.48931), new P(-0.555, 0.53), 7);
         wall.RemoveAt(wall.Count - 1);
-        R face = Face(SegmentedFlanks(wall, segments), scale, .57, mirror, segments == 4);
+        return wall;
+    }
+    static void OutlineCorner(int segments, double scale, bool mirror)
+    {
+        R face = Face(SegmentedFlanks(MeasuredOutline(), segments), scale, .57, mirror, segments == 4);
         var route = EngravingRoutes.Build(EngravingCenterlines.Build(face, .002), face, .02, .002);
         Require(route.Curves.Count == 1 && !route.Strokes[0].Closed, "measured diagonal and base form one open stroke");
         P miter = World(new P(-0.43888, -0.761), scale, .57, mirror);
@@ -373,6 +377,59 @@ internal class EngravingWallProfiles
                 && P.Dot(path[i - 1].EndTangent(), path[i].StartTangent()) < .85) atMiter = true;
         Require(atMiter, "measured wall intersection was rounded away");
         EngravingRoutes.Validate(route, face, .002, .0002);
+        cases++;
+    }
+
+    static void WidenedCorner(int segments, double unit, double scale, bool mirror, double extra)
+    {
+        var source = MeasuredOutline();
+        var wall = SegmentedFlanks(source, segments)[0];
+        // Broaden only the outside of the elbow. The opposite sharp wall, the
+        // upper bowl, and both true free ends are independent of this bulge.
+        bool outside = false;
+        for (int i = 0; i < wall.Count; i++)
+        {
+            P p = wall[i];
+            if (p.Equals(new P(.518, -.92))) outside = true;
+            if (p.Equals(new P(.198, .338))) outside = false;
+            if (outside)
+            {
+                P from = p - new P(-.47, -.775);
+                double bulge = .11 * Math.Exp(-P.Dot(from, from) / .055);
+                p += new P(-bulge, -.48 * bulge);
+            }
+            // An independently thicker or thinner base exercises both offsets.
+            p.Y -= extra * Math.Max(0, Math.Min(1, (-p.Y - .65) / .27));
+            wall[i] = p;
+        }
+        const double angle = .39;
+        R region = Face(new List<List<P>> { wall }, scale, angle, mirror, segments == 4);
+        var route = EngravingRoutes.Build(EngravingCenterlines.Build(region, .002 * unit), region, .02 * unit, .002 * unit);
+        Require(route.Curves.Count == 1 && !route.Strokes[0].Closed && route.SeparatedJunctions == 0, "false junction at enlarged elbow");
+        var path = route.Curves[0];
+        P corner = new P(-.096, -.602), leg = new P(.581, .746).Unit(), normal = Normal(leg);
+        double diagonalHalf = P.Dot(new P(.198, .338) - corner, normal) * .5;
+        P onLeg = corner + normal * diagonalHalf;
+        P expected = onLeg + leg * ((-.761 - extra * .5 - onLeg.Y) / leg.Y);
+        P w = World(expected, scale, angle, mirror);
+        P diag = (World(expected + leg, scale, angle, mirror) - w).Unit();
+        P baseline = (World(expected + new P(1, 0), scale, angle, mirror) - w).Unit();
+        bool miter = false;
+        for (int i = 1; i < path.Count; i++)
+        {
+            B a = path[i - 1], b = path[i];
+            if ((a.D - w).Length > .075 * Half * scale || !a.Line || !b.Line) continue;
+            if (Math.Min((a.D - a.A).Length, (b.D - b.A).Length) < .65 * Half * scale) continue;
+            P u = (a.A - a.D).Unit(), v = (b.D - b.A).Unit();
+            miter = (P.Dot(u, diag) > .9993 && P.Dot(v, baseline) > .9993)
+                || (P.Dot(v, diag) > .9993 && P.Dot(u, baseline) > .9993);
+            if (miter) break;
+        }
+        Require(miter, "two straight offsets must reach their physical intersection at the wall angle");
+        P cap = World(new P(.518, -.761 - extra * .5), scale, angle, mirror);
+        P start = path[0].A, end = path[path.Count - 1].D;
+        Require(Math.Min((start - cap).Length, (end - cap).Length) < .12 * Half * scale, "missing or displaced base terminal");
+        EngravingRoutes.Validate(route, region, .002 * unit, .0002 * unit);
         cases++;
     }
 
@@ -397,7 +454,7 @@ internal class EngravingWallProfiles
             if (dot < .85) sharp.Add(path[i].A);
             if (shape == "fillet") Require(dot > .985, "introduced a corner on a tangent fillet");
         }
-        if (shape == "fillet") Require(sharp.Count == 0, "unexpected vertex on quarter-round");
+        if (shape == "fillet") Require(sharp.Count == 0 && route.OffsetCorners == 0, "unexpected vertex on quarter-round");
         else
         {
             int[] vertices = shape == "arc-diagonal-base" ? new int[] { spine.Count - 2 } : new int[] { 1, 2 };
@@ -417,6 +474,29 @@ internal class EngravingWallProfiles
             Math.Max((first - cap2).Length, (last - cap1).Length));
         Require(ends < .08 * Half * scale, "half-width setback at the two caps");
         EngravingRoutes.Validate(route, face, .002 * unit, .0002 * unit);
+        cases++;
+    }
+
+    static void ProtectedOutside(bool branch, bool mirror)
+    {
+        // Same sharp inner walls as a regular L, with a distinct bevel or an
+        // actual third arm on the outside. Each of these must keep its own route.
+        var outline = new List<P> { new P(0, 1.5), new P(0, 0), new P(1.5, 0), new P(1.5, -.32) };
+        if (branch)
+            outline.AddRange(new P[] { new P(.18, -.32), new P(.18, -.77), new P(-.12, -.77), new P(-.12, -.32) });
+        outline.AddRange(new P[] { new P(-.20, -.32), new P(-.32, -.20), new P(-.32, 1.5) });
+        R face = Face(new List<List<P>> { outline }, 1, -.32, mirror, mirror);
+        var route = EngravingRoutes.Build(EngravingCenterlines.Build(face, .002), face, .02, .002);
+        Require(route.OffsetCorners == 0 && EngravingCenterlines.OffsetBends(face, .002).Count == 0, "replaced an exterior feature");
+        if (branch)
+        {
+            P end = World(new P(.03, -.62), 1, -.32, mirror);
+            double nearest = double.MaxValue;
+            foreach (var path in route.Curves)
+                nearest = Math.Min(nearest, Math.Min((path[0].A - end).Length, (path[path.Count - 1].D - end).Length));
+            Require(nearest < .025 && route.SeparatedJunctions > 0, "lost physical terminal of the third arm");
+        }
+        EngravingRoutes.Validate(route, face, .002, .0002);
         cases++;
     }
 
@@ -458,6 +538,16 @@ internal class EngravingWallProfiles
                     BowlCheck(uneven, unit, (mirror ? 1.7 : 1.2) * unit, .39, mirror, .313, true);
                     cases++;
                 }
+        foreach (int spans in new int[] { 4, 16 })
+            foreach (double unit in new double[] { 1, 1 / 25.4 })
+                foreach (bool mirror in new bool[] { true, false })
+                    foreach (double extra in new double[] { -.018, 0, .027 })
+                    {
+                        try { WidenedCorner(spans, unit, unit * (mirror ? 2.1 : 1.2), mirror, extra); }
+                        catch (Exception e) { throw new Exception("enlarged bend, spans=" + spans + " mirror=" + mirror + " unit=" + unit + " extra=" + extra, e); }
+                    }
+        foreach (bool branch in new bool[] { false, true })
+            foreach (bool mirror in new bool[] { false, true }) ProtectedOutside(branch, mirror);
         Console.WriteLine(cases + " measured wall profile scenarios passed");
     }
 

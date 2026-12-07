@@ -2,6 +2,14 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-07 — Engraving centerlines for PLANAR_MILL V1.25
+
+At a widened bend such as the foot of a 2, the journal measures the diagonal and base widths separately before they enter the bend. It offsets each straight inner wall by half its local stroke width. The two axis lines meet at the same angle as the walls.
+
+On 491 previously accepted outlines, V1.24 and V1.25 produced identical curve coordinates, member order, Open/Closed types and junction gaps. The same four outlines were rejected by both versions. All 144 variants of the widened 2 gave one open chain. They used a traced outline, different widths, heights, orientations and wall sampling densities. [Guide](docs/en/planar-mill-curves.md#latest-release).
+
+V1.25 source SHA-256 is `5919b56c687dad27a754404b67daefa3697f7ec1f9f9946f4f6c629d13b69a90`.
+
 ## 2026-12-07 — Engraving centerlines for PLANAR_MILL V1.24
 
 The diagonal and base of a 2 now meet at a sharp vertex even when its flanks are represented by slightly bowed spline spans. On an 8 the journal reconstructs two long circular arcs from the outer wall and the two holes. The same rules apply to other outlines with these features.
