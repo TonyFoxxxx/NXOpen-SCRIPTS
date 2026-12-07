@@ -155,7 +155,7 @@ public class TangentReturnChecks
             if (shape == "two ends") loops = DoubleEnded();
             var face = new R(loops);
             var raw = EngravingCenterlines.Build(face,Tol);
-            foreach(var path in raw.Curves) foreach(var curve in path) Require(curve.Sweep == 0, shape+" forced onto a circle");
+            foreach(var path in raw.Curves) foreach(var curve in path) Require(Math.Abs(curve.Sweep) < 2*Math.PI, shape+" replaced by an entire circular bowl");
             Require((raw.Ellipse!=null)==(shape=="oval"),shape+" ambiguous tangent band");
             if (shape!="oval")
             {
@@ -166,6 +166,7 @@ public class TangentReturnChecks
                 Require(rejectedFit.Ellipse==null,shape+" incorrectly accepted after changing aspect ratio");
             }
             var routed = EngravingRoutes.Build(raw,face,.02,Tol);
+            Require(!routed.CircularReturn,shape+" routed as a circular tangent return");
             EngravingRoutes.Validate(routed,face,Tol,.0002); scenarios++;
         }
     }

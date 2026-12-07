@@ -85,7 +85,8 @@ public class CurvedCornerChecks
             int sharp=0;
             for(int i=1;i<path.Count;i++)
             {
-                var a=path[i-1];var b=path[i];P before=(a.Line?a.D-a.A:a.D-a.C).Unit(),after=(b.Line?b.D-b.A:b.B-b.A).Unit();
+                var a=path[i-1]; var b=path[i];
+                P before=(a.D-a.At(1-1e-6)).Unit(), after=(b.At(1e-6)-b.A).Unit();
                 if(P.Dot(before,after)<.9)sharp++;
             }
             Require(kind==2?sharp==0:sharp==1,name+" sharp joins "+sharp);

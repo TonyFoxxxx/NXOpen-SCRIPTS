@@ -4,7 +4,21 @@
 
 ## Latest release
 
-**V1.22 · 2026-12-06**
+**V1.23 · 2026-12-07**
+
+The journal follows both walls along a complete open stroke or independent loop. Straight runs and circular turns become native NX lines and arcs. The same geometry rules apply to digits, letters and symbols at any rotation.
+
+Two arcs that change curvature direction are checked for a common tangent. A standalone oval ring is checked over a full turn and represented by a closed chain of smooth cubics. For two joined round bowls the journal verifies both holes and the entire outer wall, then constructs their long arcs and shoulders leading to the bridge. Short serifs, sharp vertices and real branches participate in the choice of geometry.
+
+Where the walls support only part of an outline, the journal reconstructs the medial branches and looks for supported circular sections along each one. Splines follow sections of varying curvature. Free ends retain their half-width setback. Independent loops use Closed and open chains use Open.
+
+The Russian NX report row **“Прямых — …, дуг — …, сплайнов — …”** counts the lines, arcs and splines created. The next row counts connected regions reconstructed entirely from their walls, with locally recognized arcs, or from the medial axis. D/2 dot circles have their own count.
+
+On model profiles with known axes, the curve count fell from 9 to 3 on the 2, from 10 to 5 on the 5 and from 36 to 7 on the 8. The numbers in the figure count NX objects and the dots mark their endpoints. Separate outlines traced from the screenshot walls of the 2 and 5 used wall reconstruction at all three test heights of 1.5, 3 and 6 mm. [Compare V1.22 and V1.23 on model profiles for 2, 5 and 8](../images/engraving-wall-profiles-v123.png).
+
+V1.23 source SHA-256 is `0f41ac93806f338cfaa48eade076ffc1b1c46a085119eae95b09ae8a127d5ac9`.
+
+### Circular return on a 6 (V1.22)
 
 Fixed a spike where the straight stem of a 6 meets a nearly circular bowl. The journal builds one **Open** boundary from a line and a tangent circular arc. The returning end stops short of the stem.
 
@@ -85,7 +99,7 @@ The journal applies the new operation settings in one Commit. NX controls Coolan
 - On a ‘4’ with a bevel at the junction of the diagonal and crossbar, the centerline reaches a sharp vertex inside the bevel and returns to the measured diagonal. On a ‘1’ with a curved serif, the centerline follows the curved flank to its intersection with the straight stem.
 - First find visible pairs of straight walls. Build their center axes and intersection graph without character identities, font names or orientation rules. Rectangular, angled and branching strokes share the same method. Short unmatched outline runs can be end caps. Accept the reconstruction only after wall-coverage, connectivity, hole-count and area-consistency checks.
 - This supported outline bypasses skeletonization: a sharp corner is constructed directly as the intersection of two stroke axes. No terminal branch towards the outer outline vertex is created. Moderately tapering walls use their internal angle bisector. A short edge is accepted as a cap only when it meets both walls of the same stroke; a bevel between neighbouring strokes does not create an extra endpoint.
-- If straight wall pairs do not describe the complete outline, use approximate medial reconstruction with straight-run restoration and cubic fitting for curved portions. This is a hybrid geometric method; the original path of an arbitrary font is not always uniquely recoverable.
+- For an open stroke or independent loop the journal matches the opposing walls over their full length. It also measures cross-sections where the width varies. Confirmed spans become lines, arcs and smooth transitions. On complex junctions it builds medial branches and looks for circular sections supported by both walls. Splines remain available for other curved portions.
 - Medial reconstruction checks false leaves at convex corners and bevels. Removal requires support from two adjacent walls or proof that the walls continue along neighbouring strokes; short length alone is insufficient. Collinear boundary pieces are merged first so subdividing STEP edges does not change this classification. Genuine short arms are retained.
 - Recheck false leaves after merging nearby nodes, when both continuing strokes are visible. Remove a corner-snapping artifact only after explicit endpoint contraction and a local face check; reconnect its two remaining incident pieces as one stroke. On faces with holes the removed loop must fit inside a boundary-free disk, so a real island cannot be discarded.
 - At a straight/curved stroke joint with a confirmed sharp inner outline vertex, locally continue the curved wall and measure the midline to the actual opposite wall. Intersect that midline with the reconstructed straight axis. Circular and noncircular walls are supported; validate the local fit, containment and splice to the remaining curve. Genuine tangential fillets are not converted into corners. Protect the reconstructed corner from subsequent fitting and terminal trimming. Insufficient geometric evidence retains the previous medial reconstruction.
@@ -102,7 +116,7 @@ Each chain is a separate **NXOpen BoundarySetPlanarMill**. Loops and dot circles
 
 When appending to a **preselected operation**, the journal reopens the builder to check the previous and added boundaries, their member curves and the Open/Closed types. A changed type or an extra closing member triggers rollback. The result shows the number of existing boundaries retained. The selected operation keeps its tool, feeds, depths, compensation and smoothing. Use **Cut Pattern = Profile**. A height difference between the curves and the cut level can look like an offset in perspective.
 
-**To rebuild axes created by V1.21 or earlier**, undo the run in NX, or remove the old curves for the affected face groups from the operation boundaries and the model. Then select those faces again with the current journal. To rebuild just the 6, remove its old chain from Part Boundaries and its centerline curves from the model. Select only its bottom faces when running the journal again.
+**To rebuild axes created by V1.22 or earlier**, undo the run in NX, or remove the old curves for the affected face groups from the operation boundaries and the model. Then select those faces again with the current journal. To rebuild just the 6, remove its old chain from Part Boundaries and its centerline curves from the model. Select only its bottom faces when running the journal again.
 
 An unchanged face group processed by the current algorithm is skipped. Changed source geometry, changed generated boundary membership or a partially selected previous group causes an explanatory stop. For a recalculation, remove the previous axes from the operation and model, or undo the previous run. Repeat detection uses attributes on generated curves; no attributes are added to source faces.
 
@@ -121,6 +135,12 @@ A construction error reports the failed selected face group. Highlight its sourc
 - The journal creates model curves, one shared boundary plane and the operation boundaries. The creation workflow adds one operation. Toolpath calculation and PRT saving are separate NX commands.
 
 ## Validation
+
+130 scenarios outside NX cover caps, arc directions and joins, fillets, ring closure, junction clearance, an offset hole and a protruding wall. They include rotation, reflection, uneven wall sampling, millimeters and inches.
+
+In a separate run at a 3 mm em size, 376 of 380 glyph and font combinations completed, including all 50 variants of digits 0–9. Each completed case retained the V1.22 chain counts and Open/Closed types. In both versions, italic osifont Э had a degenerate contour, Latin K in DejaVu Serif failed junction clearance, Й in the same font had insufficient terminal setback, and the branches of У in Liberation Sans Italic intersected. The set also included upright osifont and DejaVu Sans.
+
+In 21 NXOpen API double scenarios, 72 lines, arcs and splines were transferred to an inclined plane. The checks covered curve coordinates, member order and Open/Closed boundary types. The complete C# 5 journal compiled against NXOpen 2412 with .NET Framework 4.8 and Windows .NET 10.0.7. Live confirmation of V1.23 boundaries on the original part in Designcenter 2606 is pending.
 
 On a profile traced from the black walls in the screenshot and scaled to a test height of 6 mm, V1.21 produced 37 curves and a spike. V1.22 produced a line and an arc. The 74 scenarios outside NX cover three heights, rotations, reflections, millimeter and inch units, unevenly sampled walls, an offset hole and a real protrusion.
 

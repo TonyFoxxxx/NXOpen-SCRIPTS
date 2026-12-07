@@ -184,7 +184,10 @@ public class MeasuredReturnChecks
             var raw = EngravingCenterlines.Build(face,.002);
             Require(raw.Ellipse == null, "unexpected ellipse");
             foreach (var path in raw.Curves) foreach (var curve in path)
-                Require(curve.Sweep == 0, "a shifted hole or a real protrusion was replaced by a circle");
+                Require(Math.Abs(curve.Sweep) < 2*Math.PI, "a shifted hole or a real protrusion was replaced by a complete circle");
+            var routed = EngravingRoutes.Build(raw,face,.02,.002);
+            Require(!routed.CircularReturn, "a distinct profile was routed as an ideal circular return");
+            EngravingRoutes.Validate(routed,face,.002,.0002);
         }
     }
 

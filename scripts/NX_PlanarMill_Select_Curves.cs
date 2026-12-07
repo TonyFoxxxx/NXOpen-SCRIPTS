@@ -1,6 +1,7 @@
 // NX_PlanarMill_Select_Curves.cs - centerlines from planar engraving faces.
-// SCRIPT_VERSION: V1.22
+// SCRIPT_VERSION: V1.23
 // Select an existing PLANAR_MILL or choose the parents for a new engraving operation.
+// Fits connected strokes from paired walls and preserves the topology of branched outlines.
 // Reconstructs engraving axes; a proven circular band and tangent stem form one open line-and-arc pass.
 // Measures both stem walls and the entire outline of near-circular font profiles before routing their return.
 // Bounds the full fitted spline against the measured axis and follows proven elliptic returns tangentially.
@@ -29,10 +30,10 @@ using R = EngravingCenterlines.Region;
 
 public class NXPlanarMillSelectCurves
 {
-    private const string SCRIPT_VERSION = "V1.22";
+    private const string SCRIPT_VERSION = "V1.23";
     private const string GroupAttribute = "NX_PM_AXIS_GROUP", ShapeAttribute = "NX_PM_AXIS_SHAPE";
     private const string SourceAttribute = "NX_PM_AXIS_FACE", CountAttribute = "NX_PM_AXIS_COUNT";
-    private const string RevisionAttribute = "NX_PM_AXIS_REVISION", GeometryRevision = "22";
+    private const string RevisionAttribute = "NX_PM_AXIS_REVISION", GeometryRevision = "23";
     private static readonly string Title = "Оси гравировки для PLANAR_MILL — " + SCRIPT_VERSION + " — "
         + Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
     private sealed class CurveInfo
@@ -254,6 +255,8 @@ public class NXPlanarMillSelectCurves
         foreach (IntPtr boundary in oldBoundaries) oldMembers.Add(MemberTags(uf, boundary));
         List<CurveInfo> curves = new List<CurveInfo>(); List<PlanarCurveChains.Chain> chains = new List<PlanarCurveChains.Chain>();
         int dots = 0, junctions = 0, circularReturns = 0;
+        int wallRegions = 0, mixedRegions = 0, medialRegions = 0;
+        int lines = 0, arcs = 0, splines = 0;
         double minimumGap = double.MaxValue, maximumGap = 0;
         foreach (FaceGroup group in groups)
         {
@@ -262,6 +265,12 @@ public class NXPlanarMillSelectCurves
             { expected += result.Circles.Count; foreach (List<EngravingCenterlines.Bezier> stroke in result.Curves) expected += stroke.Count; }
             foreach (EngravingCenterlines.Result result in group.Results)
             {
+                if (result.Curves.Count > 0)
+                {
+                    if (result.WallReconstruction) wallRegions++;
+                    else if (result.LocalWallArcs) mixedRegions++;
+                    else medialRegions++;
+                }
                 junctions += result.SeparatedJunctions;
                 if (result.CircularReturn) circularReturns++;
                 if (result.SeparatedJunctions > 0) { minimumGap = Math.Min(minimumGap, result.JunctionGap / unit); maximumGap = Math.Max(maximumGap, result.JunctionGap / unit); }
@@ -270,6 +279,9 @@ public class NXPlanarMillSelectCurves
                     PlanarCurveChains.Chain chain = new PlanarCurveChains.Chain { Closed = result.Strokes[j].Closed };
                     foreach (EngravingCenterlines.Bezier data in result.Curves[j])
                     {
+                        if (data.Line) lines++;
+                        else if (data.Sweep != 0) arcs++;
+                        else splines++;
                         Curve curve = CreateCurve(uf, part, frame, data); Stamp(curve, group, expected);
                         AddCurve(uf, curve, curves, chain, joinTolerance);
                     }
@@ -294,6 +306,8 @@ public class NXPlanarMillSelectCurves
         CommitBoundaries(uf, part, operation, parents, unit, boundaryPlane, matrix, curves, chains, oldMembers, assigned);
         int closed = chains.FindAll(delegate(PlanarCurveChains.Chain c) { return c.Closed; }).Count;
         return target + "\nСоздано кривых: " + curves.Count
+            + "\nПрямых — " + lines + ", дуг — " + arcs + ", сплайнов — " + splines
+            + "\nОбластей по стенкам — " + wallRegions + ", смешанно — " + mixedRegions + ", по средней линии — " + medialRegions
             + "\nЦепочек кривых: " + chains.Count + " (разомкнутых: " + (chains.Count - closed) + ", замкнутых: " + closed + ")"
             + "\nТочек (окружностей D/2): " + dots + (skipped > 0 ? "\nРанее обработанных граней пропущено: " + skipped : "")
             + "\nКруговых возвратов (прямая + дуга, Open): " + circularReturns
@@ -301,7 +315,7 @@ public class NXPlanarMillSelectCurves
             + "\nРазделено узлов: " + junctions + (junctions > 0 ? "; зазор: " + minimumGap.ToString("0.###")
                 + (maximumGap > minimumGap * 1.001 ? "–" + maximumGap.ToString("0.###") : "") + " мм." : "")
             + "\n\nНовые кривые созданы в плоскости выбранных граней. Tool Position: ON; Stock: 0. Допуск задаётся в операции."
-            + "\nДопуск сглаживания оси — до 0,002 мм, на тонких участках до 5% местной ширины."
+            + "\nДопуск подгонки сплайна к расчётной оси — до 0,002 мм, на тонких участках до 5% местной ширины."
             + "\nПроверьте средние линии, уровни резания и рассчитайте траекторию штатной командой NX.\nОтмена: Ctrl+Z.";
     }
 
@@ -1323,6 +1337,29 @@ public static class EngravingRoutes
     public static EngravingCenterlines.Result Build(EngravingCenterlines.Result source, R region, double gap, double tolerance)
     {
         if (!(gap > tolerance * 4) || double.IsInfinity(gap)) throw new ArgumentException("The junction gap must exceed four fitting tolerances.");
+        if (source.MeasuredProfile)
+        {
+            try { return RouteWithGap(source, region, gap, tolerance); }
+            catch (InvalidOperationException)
+            {
+                // A sound centerline can still be unsuitable for the requested junction gap.
+                source = EngravingCenterlines.BuildCore(region, tolerance, false, true);
+            }
+        }
+        if (source.LocalWallArcs)
+        {
+            try { return RouteWithGap(source,region,gap,tolerance); }
+            catch (InvalidOperationException)
+            {
+                // Try the original geometry before rejecting a face on which a
+                // wall model did not survive the requested junction clearance.
+                source = EngravingCenterlines.BuildCore(region, tolerance, false, false);
+            }
+        }
+        return RouteWithGap(source,region,gap,tolerance);
+    }
+    private static EngravingCenterlines.Result RouteWithGap(EngravingCenterlines.Result source, R region, double gap, double tolerance)
+    {
         if (region.Loops.Count == 1) source = MergeSplitJunctions(source, region, tolerance);
         // Retry only a geometric gap-fit failure, always from the original curves. Never lose a stroke.
         // The minimum geometric gap is 0.004 mm, converted with the requested gap.
@@ -1414,7 +1451,7 @@ public static class EngravingRoutes
             if (attempt == 9) throw new GapFitException("Не удалось разделить узел без касаний.");
         }
         var result = new EngravingCenterlines.Result { WidthEstimate = source.WidthEstimate, SamplingStep = source.SamplingStep,
-            BoundarySamples = source.BoundarySamples, SeparatedJunctions = junctions, JunctionGap = junctions > 0 ? gap : 0,
+            LocalWallArcs = source.LocalWallArcs, BoundarySamples = source.BoundarySamples, SeparatedJunctions = junctions, JunctionGap = junctions > 0 ? gap : 0,
             WallReconstruction = source.WallReconstruction };
         result.Circles.AddRange(source.Circles); bool[] used = new bool[edges.Count];
         for (int port = 0; port < pairs.Length; port++) if (pairs[port] < 0 && !used[port / 2])
@@ -1534,7 +1571,7 @@ public static class EngravingRoutes
                 }
                 if (!valid) continue;
                 var next = new EngravingCenterlines.Result { WidthEstimate = source.WidthEstimate, SamplingStep = source.SamplingStep,
-                    BoundarySamples = source.BoundarySamples, WallReconstruction = source.WallReconstruction };
+                    BoundarySamples = source.BoundarySamples, LocalWallArcs = source.LocalWallArcs, WallReconstruction = source.WallReconstruction };
                 next.Circles.AddRange(source.Circles);
                 for (int i = 0; i < source.Curves.Count; i++) if (i != bridge)
                 {
@@ -1615,7 +1652,10 @@ public static class EngravingRoutes
     }
     private static P EndPoint(List<List<B>> paths, int port)
     { List<B> p = paths[port / 2]; return port % 2 == 0 ? p[0].A : p[p.Count - 1].D; }
-    private static B Reverse(B b) { return new B { A = b.D, B = b.C, C = b.B, D = b.A, Line = b.Line }; }
+    private static B Reverse(B b)
+    {
+        return b.Reversed();
+    }
     private static List<B> Reverse(List<B> path)
     { var result = new List<B>(); for (int i = path.Count - 1; i >= 0; i--) result.Add(Reverse(path[i])); return result; }
     private static void Split(B b, double t, out B left, out B right)
@@ -1998,6 +2038,14 @@ public static class EngravingCenterlines
             P d = Line ? D-A : B-A;
             return (d.Length < 1e-12 ? D-A : d).Unit();
         }
+        internal Bezier Reversed()
+        { return new Bezier { A=D, B=C, C=B, D=A, Line=Line, Center=Center, Sweep=-Sweep }; }
+        internal P EndTangent()
+        {
+            if (Sweep != 0) { P r=(D-Center).Unit(); return new P(-r.Y,r.X)*Math.Sign(Sweep); }
+            P d=Line ? D-A : D-C;
+            return (d.Length < 1e-12 ? D-A : d).Unit();
+        }
         private P OnCircle(double angle)
         {
             P r = A - Center; double c = Math.Cos(angle), s = Math.Sin(angle);
@@ -2026,7 +2074,7 @@ public static class EngravingCenterlines
         public double WidthEstimate, SamplingStep;
         public bool WallReconstruction;
         internal EllipticBand Ellipse;
-        internal bool CircularReturn;
+        internal bool CircularReturn, MeasuredProfile, LocalWallArcs;
         internal void AddPath(List<Bezier> path, bool closed)
         {
             var stroke = new Stroke { Closed = closed };
@@ -2180,6 +2228,8 @@ public static class EngravingCenterlines
         return result;
     }
     public static Result Build(Region region, double tolerance)
+    { return BuildCore(region, tolerance, true, true); }
+    internal static Result BuildCore(Region region, double tolerance, bool measureProfiles, bool measureArcs)
     {
         if (!(tolerance > 0) || double.IsInfinity(tolerance)) throw new ArgumentException("tolerance");
         Result result = new Result();
@@ -2193,6 +2243,24 @@ public static class EngravingCenterlines
         List<StraightAxis> axes = StraightAxes(region, tolerance);
         if (TangentReturn(region, axes, tolerance, result) || EllipticReturn(region, axes, tolerance, result)
             || MeasuredTangentReturn(region,tolerance,result) || WallGraph(region, tolerance, axes, result)) return result;
+        if (measureProfiles && region.Edges.Count <= 10000)
+        {
+            // Trial geometry stays separate until the entire outline agrees.
+            var profile = new Result { WidthEstimate = width, SamplingStep = step };
+            try
+            {
+                if (JoinedCircularBands(region, tolerance, profile) || PairedWallProfile(region, axes, tolerance, profile))
+                {
+                    profile.MeasuredProfile = true;
+                    return profile;
+                }
+            }
+            catch (InvalidOperationException)
+            {
+                // A candidate fit can exceed its geometric bound. The general
+                // construction below still gets the complete, unmodified region.
+            }
+        }
         List<P> samples = Sample(region, step);
         result.BoundarySamples = samples.Count;
         if (samples.Count > 10000) throw new InvalidOperationException("Слишком сложная грань: более 10000 точек контура. Выбирайте отдельные грани букв.");
@@ -2244,7 +2312,8 @@ public static class EngravingCenterlines
         foreach (Stroke stroke in strokes)
         {
             if (stroke.Points.Count < 2) continue;
-            List<Bezier> curves = Fit(stroke, region, tolerance);
+            List<Bezier> curves = FitStroke(stroke, region, tolerance, measureArcs);
+            if (curves.Exists(delegate(Bezier c) { return c.Sweep != 0; })) result.LocalWallArcs = true;
             if (curves.Count == 0) throw new InvalidOperationException("Пустая средняя линия.");
             result.Strokes.Add(stroke); result.Curves.Add(curves);
         }
@@ -2342,27 +2411,35 @@ public static class EngravingCenterlines
             return curves;
         }
     }
-    private static bool EllipticReturn(Region region, List<StraightAxis> axes, double tolerance, Result result)
+    private static EllipticBand MomentEllipse(List<P> hole, double tolerance)
     {
-        if (region.Loops.Count != 2 || axes.Count == 0 || region.Loops[1].Count < 8) return false;
         // Polygon area moments propose a change of coordinates. Uneven outline
         // tessellation must not weight a frequently sampled sector more heavily.
-        List<P> hole = region.Loops[1]; double area2;
-        P center = AreaCenter(hole,out area2);
-        if (Math.Abs(area2) < tolerance*tolerance) return false;
+        double area2;
+        P center = AreaCenter(hole, out area2);
+        if (Math.Abs(area2) < tolerance * tolerance) return null;
         double xx = 0, xy = 0, yy = 0;
         for (int i = 0; i < hole.Count; i++)
         {
-            P a = hole[i]-center, b = hole[(i+1)%hole.Count]-center; double cross = P.Cross(a,b);
-            xx += cross*(a.X*a.X+a.X*b.X+b.X*b.X); yy += cross*(a.Y*a.Y+a.Y*b.Y+b.Y*b.Y);
-            xy += cross*(2*a.X*a.Y+a.X*b.Y+b.X*a.Y+2*b.X*b.Y)*0.5;
+            P a = hole[i] - center, b = hole[(i + 1) % hole.Count] - center; double cross = P.Cross(a, b);
+            xx += cross * (a.X * a.X + a.X * b.X + b.X * b.X); yy += cross * (a.Y * a.Y + a.Y * b.Y + b.Y * b.Y);
+            xy += cross * (2 * a.X * a.Y + a.X * b.Y + b.X * a.Y + 2 * b.X * b.Y) * 0.5;
         }
-        xx /= 6*area2; xy /= 6*area2; yy /= 6*area2;
-        double delta = Math.Sqrt((xx-yy)*(xx-yy)+4*xy*xy);
-        double lo = (xx+yy-delta)*0.5, hi = (xx+yy+delta)*0.5;
-        if (lo <= 16*tolerance*tolerance || 2*(Math.Sqrt(hi)-Math.Sqrt(lo)) <= tolerance) return false;
-        double angle = Math.Atan2(2*xy,xx-yy)*0.5, ratio = Math.Sqrt(hi/lo);
-        P major = new P(Math.Cos(angle),Math.Sin(angle)), minor = new P(-major.Y,major.X);
+        xx /= 6 * area2; xy /= 6 * area2; yy /= 6 * area2;
+        double delta = Math.Sqrt((xx - yy) * (xx - yy) + 4 * xy * xy);
+        double lo = (xx + yy - delta) * 0.5, hi = (xx + yy + delta) * 0.5;
+        if (lo <= 16 * tolerance * tolerance) return null;
+        double angle = Math.Atan2(2 * xy, xx - yy) * 0.5;
+        P major = new P(Math.Cos(angle), Math.Sin(angle)), minor = new P(-major.Y, major.X);
+        return new EllipticBand { Center = center, Cosine = major * (2 * Math.Sqrt(hi)), Sine = minor * (2 * Math.Sqrt(lo)) };
+    }
+    private static bool EllipticReturn(Region region, List<StraightAxis> axes, double tolerance, Result result)
+    {
+        if (region.Loops.Count != 2 || axes.Count == 0 || region.Loops[1].Count < 8) return false;
+        EllipticBand estimate = MomentEllipse(region.Loops[1], tolerance);
+        if (estimate == null || estimate.Cosine.Length - estimate.Sine.Length <= tolerance) return false;
+        P center = estimate.Center, major = estimate.Cosine.Unit(), minor = estimate.Sine.Unit();
+        double ratio = estimate.Cosine.Length / estimate.Sine.Length;
         var loops = new List<List<P>>();
         foreach (List<P> ring in region.Loops)
         {
@@ -2393,6 +2470,880 @@ public static class EngravingCenterlines
         result.Ellipse = ellipse;
         result.AddPath(ellipse.Path(stem,2*Math.PI,tolerance*0.1),false); result.WallReconstruction = true;
         return true;
+    }
+    // Parallel wall offsets of an open strip trace its axis once in each direction.
+    // For an independent ring, the outer wall and the hole each trace one turn.
+    private sealed class OffsetLoop
+    {
+        internal readonly List<P> Points;
+        internal readonly double[] Lengths;
+        internal readonly double Total;
+        internal OffsetLoop(List<P> points)
+        {
+            Points = points; points.Add(points[0]);
+            Lengths = Stations(points); Total = Lengths[Lengths.Length - 1];
+        }
+        internal P At(double phase)
+        {
+            double s = (phase - Math.Floor(phase)) * Total;
+            int i = Array.BinarySearch(Lengths, s);
+            if (i >= 0) return Points[i];
+            i = ~i - 1;
+            return Points[i] + (Points[i + 1] - Points[i]) * ((s - Lengths[i]) / (Lengths[i + 1] - Lengths[i]));
+        }
+    }
+    private static double StripHalfWidth(Region region, double tolerance)
+    {
+        // Use equal lengths of perimeter rather than a vote per tessellation vertex.
+        double stride = region.Perimeter / 96, next = stride * 0.5, walked = 0;
+        var widths = new List<double>();
+        foreach (List<P> loop in region.Loops)
+        {
+            double side = Math.Sign(SignedArea(loop)) * (loop == region.Loops[0] ? 1 : -1);
+            for (int i = 0; i < loop.Count; i++)
+            {
+                P a = loop[i], d = loop[(i + 1) % loop.Count] - a;
+                double length = d.Length;
+                if (length <= 1e-12) continue;
+                P tangent = d * (1 / length), normal = new P(-tangent.Y * side, tangent.X * side);
+                while (next < walked + length)
+                {
+                    WallHits hits = CrossSection(a + tangent * (next - walked), normal, region, tolerance * 0.001);
+                    if (hits.Positive < double.MaxValue && Math.Abs(P.Dot(tangent, hits.PositiveWall.Unit())) > 0.97)
+                        widths.Add(hits.Positive);
+                    next += stride;
+                }
+                walked += length;
+            }
+        }
+        if (widths.Count < 32) return 0;
+        widths.Sort(); double w = widths[widths.Count / 2];
+        int matches = widths.FindAll(delegate (double x) { return Math.Abs(x - w) <= w * 0.05; }).Count;
+        return matches >= 32 && w > 8 * tolerance ? w * 0.5 : 0;
+    }
+    private static OffsetLoop InsetLoop(List<P> wall, bool hole, double half, double tolerance)
+    {
+        var original = new List<P>();
+        foreach (P p in wall) AddDistinct(original, p, tolerance * 0.001);
+        if (original.Count < 3) return null;
+        if ((original[0] - original[original.Count - 1]).Length <= tolerance * 0.001) original.RemoveAt(original.Count - 1);
+        if (original.Count < 3) return null;
+        if ((SignedArea(original) > 0) == hole) original.Reverse();
+        var points = new List<P>();
+        for (int i = 0; i < original.Count; i++)
+        {
+            P p = original[i];
+            P u = (p - original[(i + original.Count - 1) % original.Count]).Unit();
+            P v = (original[(i + 1) % original.Count] - p).Unit();
+            double divisor = 1 + P.Dot(u, v);
+            if (divisor < 0.035) return null;
+            P q = p + new P(-u.Y - v.Y, u.X + v.X) * (half / divisor);
+            AddDistinct(points, q, tolerance * 0.001);
+        }
+        if (points.Count > 1 && (points[0] - points[points.Count - 1]).Length <= tolerance * 0.001) points.RemoveAt(points.Count - 1);
+        return points.Count >= 2 ? new OffsetLoop(points) : null;
+    }
+    private static double MatchPhase(OffsetLoop a, OffsetLoop b)
+    {
+        const int count = 64;
+        P[] p = new P[count], q = new P[count];
+        for (int i = 0; i < count; i++) { p[i] = a.At((double)i / count); q[i] = b.At((double)i / count); }
+        double best = double.MaxValue; int phase = 0;
+        for (int k = 0; k < count; k++)
+        {
+            double error = 0;
+            for (int i = 0; i < count; i++) { P d = p[i] - q[(k + count - i) % count]; error += P.Dot(d, d); }
+            if (error < best) { best = error; phase = k; }
+        }
+        Func<double, double> residual = delegate (double t)
+        {
+            double error = 0;
+            for (int i = 0; i < count; i++) { P d = p[i] - b.At(t - (double)i / count); error += P.Dot(d, d); }
+            return error;
+        };
+        double lo = (phase - 1.0) / count, hi = (phase + 1.0) / count;
+        for (int i = 0; i < 33; i++)
+        {
+            double left = (2 * lo + hi) / 3, right = (lo + 2 * hi) / 3;
+            if (residual(left) <= residual(right)) hi = right; else lo = left;
+        }
+        return (lo + hi) * 0.5;
+    }
+    private static void AddPhases(List<double> phases, OffsetLoop loop, double start, double sign, double span)
+    {
+        foreach (double length in loop.Lengths)
+        {
+            double t = (length / loop.Total - start) * sign;
+            t -= Math.Floor(t);
+            if (t > 0 && t < span) phases.Add(t);
+        }
+    }
+    private static List<P> WallTrack(OffsetLoop loop, double start, int sign, double span, double trim)
+    {
+        var stations = new List<double>();
+        AddPhases(stations, loop, start, sign, span); stations.Sort();
+        var path = new List<P> { loop.At(start + sign * trim) };
+        foreach (double t in stations) if (t > trim && t < span - trim)
+                AddDistinct(path, loop.At(start + sign * t), loop.Total * 1e-12);
+        AddDistinct(path, loop.At(start + sign * (span - trim)), loop.Total * 1e-12);
+        return path;
+    }
+    private static P AtEdge(List<P> path, double edge)
+    {
+        int j = Math.Min((int)edge, path.Count - 2);
+        return path[j] + (path[j + 1] - path[j]) * (edge - j);
+    }
+    private static bool PairedSection(P a, P b, P travel, Region region, List<StripCorner> corners, double half, double form)
+    {
+        double difference = (a - b).Length;
+        if (difference <= 2 * form) return true;
+        foreach (StripCorner corner in corners)
+            if ((a - corner.Point).Length < 0.8 * half && (b - corner.Point).Length < 0.8 * half && difference < 0.45 * half)
+            { corner.Needed = true; return true; }
+        // Slightly tapered flanks can have compatible normals but a different
+        // local width. Confirm both wall hits at their midpoint before accepting.
+        if (difference > 0.40 * half || travel.Length == 0) return false;
+        P dir = travel.Unit(), normal = new P(-dir.Y, dir.X);
+        if (Math.Abs(P.Dot(a - b, dir)) > form) return false;
+        WallHits hits = CrossSection((a + b) * 0.5, normal, region, half * 1e-6);
+        return hits.Both && Math.Abs(hits.Positive - hits.Negative) <= form
+            && Math.Abs(0.5 * (hits.Positive + hits.Negative) - half) <= 0.24 * half
+            && Math.Abs(P.Dot(normal, hits.PositiveWall.Unit())) < 0.20
+            && Math.Abs(P.Dot(normal, hits.NegativeWall.Unit())) < 0.20;
+    }
+    private sealed class StripCorner
+    {
+        internal P Point, Before, After;
+        internal bool Needed, Restored;
+    }
+    private static List<StripCorner> StripCorners(List<P> loop, List<StraightAxis> axes, Region region, double half, double tolerance)
+    {
+        List<P> wall = BoundaryVertices(loop, tolerance);
+        if (SignedArea(wall) < 0) wall.Reverse();
+        var corners = new List<StripCorner>();
+        for (int i = 0; i < wall.Count; i++)
+        {
+            P p = wall[i], a = p - wall[(i + wall.Count - 1) % wall.Count], b = wall[(i + 1) % wall.Count] - p;
+            if (Math.Min(a.Length, b.Length) < half * 0.65) continue;
+            P u = a.Unit(), v = b.Unit(); double cross = P.Cross(u, v), divisor = 1 + P.Dot(u, v);
+            if (cross >= -0.20 || divisor < 0.08) continue;
+            P corner = p + new P(-u.Y - v.Y, u.X + v.X) * (half / divisor);
+            if (!region.Inside(corner)) continue;
+            // Prefer the independently measured midlines if both wall pairs reach this vertex.
+            StraightAxis before = CornerGuide(axes, corner, u, half);
+            StraightAxis after = CornerGuide(axes, corner, v, half);
+            P exact;
+            if (before != null && after != null && before != after
+                && SharpIntersection(before, after, region, tolerance, out exact)
+                && (exact - corner).Length <= 0.20 * half) corner = exact;
+            corners.Add(new StripCorner { Point = corner, Before = u, After = v });
+        }
+        return corners;
+    }
+    private static StraightAxis CornerGuide(List<StraightAxis> axes, P corner, P direction, double half)
+    {
+        StraightAxis best = null;
+        double distance = 0.20 * half;
+        foreach (StraightAxis axis in axes)
+        {
+            if (Math.Abs(P.Dot(direction, axis.Direction)) < 0.995) continue;
+            double separation = (corner - axis.Project(corner)).Length;
+            if (separation < distance) { best = axis; distance = separation; }
+        }
+        return best;
+    }
+    private static bool RestoreStripCorners(List<P> axis, List<StripCorner> corners, double half, double form)
+    {
+        foreach (StripCorner c in corners)
+        {
+            P corner = c.Point; int near = 0;
+            for (int k = 1; k < axis.Count; k++) if ((axis[k] - corner).Length < (axis[near] - corner).Length) near = k;
+            if ((axis[near] - corner).Length > half * 0.55) continue;
+            int left = near, right = near;
+            while (left > 0 && (axis[left] - corner).Length < half * 0.88) left--;
+            while (right + 1 < axis.Count && (axis[right] - corner).Length < half * 0.88) right++;
+            if (left >= near || right <= near) continue;
+            P before = axis[left] - corner, after = axis[right] - corner;
+            if (!(Math.Abs(P.Cross(before, c.Before)) <= form && Math.Abs(P.Cross(after, c.After)) <= form)
+                && !(Math.Abs(P.Cross(before, c.After)) <= form && Math.Abs(P.Cross(after, c.Before)) <= form)) continue;
+            axis.RemoveRange(left + 1, right - left - 1); axis.Insert(left + 1, corner); c.Restored = true;
+        }
+        foreach (StripCorner c in corners) if (c.Needed && !c.Restored) return false;
+        return true;
+    }
+    private static List<P> PairedAxis(OffsetLoop a, OffsetLoop b, bool closed, Region region, List<StripCorner> corners, double half, double form, double tolerance)
+    {
+        if (Math.Abs(a.Total - b.Total) > Math.Max(half, 0.03 * a.Total)) return null;
+        double phase = MatchPhase(a, b), start = closed ? 0 : phase * 0.5, span = closed ? 1 : 0.5;
+        double margin = closed ? 0 : Math.Min(half * 0.72, a.Total * 0.05) / a.Total;
+        var p = WallTrack(a, start, 1, span, margin);
+        var q = WallTrack(b, phase - start, -1, span, 0);
+        if (p.Count < 2 || q.Count < 2) return null;
+        double[] sp = Stations(p), sq = Stations(q);
+        var axis = new List<P>(); double last = 0;
+        for (int i = 0; i < p.Count; i++)
+        {
+            double predicted = (margin + (span - 2 * margin) * sp[i] / sp[p.Count - 1]) * b.Total;
+            int low = Array.BinarySearch(sq, predicted - 2 * half), high = Array.BinarySearch(sq, predicted + 2 * half);
+            if (low < 0) low = Math.Max(0, ~low - 1);
+            if (high < 0) high = Math.Min(q.Count - 1, ~high);
+            double best = double.MaxValue, match = -1;
+            for (int j = Math.Max(low, (int)last); j < high; j++)
+            {
+                P v = q[j + 1] - q[j]; double vv = P.Dot(v, v);
+                if (vv == 0) continue;
+                double t = Math.Min(1, Math.Max(Math.Max(0, last - j), P.Dot(p[i] - q[j], v) / vv));
+                double distance = (p[i] - (q[j] + v * t)).Length;
+                if (distance < best) { best = distance; match = j + t; }
+            }
+            if (closed && i == 0) match = 0;
+            if (closed && i == p.Count - 1) match = q.Count - 1;
+            P travel = p[Math.Min(i + 1, p.Count - 1)] - p[Math.Max(0, i - 1)];
+            if (match < last || !PairedSection(p[i], AtEdge(q, match), travel, region, corners, half, form)) return null;
+            if (i > 0)
+            {
+                P edge = p[i] - p[i - 1]; double length2 = P.Dot(edge, edge), progress = 0;
+                for (int k = (int)Math.Floor(last) + 1; k < match; k++)
+                {
+                    double t = length2 > 0 ? P.Dot(q[k] - p[i - 1], edge) / length2 : 0;
+                    progress = Math.Max(progress, Math.Min(1, t));
+                    P at = p[i - 1] + edge * progress;
+                    if (!PairedSection(at, q[k], edge, region, corners, half, form)) return null;
+                    AddDistinct(axis, (at + q[k]) * 0.5, tolerance * 0.025);
+                }
+            }
+            // Both wall tracks are linear between the paired vertices visited above.
+            // Monotone correspondence bounds the complete intervals even if edge sampling differs.
+            AddDistinct(axis, (p[i] + AtEdge(q, match)) * 0.5, tolerance * 0.025); last = match;
+        }
+        if (axis.Count < 2) return null;
+        if (closed) axis[axis.Count - 1] = axis[0];
+        return axis;
+    }
+    private static bool ProfileCap(Region region, P origin, P outward, double half, double form)
+    {
+        List<P> loop = region.Loops[0]; P normal = new P(-outward.Y, outward.X);
+        double lower = double.MaxValue, upper = double.MaxValue;
+        var high = new ProfileCut(); var low = new ProfileCut();
+        for (int i = 0; i < loop.Count; i++)
+        {
+            P a = loop[i], b = loop[(i + 1) % loop.Count];
+            double x = P.Dot(a - origin, outward), y = P.Dot(b - origin, outward);
+            if ((x > 0) == (y > 0)) continue;
+            P hit = a + (b - a) * (x / (x - y)); double t = P.Dot(hit - origin, normal);
+            if (t > 0 && t < upper) { upper = t; high = new ProfileCut { Point = hit, Edge = i }; }
+            if (t < 0 && -t < lower) { lower = -t; low = new ProfileCut { Point = hit, Edge = i }; }
+        }
+        if (Math.Abs(lower - half) > 2 * form || Math.Abs(upper - half) > 2 * form) return false;
+        int step = P.Dot(loop[high.Edge] - origin, outward) > 0 ? -1 : 1;
+        var cap = CutPath(loop, high, low, step);
+        // The discarded folds must enclose a single local end. A second arm
+        // between these two wall stations disqualifies the open-strip model.
+        return SingleCap(cap, 0, 1, cap.Count - 1, origin, outward, normal, half, 2 * form);
+    }
+    private static bool PairedWallProfile(Region region, List<StraightAxis> guides, double tolerance, Result result)
+    {
+        if (region.Loops.Count > 2) return false;
+        double half = StripHalfWidth(region, tolerance);
+        if (half == 0) return false;
+        bool closed = region.Loops.Count == 2;
+        OffsetLoop outer = InsetLoop(region.Loops[0], false, half, tolerance);
+        OffsetLoop other = closed ? InsetLoop(region.Loops[1], true, half, tolerance) : outer;
+        if (outer == null || other == null || outer.Total < 5 * half) return false;
+        double form = 0.08 * half;
+        List<StripCorner> corners = closed ? new List<StripCorner>() : StripCorners(region.Loops[0], guides, region, half, tolerance);
+        List<P> axis = PairedAxis(outer, other, closed, region, corners, half, form, tolerance);
+        if (axis == null) return false;
+        if (!RestoreStripCorners(axis, corners, half, form)) return false;
+        // Every segment must remain in material, also around a concave corner or a hole.
+        for (int i = 1; i < axis.Count; i++)
+            if (!region.SegmentInside(axis[i - 1], axis[i], tolerance)) return false;
+        double fit = Math.Max(Math.Min(tolerance, form * 0.5), half * 0.05);
+        var curves = closed ? OvalProfile(axis, Math.Min(fit, tolerance)) : null;
+        if (curves == null) curves = ProfilePrimitives(axis, fit, half, closed, guides, tolerance);
+        if (curves == null || (!closed && (!SetProfileEnd(curves, false, region, half, form, tolerance)
+            || !SetProfileEnd(curves, true, region, half, form, tolerance))))
+            curves = FitWallSpine(axis, corners, region, closed, half, form, tolerance);
+        if (curves == null || curves.Count == 0) return false;
+        result.AddPath(curves, closed); result.WallReconstruction = true;
+        return true;
+    }
+    private static bool ExtendProfileEnd(List<P> points, Region region, double half, double form, double tolerance)
+    {
+        // Estimate the tangent/curvature from a local section before extending
+        // to the physical cap. Long straight segments keep their own direction.
+        var local = new List<P> { points[0] }; double walked = 0, reach = half * 1.3;
+        for (int i = 1; i < points.Count && walked < reach; i++)
+        {
+            P d = points[i] - points[i - 1]; double length = d.Length;
+            if (length <= tolerance * 0.001) continue;
+            local.Add(points[i - 1] + d * (Math.Min(length, reach - walked) / length)); walked += length;
+        }
+        if (local.Count < 2) return false;
+        double error;
+        Bezier guide = ProfilePrimitive(local, 0, local.Count - 1, Math.Min(tolerance, form), out error);
+        if (guide == null) return false;
+        var trial = new List<Bezier> { guide };
+        if (!SetProfileEnd(trial, false, region, half, form, tolerance)) return false;
+        Bezier adjusted = trial[0];
+        double oldLength = guide.Line ? (guide.D - guide.A).Length : (guide.A - guide.Center).Length * Math.Abs(guide.Sweep);
+        double lengthNow = adjusted.Line ? (adjusted.D - adjusted.A).Length : (adjusted.A - adjusted.Center).Length * Math.Abs(adjusted.Sweep);
+        if (lengthNow < oldLength - tolerance * 0.02) return false;
+        if (lengthNow > oldLength + tolerance * 0.02)
+        {
+            double t = 1 - oldLength / lengthNow;
+            int count = adjusted.Line ? 1 : ArcIntervals((guide.A - guide.Center).Length,
+                adjusted.Sweep * t, tolerance * 0.07);
+            if (count == 0) return false;
+            var extra = new List<P>();
+            for (int i = 0; i < count; i++) extra.Add(adjusted.At(t * i / count));
+            points.InsertRange(0, extra);
+        }
+        return true;
+    }
+    private static List<Bezier> FitWallSpine(List<P> axis, List<StripCorner> corners, Region region,
+        bool closed, double half, double form, double tolerance)
+    {
+        var stroke = new Stroke { Closed = closed }; stroke.Points.AddRange(axis);
+        if (!closed)
+        {
+            if (!ExtendProfileEnd(stroke.Points, region, half, form, tolerance)) return null;
+            stroke.Points.Reverse();
+            if (!ExtendProfileEnd(stroke.Points, region, half, form, tolerance)) return null;
+            stroke.Points.Reverse();
+        }
+        foreach (StripCorner c in corners) if (c.Restored)
+            {
+                int index = stroke.Points.IndexOf(c.Point);
+                if (index > 0 && index + 1 < stroke.Points.Count) stroke.Corners.Add(index);
+            }
+        return FitStroke(stroke, region, tolerance, true);
+    }
+    private static bool SetProfileEnd(List<Bezier> path, bool last, Region region, double half, double form, double tolerance)
+    {
+        int i = last ? path.Count - 1 : 0;
+        Bezier c = path[i];
+        double span = c.Line ? (c.D - c.A).Length : (c.A - c.Center).Length * Math.Abs(c.Sweep);
+        if ((!c.Line && c.Sweep == 0) || span < tolerance) return false;
+        P tipPoint = last ? c.D : c.A;
+        P radial = tipPoint - c.Center;
+        P tangentAtTip = c.Line ? (c.D - c.A).Unit() : new P(-radial.Y, radial.X).Unit() * Math.Sign(c.Sweep);
+        if (!ProfileCap(region, tipPoint, tangentAtTip * (last ? 1 : -1), half, form)) return false;
+        Func<double, double> clearance = delegate (double offset)
+        {
+            double t = last ? 1 - offset / span : offset / span;
+            P p = c.At(t), tangent = c.Line ? (c.D - c.A).Unit() : new P(c.Center.Y - p.Y, p.X - c.Center.X).Unit() * Math.Sign(c.Sweep);
+            P outward = tangent * (last ? 1 : -1), normal = new P(-outward.Y, outward.X);
+            WallHits hits = CrossSection(p, normal, region, tolerance * 0.001);
+            double end = RayBoundary(p, outward, region, tolerance * 0.001);
+            if (!hits.Both || end == double.MaxValue || Math.Abs((hits.Positive + hits.Negative) * 0.5 - half) > 2 * form)
+                return double.NaN;
+            return end - (hits.Positive + hits.Negative) * 0.5;
+        };
+        double error = clearance(0);
+        if (double.IsNaN(error)) return false;
+        if (Math.Abs(error) < tolerance * 0.1) return true;
+        double lo = -1.6 * half, hi = Math.Min(half, span * 0.3);
+        // Bracket from the material side so a trial beyond the cap cannot
+        // measure a different stroke on the other side of the glyph.
+        double distance = 0;
+        for (int k = 1; k <= 32 && error > 0; k++)
+        {
+            double trial = lo * k / 32, value = clearance(trial);
+            if (double.IsNaN(value)) break;
+            distance = trial;
+            if (value <= 0) break;
+        }
+        lo = distance;
+        if (!(clearance(lo) <= 0 && clearance(hi) >= 0)) return false;
+        for (int k = 0; k < 35; k++)
+        {
+            double mid = (lo + hi) * 0.5, f = clearance(mid);
+            if (double.IsNaN(f)) return false;
+            if (f < 0) lo = mid; else hi = mid;
+        }
+        double trim = (lo + hi) / (2 * span);
+        if (!(Math.Abs(clearance(trim * span)) <= tolerance)) return false;
+        P tip = c.At(last ? 1 - trim : trim);
+        if (c.Line) path[i] = new Bezier { A = last ? c.A : tip, D = last ? tip : c.D, Line = true };
+        else { path[i] = Bezier.Circular(c.Center, last ? c.A : tip, c.Sweep * (1 - trim)); path[i].D = last ? tip : c.D; }
+        return true;
+    }
+    // Both primitives interpolate the ends. An arc is certified on *every chord*
+    // by monotone polar angle and the minimum/maximum radius along that chord.
+    private static Bezier ProfilePrimitive(List<P> p, int first, int last, double tol, out double error)
+    {
+        P a = p[first], d = p[last], chord = d - a;
+        double length = chord.Length; error = 0;
+        if (length <= tol * 0.1) return null;
+        P along = chord * (1 / length), normal = new P(-along.Y, along.X);
+        bool line = true; double previous = 0, worst = 0;
+        for (int i = first + 1; i <= last; i++)
+        {
+            double s = P.Dot(p[i] - a, along), e = (p[i] - Closest(a, d, p[i])).Length;
+            if (s < previous - tol * 0.01 || e > tol) { line = false; break; }
+            worst = Math.Max(worst, e); previous = s;
+        }
+        if (line) { error = worst; return new Bezier { A = a, D = d, Line = true }; }
+        if (last - first < 3) return null;
+        P mid = a + chord * 0.5; double sum = 0, scale = 0;
+        for (int i = first + 1; i < last; i++)
+        {
+            P u = p[i] - mid; double y = 2 * P.Dot(u, normal);
+            double weight = (p[i] - p[i - 1]).Length + (p[i + 1] - p[i]).Length;
+            sum += weight * y * (P.Dot(u, u) - length * length * 0.25); scale += weight * y * y;
+        }
+        if (scale <= tol * tol * length * 0.001) return null;
+        P center = mid + normal * (sum / scale);
+        return ProfileArc(p, first, last, center, tol, out error);
+    }
+    private static Bezier ProfileArc(List<P> points, int first, int last, P center, double tolerance, out double error)
+    {
+        P a = points[first] - center; double radius = a.Length, sweep = 0;
+        error = 0;
+        if (radius < 2 * tolerance) return null;
+        for (int i = first + 1; i <= last; i++)
+        {
+            P b = points[i] - center;
+            double turn = Math.Atan2(P.Cross(a, b), P.Dot(a, b));
+            if (Math.Abs(turn) >= Math.PI * 0.9 || (turn * sweep < 0 && Math.Abs(turn) * radius > tolerance * 0.01)) return null;
+            double min = (Closest(points[i - 1], points[i], center) - center).Length;
+            error = Math.Max(error, Math.Max(Math.Abs(b.Length - radius), radius - min));
+            if (error > tolerance) return null;
+            sweep += turn; a = b;
+        }
+        if (Math.Abs(sweep) < 0.15 || Math.Abs(sweep) >= 2 * Math.PI) return null;
+        var arc = Bezier.Circular(center, points[first], sweep);
+        if ((arc.D - points[last]).Length > tolerance * 0.001) return null;
+        arc.D = points[last]; return arc;
+    }
+    private static bool HasCircularWalls(Bezier arc, Region region, double tolerance)
+    {
+        double radius = (arc.A - arc.Center).Length, width = 2 * region.Area / region.Perimeter;
+        double stations = Math.Ceiling(Math.Abs(arc.Sweep) * radius / width * 4);
+        if (!(stations <= 128) || Math.Abs(arc.Sweep) < 0.32) return false;
+        int n = Math.Max(5, (int)stations);
+        for (int i = 0; i < n; i++)
+        {
+            P p = arc.At((i + 0.5) / n), normal = (p - arc.Center).Unit();
+            WallHits hit = CrossSection(p, normal, region, tolerance * 0.001);
+            if (!hit.Both || Math.Min(hit.Positive, hit.Negative) <= 4 * tolerance
+                || Math.Abs(hit.Positive - hit.Negative) > (hit.Positive + hit.Negative) * 0.055
+                || Math.Abs(P.Dot(normal, hit.PositiveWall.Unit())) > 0.18
+                || Math.Abs(P.Dot(normal, hit.NegativeWall.Unit())) > 0.18) return false;
+        }
+        return true;
+    }
+    private static List<int> ProfileKnots(List<P> p, double tolerance)
+    {
+        int last = p.Count - 1;
+        var knots = new List<int> { 0, last };
+        var spans = new List<Pair> { new Pair(0, last) };
+        while (spans.Count > 0)
+        {
+            int tail = spans.Count - 1;
+            Pair span = spans[tail];
+            spans.RemoveAt(tail);
+            int split = -1; double far = tolerance;
+            for (int i = span.A + 1; i < span.B; i++)
+            {
+                double error = (p[i] - Closest(p[span.A], p[span.B], p[i])).Length;
+                if (error > far) { far = error; split = i; }
+            }
+            if (split < 0) continue;
+            knots.Add(split);
+            if (knots.Count > 160) return null;
+            spans.Add(new Pair(span.A, split)); spans.Add(new Pair(split, span.B));
+        }
+        knots.Sort(); return knots;
+    }
+    // At an inflection, two genuine circular spans can share a tangent even
+    // though no single circle fits their union. Test the whole of both spans.
+    private static List<Bezier> InflectedArcs(List<P> points, double tolerance)
+    {
+        var candidates = new List<int>();
+        int previousSign = 0;
+        for (int i = 1; i + 1 < points.Count; i++)
+        {
+            P a = points[i] - points[i - 1], b = points[i + 1] - points[i];
+            double turn = P.Cross(a.Unit(), b.Unit());
+            if (Math.Abs(turn) < 0.0005) continue;
+            int sign = Math.Sign(turn);
+            if (previousSign != 0 && previousSign != sign)
+            {
+                for (int j = i - 2; j <= i + 1; j++)
+                    if (j >= 3 && j + 3 < points.Count && !candidates.Contains(j)) candidates.Add(j);
+                if (candidates.Count > 40) return null;
+            }
+            previousSign = sign;
+        }
+        List<Bezier> best = null;
+        double residual = double.MaxValue;
+        foreach (int i in candidates)
+        {
+            double e, f;
+            Bezier first = ProfilePrimitive(points, 0, i, tolerance, out e);
+            if (first == null || first.Sweep == 0) continue;
+            Bezier last = ProfilePrimitive(points, i, points.Count - 1, tolerance, out f);
+            if (last == null || last.Sweep * first.Sweep >= 0 || P.Dot(first.EndTangent(), last.StartTangent()) < .9995) continue;
+            P tangent = (first.EndTangent() + last.StartTangent()).Unit();
+            Bezier backwards = TangentArc(points[i], points[0], tangent * -1);
+            Bezier forwards = TangentArc(points[i], points[points.Count - 1], tangent);
+            if (backwards == null || forwards == null || backwards.Sweep * forwards.Sweep <= 0) continue;
+            var pair = new List<Bezier> { backwards.Reversed(), forwards };
+            if (e + f < residual && CertifiedArcs(points, pair, tolerance)) { best = pair; residual = e + f; }
+        }
+        return best;
+    }
+    private static List<Bezier> OvalProfile(List<P> axis, double tolerance)
+    {
+        EllipticBand oval = MomentEllipse(axis, tolerance);
+        if (oval == null) return null;
+        double major = oval.Cosine.Length, minor = oval.Sine.Length;
+        P center = oval.Center;
+        double radius = (major + minor) * 0.5;
+        int direction = Math.Sign(SignedArea(axis));
+        if (direction == 0) return null;
+        if (major - minor < 2 * tolerance && CircularWall(axis, 0, 1, 0, center, radius, tolerance))
+        {
+            P first = center + (axis[0] - center).Unit() * radius;
+            Bezier half = Bezier.Circular(center, first, direction * Math.PI);
+            Bezier second = Bezier.Circular(center, half.D, direction * Math.PI);
+            second.D = first;
+            return new List<Bezier> { half, second };
+        }
+        var normalized = new List<P>();
+        foreach (P p in axis)
+            normalized.Add(new P(P.Dot(p - center, oval.Cosine) / (major * major), P.Dot(p - center, oval.Sine) / (minor * minor)));
+        if (!CircularWall(normalized, 0, 1, 0, new P(), 1, 0.6 * tolerance / major)) return null;
+
+        // For the tangent cubic of a unit circular arc, |B(t)|² - 1 equals
+        // |leading cubic coefficient|² * t²(1-t)²(t-1/2)². Its radial error
+        // is therefore bounded by |coefficient|²/864. Affine scaling to the
+        // physical ellipse can magnify that distance by at most its major radius.
+        int count = 4;
+        double step, handle;
+        while (true)
+        {
+            step = direction * 2 * Math.PI / count;
+            handle = (4.0 / 3) * Math.Tan(step / 4);
+            P end = new P(Math.Cos(step), Math.Sin(step));
+            P coefficient = (new P(1, 0) - end) * 2 + new P(-end.Y, 1 + end.X) * (3 * handle);
+            if (major * P.Dot(coefficient, coefficient) / 864 <= 0.4 * tolerance) break;
+            if (count >= 256) return null;
+            count *= 2;
+        }
+        double start = Math.Atan2(normalized[0].Y, normalized[0].X);
+        var curves = new List<Bezier>();
+        P firstPoint = center + oval.Cosine * Math.Cos(start) + oval.Sine * Math.Sin(start);
+        P point = firstPoint, tangent = oval.Sine * Math.Cos(start) - oval.Cosine * Math.Sin(start);
+        for (int i = 1; i <= count; i++)
+        {
+            double t = start + i * step, c = Math.Cos(t), u = Math.Sin(t);
+            P end = i == count ? firstPoint : center + oval.Cosine * c + oval.Sine * u;
+            P next = oval.Sine * c - oval.Cosine * u;
+            curves.Add(new Bezier { A = point, B = point + tangent * handle, C = end - next * handle, D = end });
+            point = end; tangent = next;
+        }
+        return curves;
+    }
+    private static List<Bezier> ProfilePrimitives(List<P> p, double tolerance, double half, bool closed, List<StraightAxis> guides, double splineTolerance)
+    {
+        if (!closed)
+        {
+            double error;
+            Bezier whole = ProfilePrimitive(p, 0, p.Count - 1, tolerance, out error);
+            if (whole != null) return new List<Bezier> { whole };
+            var inflection = InflectedArcs(p, Math.Min(tolerance, splineTolerance));
+            if (inflection != null) return inflection;
+        }
+        List<int> knots = ProfileKnots(p, tolerance * 0.40);
+        if (knots == null || knots.Count < 2) return null;
+        // A long original chord is also a possible line/arc transition. Its
+        // endpoints need not maximize the deviation used in polyline reduction.
+        var candidates = new HashSet<int>(knots);
+        for (int i = 1; i < p.Count; i++) if ((p[i] - p[i - 1]).Length > half * 0.65)
+            { candidates.Add(i - 1); candidates.Add(i); }
+        if (candidates.Count > 220) return null;
+        knots = new List<int>(candidates);
+        knots.Sort();
+        int n = knots.Count;
+        var corner = new bool[n];
+        for (int k = 1; k + 1 < n; k++)
+        {
+            P before = p[knots[k]] - p[knots[k - 1]], after = p[knots[k + 1]] - p[knots[k]];
+            corner[k] = Math.Min(before.Length, after.Length) > tolerance * 2
+                && P.Dot(before.Unit(), after.Unit()) < 0.88;
+        }
+        var cost = new double[n]; var from = new int[n]; var pieces = new Bezier[n];
+        for (int end = 1; end < n; end++)
+        {
+            cost[end] = double.MaxValue;
+            for (int start = end - 1; start >= 0; start--)
+            {
+                if (cost[start] < double.MaxValue && cost[start] + 1 < cost[end])
+                {
+                    double error;
+                    Bezier c = ProfilePrimitive(p, knots[start], knots[end], tolerance, out error);
+                    if (c != null)
+                    {
+                        double price = cost[start] + 1 + (c.Line ? 0 : 0.01) + 0.12 * error / tolerance;
+                        if (price < cost[end]) { cost[end] = price; from[end] = start; pieces[end] = c; }
+                    }
+                }
+                if (corner[start]) break;
+            }
+        }
+        if (pieces[n - 1] == null) return null;
+        var path = new List<Bezier>(); var starts = new List<int>();
+        for (int k = n - 1; k > 0; k = from[k]) { path.Add(pieces[k]); starts.Add(knots[from[k]]); }
+        path.Reverse(); starts.Reverse(); starts.Add(p.Count - 1);
+        // A corner in the measured walls stays a corner. At a smooth line/arc
+        // transition, solve the circle tangent to the line and through the far end.
+        for (int k = 0; k < path.Count; k++)
+        {
+            Bezier arc = path[k]; if (arc.Sweep == 0) continue;
+            for (int end = 0; end < 2; end++)
+            {
+                int j = k + (end == 0 ? -1 : 1);
+                if (closed) j = (j + path.Count) % path.Count;
+                if (j < 0 || j >= path.Count || !path[j].Line) continue;
+                P join = end == 0 ? arc.A : arc.D, far = end == 0 ? arc.D : arc.A;
+                P direction = (path[j].D - path[j].A).Unit(), radial = join - arc.Center;
+                P tang = new P(-radial.Y, radial.X).Unit() * Math.Sign(arc.Sweep);
+                if (P.Dot(direction, tang) < 0.996) continue;
+                P normal = new P(-direction.Y, direction.X), chord = far - join;
+                double denominator = 2 * P.Dot(normal, chord);
+                if (Math.Abs(denominator) < tolerance) continue;
+                P center = join + normal * (P.Dot(chord, chord) / denominator); double error;
+                Bezier tangent = ProfileArc(p, starts[k], starts[k + 1], center, tolerance, out error);
+                if (tangent != null) { path[k] = tangent; break; }
+            }
+        }
+        var sharp = new HashSet<int>();
+        for (int k = 1; k + 1 < n; k++) if (corner[k]) sharp.Add(knots[k]);
+        return SmoothProfile(p, path, starts, sharp, guides, closed, tolerance, splineTolerance);
+    }
+    private static Bezier ExposedArc(P center, P first, P last, P away)
+    {
+        P u = first - center, v = last - center;
+        double s = Math.Atan2(P.Cross(u, v), P.Dot(u, v));
+        var arc = Bezier.Circular(center, first, s);
+        if (P.Dot(arc.At(0.5) - center, away) < 0)
+            arc = Bezier.Circular(center, first, s > 0 ? s - 2 * Math.PI : s + 2 * Math.PI);
+        arc.D = last; return arc;
+    }
+    private static bool OutlineOfBowls(List<P> outer, Bezier upper, Bezier lower, double form)
+    {
+        var model = new List<P>();
+        foreach (Bezier arc in new Bezier[] { upper, lower })
+        {
+            double radius = (arc.A - arc.Center).Length;
+            int count = ArcIntervals(radius, arc.Sweep, 0.08 * form);
+            if (count == 0) return false;
+            for (int i = 0; i < count; i++) model.Add(arc.At((double)i / count));
+        }
+        if ((SignedArea(model) > 0) == (SignedArea(outer) > 0)) model.Reverse();
+        var a = new OffsetLoop(new List<P>(outer)); var b = new OffsetLoop(model);
+        double phase = MatchPhase(a, b), limit = 0.92 * form;
+        foreach (double s in a.Lengths) if ((a.At(s / a.Total) - b.At(phase - s / a.Total)).Length > limit) return false;
+        foreach (double s in b.Lengths) if ((b.At(s / b.Total) - a.At(phase - s / b.Total)).Length > limit) return false;
+        return true;
+    }
+    // At height t the two distances to circular walls are equal on a hyperbola.
+    // The same formula covers a corner treated as a circle of zero radius.
+    private sealed class WallBisector
+    {
+        internal P Middle, Along, Across;
+        internal double A, B;
+        internal WallBisector(P first, double r, P second, double s)
+        {
+            P delta = second - first; Along = delta.Unit(); Across = new P(-Along.Y, Along.X);
+            Middle = first + delta * 0.5; A = (r - s) * 0.5;
+            B = Math.Sqrt(P.Dot(delta, delta) * 0.25 - A * A);
+        }
+        internal P At(double t)
+        { return Middle + Across * t + Along * (A * Math.Sqrt(1 + (t / B) * (t / B))); }
+        private P Tangent(double t)
+        { return Across + Along * (A * t / (B * Math.Sqrt(B * B + t * t))); }
+        internal void Append(List<Bezier> path, P first, P last, double tol)
+        {
+            if (Math.Abs(A) < tol * 1e-6) { path.Add(new Bezier { A = first, D = last, Line = true }); return; }
+            double t0 = P.Dot(first - Middle, Across), t1 = P.Dot(last - Middle, Across);
+            // Cubic Hermite error <= max(|f''''|)*dt^4/384, with |f''''| <= 3*|A|/B^4.
+            double maxStep = B * Math.Pow(128 * tol / Math.Abs(A), 0.25);
+            double intervals = Math.Ceiling(Math.Abs(t1 - t0) / maxStep);
+            if (!(intervals <= 10000)) throw new InvalidOperationException("Недостаточное разрешение для стыка круговых стенок.");
+            int count = Math.Max(1, (int)intervals);
+            double step = (t1 - t0) / count; P p = first;
+            for (int i = 0; i < count; i++)
+            {
+                double t = t0 + i * step; P q = i + 1 == count ? last : At(t + step);
+                path.Add(new Bezier { A = p, B = p + Tangent(t) * (step / 3), C = q - Tangent(t + step) * (step / 3), D = q });
+                p = q;
+            }
+        }
+    }
+    private static bool JoinedCircularBands(Region region, double tolerance, Result result)
+    {
+        if (region.Loops.Count != 3) return false;
+        double half = StripHalfWidth(region, tolerance), form = half * 0.05;
+        if (half == 0) return false;
+        P[] center = new P[2]; double[] radius = new double[2];
+        for (int i = 0; i < 2; i++)
+        {
+            List<P> hole = region.Loops[i + 1]; double area;
+            center[i] = AreaCenter(hole, out area); radius[i] = Math.Sqrt(Math.Abs(area) / (2 * Math.PI));
+            if (hole.Count < 8 || radius[i] <= 4 * tolerance || !CircularWall(hole, 0, 1, 0, center[i], radius[i], form)) return false;
+        }
+        P along = (center[1] - center[0]).Unit(), normal = new P(-along.Y, along.X);
+        double distance = (center[1] - center[0]).Length, r = radius[0] + 2 * half, s = radius[1] + 2 * half;
+        if (distance <= radius[0] + radius[1] + 4 * tolerance || distance >= r + s - form) return false;
+        double x = (distance * distance + (r - s) * (r + s)) / (2 * distance);
+        if (x <= 0 || x >= distance || x >= r) return false;
+        double y = Math.Sqrt((r - x) * (r + x)); P middle = center[0] + along * x;
+        P plus = middle + normal * y, minus = middle - normal * y;
+        if (!OutlineOfBowls(region.Loops[0], ExposedArc(center[0], plus, minus, along * -1),
+            ExposedArc(center[1], minus, plus, along), form)) return false;
+        var bridge = new WallBisector(center[0], radius[0], center[1], radius[1]);
+        Func<double, double> residual = delegate (double height)
+        {
+            P p = bridge.At(height);
+            return (p - plus).Length - ((p - center[0]).Length - radius[0]);
+        };
+        double lo = 0, hi = y;
+        if (residual(lo) <= 0 || residual(hi) >= 0) return false;
+        for (int i = 0; i < 55; i++)
+        {
+            double mid = (lo + hi) * 0.5;
+            if (residual(mid) > 0) lo = mid; else hi = mid;
+        }
+        P high = bridge.At((lo + hi) * 0.5), low = bridge.At(-(lo + hi) * 0.5);
+        var candidate = new Result();
+        for (int i = 0; i < 2; i++)
+        {
+            P c = center[i];
+            P highArc = c + (plus - c).Unit() * (radius[i] + half), lowArc = c + (minus - c).Unit() * (radius[i] + half);
+            var path = new List<Bezier>();
+            new WallBisector(c, radius[i], plus, 0).Append(path, high, highArc, tolerance * 0.1);
+            path.Add(ExposedArc(c, highArc, lowArc, c - center[1 - i]));
+            new WallBisector(c, radius[i], minus, 0).Append(path, lowArc, low, tolerance * 0.1);
+            candidate.AddPath(path, false);
+        }
+        var crossbar = new List<Bezier>(); bridge.Append(crossbar, high, low, tolerance * 0.1);
+        candidate.AddPath(crossbar, false);
+        // The three branches share the same two nodes. CAM routing chooses the
+        // through path and clearances in the same way as for other junctions.
+        foreach (List<Bezier> path in candidate.Curves) result.AddPath(path, false);
+        result.WallReconstruction = true;
+        return true;
+    }
+    private static Bezier TangentArc(P start, P end, P direction)
+    {
+        P chord = end - start, normal = new P(-direction.Y, direction.X);
+        double rise = P.Dot(chord, normal), length = chord.Length;
+        if (length == 0) return null;
+        if (Math.Abs(rise) < length * 1e-8)
+            return P.Dot(chord, direction) > 0 ? new Bezier { A = start, D = end, Line = true } : null;
+        double signedRadius = P.Dot(chord, chord) / (2 * rise);
+        P center = start + normal * signedRadius, u = start - center, v = end - center;
+        double angle = Math.Atan2(P.Cross(u, v), P.Dot(u, v));
+        if (signedRadius * angle < 0) angle += Math.Sign(signedRadius) * 2 * Math.PI;
+        if (Math.Abs(angle) > 1.75 * Math.PI) return null;
+        var arc = Bezier.Circular(center, start, angle); arc.D = end; return arc;
+    }
+    private static int ArcIntervals(double radius, double sweep, double sagitta)
+    {
+        double angle = 4 * Math.Asin(Math.Sqrt(Math.Min(1, sagitta / (2 * radius))));
+        double intervals = Math.Ceiling(Math.Abs(sweep) / Math.Min(angle, Math.PI / 2));
+        return intervals >= 0 && intervals <= 10000 ? Math.Max(1, (int)intervals) : 0;
+    }
+    private static bool CertifiedArcs(List<P> measured, List<Bezier> curves, double tolerance)
+    {
+        var points = new List<P> { curves[0].A };
+        foreach (Bezier c in curves)
+        {
+            int count = 1;
+            if (c.Sweep != 0)
+            {
+                double r = (c.A - c.Center).Length;
+                count = ArcIntervals(r, c.Sweep, tolerance * 0.08);
+                if (count == 0) return false;
+            }
+            for (int i = 1; i <= count; i++) points.Add(c.At((double)i / count));
+        }
+        double[] a = Stations(points), b = Stations(measured);
+        return MatchesStations(points, a, measured, b, tolerance * 0.92) && MatchesStations(measured, b, points, a, tolerance * 0.92);
+    }
+    private static List<Bezier> TangentSpan(List<P> p, P start, P end, double tolerance)
+    {
+        P a = p[0], b = p[p.Count - 1], chord = b - a;
+        Bezier arc = TangentArc(a, b, start);
+        if (arc != null && P.Dot(arc.EndTangent(), end) > 1 - 1e-10)
+        {
+            var single = new List<Bezier> { arc };
+            if (CertifiedArcs(p, single, tolerance)) return single;
+        }
+        // Equal tangent distances give the join of two circular arcs with a
+        // common tangent (a biarc). Endpoints and the two prescribed tangents are exact.
+        double length2 = P.Dot(chord, chord), c = 2 * (1 - P.Dot(start, end)), d = P.Dot(chord, start + end);
+        double divisor = d + Math.Sqrt(Math.Max(0, d * d + c * length2));
+        if (divisor <= chord.Length * 1e-8) return null;
+        P join = a + (chord + (start - end) * (length2 / divisor)) * 0.5;
+        Bezier left = TangentArc(a, join, start), reverse = TangentArc(b, join, end * -1);
+        if (left == null || reverse == null) return null;
+        Bezier right = reverse.Reversed();
+        if (P.Dot(left.EndTangent(), right.StartTangent()) < 1 - 1e-9) return null;
+        var pair = new List<Bezier> { left, right };
+        return CertifiedArcs(p, pair, tolerance) ? pair : null;
+    }
+    private static bool GuidedLine(Bezier line, List<StraightAxis> guides, double tolerance)
+    {
+        if (!line.Line) return false;
+        foreach (StraightAxis guide in guides)
+            if ((line.A - guide.Project(line.A)).Length <= tolerance && (line.D - guide.Project(line.D)).Length <= tolerance
+                && guide.Outside((line.A + line.D) * 0.5) <= guide.Radius) return true;
+        return false;
+    }
+    private static List<Bezier> SmoothProfile(List<P> p, List<Bezier> path, List<int> starts,
+        HashSet<int> corners, List<StraightAxis> guides, bool closed, double tolerance, double splineTolerance)
+    {
+        var first = new P[path.Count]; var last = new P[path.Count]; var fixedLine = new bool[path.Count];
+        for (int i = 0; i < path.Count; i++)
+        {
+            first[i] = path[i].StartTangent(); last[i] = path[i].EndTangent();
+            fixedLine[i] = GuidedLine(path[i], guides, tolerance * 1.5);
+        }
+        for (int i = closed ? 0 : 1; i < path.Count; i++)
+        {
+            int prev = (i + path.Count - 1) % path.Count;
+            if (corners.Contains(starts[i]) || P.Dot(last[prev], first[i]) < 0.94 || (fixedLine[i] && fixedLine[prev])) continue;
+            P tangent = fixedLine[i] ? first[i] : fixedLine[prev] ? last[prev] : (last[prev] + first[i]).Unit();
+            last[prev] = tangent; first[i] = tangent;
+        }
+        var output = new List<Bezier>();
+        for (int i = 0; i < path.Count; i++)
+        {
+            Bezier c = path[i];
+            if (P.Dot(c.StartTangent(), first[i]) > 1 - 1e-10 && P.Dot(c.EndTangent(), last[i]) > 1 - 1e-10)
+            { output.Add(c); continue; }
+            List<P> span = p.GetRange(starts[i], starts[i + 1] - starts[i] + 1);
+            List<Bezier> curves = TangentSpan(span, first[i], last[i], tolerance);
+            if (curves == null)
+            {
+                // Keep the measured smooth junction even on a noncircular font.
+                // Fit a cubic to the same stations and demand the prescribed end tangents.
+                var limits = new double[span.Count - 1];
+                for (int j = 0; j < limits.Length; j++) limits[j] = Math.Min(tolerance, splineTolerance);
+                curves = new List<Bezier>();
+                try { FitRange(span, 0, span.Count - 1, first[i], last[i] * -1, Math.Min(splineTolerance, tolerance), limits, null, curves, 0, false, true); }
+                catch (InvalidOperationException) { return null; }
+                if (curves.Count == 0 || P.Dot(curves[0].StartTangent(), first[i]) < 1 - 1e-7
+                    || P.Dot(curves[curves.Count - 1].EndTangent(), last[i]) < 1 - 1e-7) return null;
+            }
+            output.AddRange(curves);
+        }
+        return output;
     }
     private struct ProfileCut
     {
@@ -4152,6 +5103,8 @@ public static class EngravingCenterlines
     }
 
     public static List<Bezier> Fit(Stroke stroke, Region region, double tolerance)
+    { return FitStroke(stroke,region,tolerance,false); }
+    private static List<Bezier> FitStroke(Stroke stroke, Region region, double tolerance, bool measureArcs)
     {
         List<Bezier> result = new List<Bezier>();
         if (stroke.Points.Count < 2) return result;
@@ -4167,7 +5120,7 @@ public static class EngravingCenterlines
             for (int last = 1; last < p.Count; last++) if (stroke.Corners.Contains(last) || last == p.Count - 1)
             {
                 FitRange(p, first, last, (p[first + 1] - p[first]).Unit(),
-                    (p[last - 1] - p[last]).Unit(), tolerance, limits, region, result, 0);
+                    (p[last - 1] - p[last]).Unit(), tolerance, limits, region, result, 0, measureArcs);
                 first = last;
             }
         }
@@ -4175,10 +5128,10 @@ public static class EngravingCenterlines
         {
             int middle = (p.Count - 1) / 2;
             P t0 = (p[1] - p[p.Count - 2]).Unit(), tm = (p[middle + 1] - p[middle - 1]).Unit();
-            FitRange(p, 0, middle, t0, tm * -1, tolerance, limits, region, result, 0);
-            FitRange(p, middle, p.Count - 1, tm, t0 * -1, tolerance, limits, region, result, 0);
+            FitRange(p, 0, middle, t0, tm * -1, tolerance, limits, region, result, 0, measureArcs);
+            FitRange(p, middle, p.Count - 1, tm, t0 * -1, tolerance, limits, region, result, 0, measureArcs);
         }
-        else FitRange(p, 0, p.Count - 1, Tangent(p, 0, 1), Tangent(p, p.Count - 1, -1), tolerance, limits, region, result, 0);
+        else FitRange(p, 0, p.Count - 1, Tangent(p, 0, 1), Tangent(p, p.Count - 1, -1), tolerance, limits, region, result, 0, measureArcs);
         return result;
     }
     private static P Tangent(List<P> p, int i, int direction)
@@ -4186,7 +5139,7 @@ public static class EngravingCenterlines
         int j = i + direction * Math.Min(4, direction > 0 ? p.Count - 1 - i : i);
         return (p[j] - p[i]).Unit();
     }
-    private static void FitRange(List<P> p, int first, int last, P start, P end, double tol, double[] limits, Region region, List<Bezier> result, int depth)
+    private static void FitRange(List<P> p, int first, int last, P start, P end, double tol, double[] limits, Region region, List<Bezier> result, int depth, bool measureArcs, bool preserveTangents = false)
     {
         P a = p[first], d = p[last]; double chord = (d - a).Length;
         if (last - first < 1 || depth > 40) throw new InvalidOperationException("Не удалось сгладить среднюю линию.");
@@ -4199,8 +5152,25 @@ public static class EngravingCenterlines
             double projection = chord > 0 ? P.Dot(p[i] - a, d - a) / (chord * chord) : 0;
             if (projection + 1e-5 < lastProjection) monotone = false; lastProjection = projection;
         }
-        if (monotone && SafeCurve(new Bezier { A = a, D = d, Line = true }, region, tol))
+        bool tangentLine = true;
+        if (preserveTangents)
+        {
+            P direction = (d - a).Unit();
+            tangentLine = P.Dot(start,direction) > 1 - 1e-9 && P.Dot(end,direction) < -1 + 1e-9;
+        }
+        if (monotone && tangentLine && SafeCurve(new Bezier { A = a, D = d, Line = true }, region, tol))
         { result.Add(new Bezier { A = a, D = d, Line = true }); return; }
+        if (measureArcs && last-first >= 4)
+        {
+            double limit = tol, arcError;
+            for (int i = first; i < last; i++) limit = Math.Min(limit,limits[i]);
+            Bezier arc = ProfilePrimitive(p,first,last,limit,out arcError);
+            if (arc != null && arc.Sweep != 0
+                && P.Dot(arc.StartTangent(),start)>0.995
+                && P.Dot(arc.EndTangent(),end)<-0.995
+                && HasCircularWalls(arc,region,tol))
+            { result.Add(arc); return; }
+        }
         int count = last - first + 1; double[] u = new double[count];
         for (int i = 1; i < count; i++) u[i] = u[i - 1] + (p[first + i] - p[first + i - 1]).Length;
         if (u[count - 1] < tol * 0.02) throw new InvalidOperationException("Кривая вырождена.");
@@ -4223,7 +5193,7 @@ public static class EngravingCenterlines
             double e = (curve.At(u[i]) - p[first + i]).Length;
             if (e > error) { error = e; split = first + i; }
         }
-        if (count > 2 && error <= tol)
+        if ((count > 2 || preserveTangents) && error <= tol)
         {
             bool bounded = true;
             for (int i = 0; i+1 < count; i++)
@@ -4239,13 +5209,25 @@ public static class EngravingCenterlines
         }
         if (count == 2)
         {
+            if (preserveTangents && !tangentLine)
+            {
+                // Two sparse stations still admit a tangent-preserving cubic
+                // inside their permitted corridor. Bound its full control polygon.
+                double handle = Math.Min(chord / 3, limits[first] * 0.8);
+                curve.B = a + start * handle;
+                curve.C = d + end * handle;
+                if (handle <= 0 || !WithinAxis(a,curve.B,curve.C,d,a,d,limits[first],0))
+                    throw new InvalidOperationException("Касательная выходит за пределы измеренного участка штриха.");
+                result.Add(curve);
+                return;
+            }
             if (!SafeCurve(new Bezier { A = a, D = d, Line = true }, region, tol)) throw new InvalidOperationException("Средняя линия выходит за выбранную грань.");
             result.Add(new Bezier { A = a, D = d, Line = true }); return;
         }
         if (split <= first || split >= last) split = (first + last) / 2;
         P tangent = (p[split + 1] - p[split - 1]).Unit();
-        FitRange(p, first, split, start, tangent * -1, tol, limits, region, result, depth + 1);
-        FitRange(p, split, last, tangent, end, tol, limits, region, result, depth + 1);
+        FitRange(p, first, split, start, tangent * -1, tol, limits, region, result, depth + 1, measureArcs, preserveTangents);
+        FitRange(p, split, last, tangent, end, tol, limits, region, result, depth + 1, measureArcs, preserveTangents);
     }
     // One third of the cubic derivative, used to recover its exact subinterval handles.
     private static P CubicHandle(Bezier curve, double t)

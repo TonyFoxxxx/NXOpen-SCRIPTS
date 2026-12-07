@@ -2,6 +2,16 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-07 — Engraving centerlines for PLANAR_MILL V1.23
+
+The journal follows both walls along a complete open stroke or independent loop. Straight runs and circular turns become native NX lines and arcs. The same geometry rules apply to digits, letters and symbols at any rotation.
+
+Where the walls support only part of an outline, the journal reconstructs the medial branches and looks for supported circular sections along each one. Splines follow sections of varying curvature. Free ends retain their half-width setback. Independent loops use Closed and open chains use Open.
+
+130 scenarios outside NX cover caps, arc directions and joins, fillets, ring closure, junction clearance, an offset hole and a protruding wall. They include rotation, reflection, uneven wall sampling, millimeters and inches. [Guide](docs/en/planar-mill-curves.md#latest-release).
+
+V1.23 source SHA-256 is `0f41ac93806f338cfaa48eade076ffc1b1c46a085119eae95b09ae8a127d5ac9`.
+
 ## 2026-12-06 — Engraving centerlines for PLANAR_MILL V1.22
 
 Fixed a spike where the straight stem of a 6 meets a nearly circular bowl. The journal builds one **Open** boundary from a line and a tangent circular arc. The returning end stops short of the stem.
