@@ -1,7 +1,7 @@
 // NX_PlanarMill_Select_Curves.cs - centerlines from planar engraving faces.
-// SCRIPT_VERSION: V1.23
+// SCRIPT_VERSION: V1.24
 // Select an existing PLANAR_MILL or choose the parents for a new engraving operation.
-// Fits connected strokes from paired walls and preserves the topology of branched outlines.
+// Follows paired walls through sampled sharp corners and measures each circular bowl between its junctions.
 // Reconstructs engraving axes; a proven circular band and tangent stem form one open line-and-arc pass.
 // Measures both stem walls and the entire outline of near-circular font profiles before routing their return.
 // Bounds the full fitted spline against the measured axis and follows proven elliptic returns tangentially.
@@ -30,10 +30,10 @@ using R = EngravingCenterlines.Region;
 
 public class NXPlanarMillSelectCurves
 {
-    private const string SCRIPT_VERSION = "V1.23";
+    private const string SCRIPT_VERSION = "V1.24";
     private const string GroupAttribute = "NX_PM_AXIS_GROUP", ShapeAttribute = "NX_PM_AXIS_SHAPE";
     private const string SourceAttribute = "NX_PM_AXIS_FACE", CountAttribute = "NX_PM_AXIS_COUNT";
-    private const string RevisionAttribute = "NX_PM_AXIS_REVISION", GeometryRevision = "23";
+    private const string RevisionAttribute = "NX_PM_AXIS_REVISION", GeometryRevision = "24";
     private static readonly string Title = "Оси гравировки для PLANAR_MILL — " + SCRIPT_VERSION + " — "
         + Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
     private sealed class CurveInfo
@@ -125,7 +125,7 @@ public class NXPlanarMillSelectCurves
             double tolerance = 0.002 * unit, joinTolerance = 0.000001 * unit;
             PlanarCurveChains.Frame frame; int skipped;
             List<FaceGroup> groups = Prepare(uf, part, faces, assigned, tolerance, joinTolerance, out frame, out skipped);
-            if (groups.Count == 0) { status = ShowReport(NXMessageBox.DialogType.Information, "Средние линии выбранных граней уже назначены этой операции."); return; }
+            if (groups.Count == 0) { status = ShowCompleted(session, uf, part, unit, "Средние линии выбранных граней уже назначены этой операции."); return; }
             stage = "Проверка рабочей детали перед записью";
             CheckInterrupt(uf);
             if (uf.Assem.AskWorkPart() != workTag)
@@ -137,7 +137,7 @@ public class NXPlanarMillSelectCurves
             string report = AssignAxes(uf, part, operation, parents, groups, frame, assigned, skipped, unit, joinTolerance);
             committed = true; hasMark = false;
             try { uf.UiOnt.Refresh(); } catch { }
-            status = ShowReport(NXMessageBox.DialogType.Information, report);
+            status = ShowCompleted(session, uf, part, unit, report);
         }
         catch (Exception ex)
         {
@@ -214,6 +214,58 @@ public class NXPlanarMillSelectCurves
         string message = error.Message;
         if (!message.Contains(native.Message)) message += "\n" + native.Message;
         return message + "\nКод NX " + native.ErrorCode.ToString(CultureInfo.InvariantCulture);
+    }
+    private static string ShowCompleted(Session session, UFSession uf, Part part, double unit, string report)
+    {
+        // Curve display is a part preference. Offer it only for the visible work
+        // part, after the CAM transaction, and never loosen an existing tolerance.
+        try
+        {
+            var display = session.Parts.Display;
+            double target = 0.001 * unit;
+            if (display == null || display.Tag != part.Tag) return ShowReport(NXMessageBox.DialogType.Information, report);
+            var lines = part.Preferences.LineVisualization;
+            double current = lines.CurveTolerance;
+            if (!(current > target) || double.IsInfinity(current)) return ShowReport(NXMessageBox.DialogType.Information, report);
+
+            var buttons = new UFUi.MessageButtons { button1 = true, label1 = "Закрыть", response1 = 41,
+                button2 = true, label2 = "Сгладить показ", response2 = 42 };
+            string[] rows = (report + "\n\n«Сгладить показ» повысит точность отображения кривых во всей рабочей детали.").Split('\n');
+            int answer;
+            uf.Ui.MessageDialog(Title, UiMessageDialogType.UiMessageInformation, rows, rows.Length, false, ref buttons, out answer);
+            if (answer != buttons.response2) return "";
+            display = session.Parts.Display;
+            if (uf.Assem.AskWorkPart() != part.Tag || display == null || display.Tag != part.Tag)
+                return "Активная деталь изменилась. Сглаживание пропущено.";
+            current = lines.CurveTolerance;
+            if (!(current > target) || double.IsInfinity(current)) return "";
+            bool studio = part.ModelingViews.WorkView.RenderingStyle == View.RenderingStyleType.Studio;
+            try
+            {
+                lines.CurveTolerance = target;
+                double applied = lines.CurveTolerance;
+                if (applied == current) return "NX сохранил прежнюю точность отображения кривых.";
+                if (!(applied > 0 && applied < current))
+                    throw new InvalidOperationException("NX вернул недопустимое значение точности показа.");
+                lines.RegenerateFromToleranceChange(false, studio);
+                return "Повышена точность отображения кривых рабочей детали.";
+            }
+            catch (Exception applyError)
+            {
+                try { lines.CurveTolerance = current; lines.RegenerateFromToleranceChange(false, studio); }
+                catch (Exception restoreError)
+                {
+                    throw new InvalidOperationException(ErrorDetails(applyError)
+                        + "\nОшибка восстановления прежнего показа. " + ErrorDetails(restoreError), applyError);
+                }
+                throw;
+            }
+        }
+        catch (Exception error)
+        {
+            report += "\n\nНастройка отображения кривых. " + ErrorDetails(error);
+        }
+        return ShowReport(NXMessageBox.DialogType.Information, report);
     }
     private static string ShowReport(NXMessageBox.DialogType type, string report)
     {
@@ -1337,6 +1389,14 @@ public static class EngravingRoutes
     public static EngravingCenterlines.Result Build(EngravingCenterlines.Result source, R region, double gap, double tolerance)
     {
         if (!(gap > tolerance * 4) || double.IsInfinity(gap)) throw new ArgumentException("The junction gap must exceed four fitting tolerances.");
+        if (source.ConsolidatedFlanks)
+        {
+            try { return RouteWithGap(source, region, gap, tolerance); }
+            catch (InvalidOperationException)
+            {
+                source = EngravingCenterlines.BuildCore(region, tolerance, true, true, false);
+            }
+        }
         if (source.MeasuredProfile)
         {
             try { return RouteWithGap(source, region, gap, tolerance); }
@@ -2074,7 +2134,7 @@ public static class EngravingCenterlines
         public double WidthEstimate, SamplingStep;
         public bool WallReconstruction;
         internal EllipticBand Ellipse;
-        internal bool CircularReturn, MeasuredProfile, LocalWallArcs;
+        internal bool CircularReturn, MeasuredProfile, LocalWallArcs, ConsolidatedFlanks;
         internal void AddPath(List<Bezier> path, bool closed)
         {
             var stroke = new Stroke { Closed = closed };
@@ -2229,7 +2289,7 @@ public static class EngravingCenterlines
     }
     public static Result Build(Region region, double tolerance)
     { return BuildCore(region, tolerance, true, true); }
-    internal static Result BuildCore(Region region, double tolerance, bool measureProfiles, bool measureArcs)
+    internal static Result BuildCore(Region region, double tolerance, bool measureProfiles, bool measureArcs, bool consolidateFlanks = true)
     {
         if (!(tolerance > 0) || double.IsInfinity(tolerance)) throw new ArgumentException("tolerance");
         Result result = new Result();
@@ -2249,7 +2309,7 @@ public static class EngravingCenterlines
             var profile = new Result { WidthEstimate = width, SamplingStep = step };
             try
             {
-                if (JoinedCircularBands(region, tolerance, profile) || PairedWallProfile(region, axes, tolerance, profile))
+                if (JoinedCircularBands(region, tolerance, profile) || PairedWallProfile(region, axes, tolerance, consolidateFlanks, profile))
                 {
                     profile.MeasuredProfile = true;
                     return profile;
@@ -2616,6 +2676,34 @@ public static class EngravingCenterlines
         internal P Point, Before, After;
         internal bool Needed, Restored;
     }
+    // Walk a physical length of a flank. STEP can represent an almost straight
+    // side with many spline spans, so the length of one edge is not evidence.
+    private static bool CornerFlank(List<P> wall, int vertex, int step, double half, out P direction)
+    {
+        P origin = wall[vertex], first = wall[(vertex + step + wall.Count) % wall.Count] - origin;
+        direction = first.Unit();
+        if (first.Length >= 0.65 * half) return true;
+        double reach = 0.95 * half, travel = 0;
+        var flank = new List<P> { origin };
+        for (int i = vertex, k = 1; k < wall.Count && travel < reach; k++)
+        {
+            int next = (i + step + wall.Count) % wall.Count;
+            P d = wall[next] - wall[i]; double length = d.Length;
+            if (length > 0)
+            {
+                double use = Math.Min(reach - travel, length);
+                flank.Add(wall[i] + d * (use / length)); travel += use;
+            }
+            i = next;
+        }
+        if (travel < reach * 0.99) return false;
+        P end = flank[flank.Count - 1], along = (end - origin).Unit();
+        for (int i = 1; i < flank.Count; i++)
+            if ((flank[i] - Closest(origin, end, flank[i])).Length > 0.018 * half
+                || P.Dot((flank[i] - flank[i - 1]).Unit(), along) < 0.998) return false;
+        direction = along;
+        return true;
+    }
     private static List<StripCorner> StripCorners(List<P> loop, List<StraightAxis> axes, Region region, double half, double tolerance)
     {
         List<P> wall = BoundaryVertices(loop, tolerance);
@@ -2624,8 +2712,11 @@ public static class EngravingCenterlines
         for (int i = 0; i < wall.Count; i++)
         {
             P p = wall[i], a = p - wall[(i + wall.Count - 1) % wall.Count], b = wall[(i + 1) % wall.Count] - p;
-            if (Math.Min(a.Length, b.Length) < half * 0.65) continue;
-            P u = a.Unit(), v = b.Unit(); double cross = P.Cross(u, v), divisor = 1 + P.Dot(u, v);
+            if (P.Cross(a.Unit(), b.Unit()) >= -0.20) continue;
+            P back, v;
+            if (!CornerFlank(wall, i, -1, half, out back) || !CornerFlank(wall, i, 1, half, out v)) continue;
+            P u = back * -1;
+            double cross = P.Cross(u, v), divisor = 1 + P.Dot(u, v);
             if (cross >= -0.20 || divisor < 0.08) continue;
             P corner = p + new P(-u.Y - v.Y, u.X + v.X) * (half / divisor);
             if (!region.Inside(corner)) continue;
@@ -2741,17 +2832,138 @@ public static class EngravingCenterlines
         // between these two wall stations disqualifies the open-strip model.
         return SingleCap(cap, 0, 1, cap.Count - 1, origin, outward, normal, half, 2 * form);
     }
-    private static bool PairedWallProfile(Region region, List<StraightAxis> guides, double tolerance, Result result)
+    private static P FlankDirection(List<P> wall, int index)
+    {
+        return (wall[(index + 1) % wall.Count] - wall[index]).Unit();
+    }
+    private static bool HardWallVertex(List<P> wall, int index)
+    {
+        return P.Dot(FlankDirection(wall, (index + wall.Count - 1) % wall.Count),
+            FlankDirection(wall, index)) < 0.96;
+    }
+    // Measure nearly straight flanks over physical distances. A CAD spline can
+    // have a different number of stations on either side of the same sharp joint.
+    // Only the recognition copy uses these chords; clearance uses the original wall.
+    private static List<P> ConsolidateWallRuns(List<P> original, double half, double tolerance)
+    {
+        var wall = new List<P>();
+        foreach (P p in original) AddDistinct(wall, p, tolerance * 0.001);
+        if (wall.Count > 1 && (wall[0] - wall[wall.Count - 1]).Length <= tolerance * 0.001)
+            wall.RemoveAt(wall.Count - 1);
+        int n = wall.Count;
+        if (n < 5) return original;
+        var ring = new OffsetLoop(new List<P>(wall));
+        var flat = new bool[n];
+        int start = -1;
+        double look = 0.65 * half, limit = 0.024 * half;
+        for (int i = 0; i < n; i++)
+        {
+            P a = wall[i], b = wall[(i + 1) % n], delta = b - a, midpoint = (a + b) * 0.5;
+            double station = ring.Lengths[i] + delta.Length * 0.5;
+            P left = ring.At((station - look) / ring.Total), right = ring.At((station + look) / ring.Total);
+            flat[i] = delta.Length > 1.25 * half || (P.Dot((midpoint - left).Unit(), (right - midpoint).Unit()) > 0.9992
+                && P.Dot(delta.Unit(), (right - left).Unit()) > 0.9988);
+            if (!flat[i]) start = i;
+        }
+        if (start < 0) return original;
+        var removed = new bool[n];
+        int consumed = 0;
+        while (consumed < n)
+        {
+            int i = (start + consumed) % n;
+            if (!flat[i]) { consumed++; continue; }
+            int count = 1;
+            while (consumed + count < n && flat[(i + count) % n]
+                && P.Dot(FlankDirection(wall, (i + count - 1) % n), FlankDirection(wall, (i + count) % n)) > 0.995)
+                count++;
+            consumed += count;
+            int end = (i + count) % n;
+            if ((wall[end] - wall[i]).Length < 0.08 * half) continue;
+            P direction = (wall[end] - wall[i]).Unit();
+            int first = i, last = end;
+            // Include the transition only while its direction and lateral error
+            // agree with this flank. Validate the entire chord again afterwards.
+            for (int side = -1; side <= 1; side += 2)
+            {
+                int index = side < 0 ? first : last;
+                double walked = 0;
+                for (int j = 0; j + count < n - 1 && walked < look * 1.8; j++)
+                {
+                    int neighbor = (index + side + n) % n;
+                    P step = wall[neighbor] - wall[index];
+                    if (P.Dot(step.Unit(), direction) * side < 0.9992
+                        || Math.Abs(P.Cross(wall[neighbor] - wall[i], direction)) > limit) break;
+                    walked += step.Length;
+                    index = neighbor;
+                }
+                if (side < 0) first = index; else last = index;
+            }
+            P from = wall[first], to = wall[last], along = (to - from).Unit();
+            bool atCorner = HardWallVertex(wall, first) || HardWallVertex(wall, last);
+            if ((to - from).Length < (atCorner ? 0.68 : 1.25) * half) continue;
+            bool supported = first != last && !removed[first] && !removed[last];
+            for (int k = first; supported && k != last; k = (k + 1) % n)
+                supported = P.Dot(FlankDirection(wall, k), along) >= 0.998
+                    && (wall[k] - Closest(from, to, wall[k])).Length <= limit;
+            if (supported)
+                for (int k = (first + 1) % n; k != last; k = (k + 1) % n) removed[k] = true;
+        }
+        var profile = new List<P>();
+        for (int i = 0; i < n; i++) if (!removed[i]) profile.Add(wall[i]);
+        return profile.Count >= 3 && profile.Count < n ? profile : original;
+    }
+    // Keep an already explicit line-line corner on its original walls. Try
+    // consolidating sampled sides only at a re-entrant vertex that needs it.
+    private static bool HasSampledCorner(List<P> loop, double half, double tolerance)
+    {
+        // Merge only numerical collinearity here. Geometric simplification
+        // would hide the very spline curvature this test is looking for.
+        List<P> wall = BoundaryVertices(loop, Math.Min(1e-5 * tolerance, 1e-8 * half));
+        double orientation = Math.Sign(SignedArea(wall));
+        for (int i = 0; i < wall.Count; i++)
+        {
+            P incoming = wall[i] - wall[(i + wall.Count - 1) % wall.Count];
+            P outgoing = wall[(i + 1) % wall.Count] - wall[i];
+            if (Math.Min(incoming.Length, outgoing.Length) < 0.65 * half
+                && P.Cross(incoming.Unit(), outgoing.Unit()) * orientation < -0.20) return true;
+        }
+        return false;
+    }
+    private static bool PairedWallProfile(Region region, List<StraightAxis> guides, double tolerance, bool consolidateFlanks, Result result)
     {
         if (region.Loops.Count > 2) return false;
         double half = StripHalfWidth(region, tolerance);
         if (half == 0) return false;
-        bool closed = region.Loops.Count == 2;
-        OffsetLoop outer = InsetLoop(region.Loops[0], false, half, tolerance);
-        OffsetLoop other = closed ? InsetLoop(region.Loops[1], true, half, tolerance) : outer;
+        if (consolidateFlanks && region.Loops.Count == 1 && HasSampledCorner(region.Loops[0], half, tolerance))
+        {
+            var wall = ConsolidateWallRuns(region.Loops[0], half, tolerance);
+            if (wall != region.Loops[0])
+            {
+                var candidate = new Region(new List<List<P>> { wall });
+                try
+                {
+                    if (PairWallTracks(candidate, region, StraightAxes(candidate, tolerance), tolerance, half, result))
+                    {
+                        result.ConsolidatedFlanks = true;
+                        return true;
+                    }
+                }
+                catch (InvalidOperationException)
+                {
+                    // The original walls still get their own reconstruction attempt.
+                }
+            }
+        }
+        return PairWallTracks(region, region, guides, tolerance, half, result);
+    }
+    private static bool PairWallTracks(Region profile, Region region, List<StraightAxis> guides, double tolerance, double half, Result result)
+    {
+        bool closed = profile.Loops.Count == 2;
+        OffsetLoop outer = InsetLoop(profile.Loops[0], false, half, tolerance);
+        OffsetLoop other = closed ? InsetLoop(profile.Loops[1], true, half, tolerance) : outer;
         if (outer == null || other == null || outer.Total < 5 * half) return false;
         double form = 0.08 * half;
-        List<StripCorner> corners = closed ? new List<StripCorner>() : StripCorners(region.Loops[0], guides, region, half, tolerance);
+        List<StripCorner> corners = closed ? new List<StripCorner>() : StripCorners(profile.Loops[0], guides, region, half, tolerance);
         List<P> axis = PairedAxis(outer, other, closed, region, corners, half, form, tolerance);
         if (axis == null) return false;
         if (!RestoreStripCorners(axis, corners, half, form)) return false;
@@ -3135,6 +3347,23 @@ public static class EngravingCenterlines
     }
     private static bool OutlineOfBowls(List<P> outer, Bezier upper, Bezier lower, double form)
     {
+        // The two outer arcs meet at real vertices. Near-circular spline walls
+        // can change arclength along one side while staying inside the radial
+        // tolerance. Walk both complete sides in outline order and bound each
+        // chord, including its interior, independently of station spacing.
+        int first = 0, last = 0;
+        for (int i = 1; i < outer.Count; i++)
+        {
+            if ((outer[i] - upper.A).Length < (outer[first] - upper.A).Length) first = i;
+            if ((outer[i] - upper.D).Length < (outer[last] - upper.D).Length) last = i;
+        }
+        if (first != last && (outer[first] - upper.A).Length <= form && (outer[last] - upper.D).Length <= form)
+        {
+            double r = (upper.A - upper.Center).Length, s = (lower.A - lower.Center).Length;
+            for (int step = -1; step <= 1; step += 2)
+                if (CircularWall(outer, first, step, last, upper.Center, r, form)
+                    && CircularWall(outer, last, step, first, lower.Center, s, form)) return true;
+        }
         var model = new List<P>();
         foreach (Bezier arc in new Bezier[] { upper, lower })
         {

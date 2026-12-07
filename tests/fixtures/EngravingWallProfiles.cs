@@ -243,10 +243,25 @@ internal class EngravingWallProfiles
         EngravingRoutes.Validate(result,region,.002*unit,.0002*unit);
     }
 
-    static void BowlCheck(bool uneven, double unit, double scale, double angle, bool mirror, double second)
+    static void BowlCheck(bool uneven, double unit, double scale, double angle, bool mirror, double second, bool variedWalls = false)
     {
         double spacing = .878;
-        R region = Face(TwoBowls(.247, second, spacing, uneven), scale, angle, mirror, uneven);
+        var walls = TwoBowls(.247, second, spacing, uneven);
+        if (variedWalls)
+        {
+            // Change perimeter and curvature independently on each outside bowl.
+            // The two physical junctions and the circular wall error bound are known.
+            List<P> outer = walls[0];
+            for (int i = 0; i < outer.Count; i++)
+            {
+                bool first = i < 150;
+                double t = first ? i / 150.0 : (i - 150.0) / 151.0;
+                P center = first ? new P() : new P(spacing, 0);
+                double bow = Math.Sin(Math.PI * t);
+                outer[i] += (outer[i] - center).Unit() * ((first ? 1 : -1) * .044 * Half * bow * bow);
+            }
+        }
+        R region = Face(walls, scale, angle, mirror, uneven);
         var raw = EngravingCenterlines.Build(region, .002 * unit);
         Require(raw.MeasuredProfile && raw.Curves.Count == 3 && raw.BoundarySamples == 0, "two nodes and three branches");
         for (int i = 0; i < 2; i++) for (int j = 1; j < raw.Curves[i].Count; j++)
@@ -284,6 +299,127 @@ internal class EngravingWallProfiles
         }
     }
 
+    // Give every long side a small smooth bow and sharply unequal spline spans.
+    // The analytic centerline and its physical miter are independent witnesses.
+    static List<List<P>> SegmentedFlanks(List<P> boundary, int segments)
+    {
+        var wall = new List<P>();
+        for (int i = 0; i < boundary.Count; i++)
+        {
+            P a = boundary[i], delta = boundary[(i + 1) % boundary.Count] - a;
+            wall.Add(a);
+            if (delta.Length < 0.9 * Half) continue;
+            for (int j = 1; j < segments; j++)
+            {
+                double t = (double)j / segments;
+                if (segments == 4) t *= t;
+                wall.Add(a + delta * t + Normal(delta.Unit()) * (0.013 * Half * Math.Sin(Math.PI * t)));
+            }
+        }
+        return new List<List<P>> { wall };
+    }
+
+    static void SampleWall(List<P> wall, P b, P c, P d, int count)
+    {
+        P a = wall[wall.Count - 1];
+        for (int i = 1; i <= count; i++)
+        {
+            double t = (double)i / count, u = 1 - t;
+            wall.Add(a * (u*u*u) + b * (3*u*u*t) + c * (3*u*t*t) + d * (t*t*t));
+        }
+    }
+
+    // Approximate the visible outside and inside walls independently. This
+    // contour was not offset from an ideal centerline. The two straight flank
+    // pairs give a separate witness for the diagonal/base intersection.
+    static void OutlineCorner(int segments, double scale, bool mirror)
+    {
+        var wall = new List<P> { new P(-0.555, 0.53) };
+        SampleWall(wall, new P(-0.55344, 0.62676), new P(-0.53928, 0.72562), new P(-0.4917, 0.81137), 17);
+        SampleWall(wall, new P(-0.44577, 0.89675), new P(-0.38075, 0.97274), new P(-0.30053, 1.02763), 17);
+        SampleWall(wall, new P(-0.13965, 1.13607), new P(0.07521, 1.16424), new P(0.25668, 1.09332), 34);
+        SampleWall(wall, new P(0.34698, 1.05717), new P(0.42798, 0.99873), new P(0.49237, 0.92598), 17);
+        SampleWall(wall, new P(0.55802, 0.85332), new P(0.59498, 0.76041), new P(0.62124, 0.66738), 17);
+        SampleWall(wall, new P(0.64854, 0.57407), new P(0.64809, 0.47319), new P(0.61986, 0.38017), 17);
+        SampleWall(wall, new P(0.59502, 0.29164), new P(0.54402, 0.21346), new P(0.485, 0.144), 16);
+        wall.Add(new P(-0.096, -0.602));
+        wall.Add(new P(0.518, -0.602));
+        SampleWall(wall, new P(0.56375, -0.60571), new P(0.61228, -0.61938), new P(0.64118, -0.65777), 8);
+        SampleWall(wall, new P(0.66726, -0.68919), new P(0.68043, -0.73063), new P(0.67843, -0.77132), 7);
+        SampleWall(wall, new P(0.67653, -0.81193), new P(0.66022, -0.85261), new P(0.63037, -0.88074), 7);
+        SampleWall(wall, new P(0.60061, -0.90958), new P(0.55838, -0.91996), new P(0.518, -0.92), 7);
+        wall.Add(new P(-0.447, -0.92));
+        SampleWall(wall, new P(-0.51487, -0.91558), new P(-0.58721, -0.87491), new P(-0.59843, -0.80247), 12);
+        SampleWall(wall, new P(-0.61205, -0.73958), new P(-0.5897, -0.67527), new P(-0.552, -0.625), 11);
+        wall.Add(new P(0.198, 0.338));
+        SampleWall(wall, new P(0.24969, 0.41584), new P(0.33901, 0.49207), new P(0.31781, 0.59544), 17);
+        SampleWall(wall, new P(0.30947, 0.64049), new P(0.29793, 0.68736), new P(0.268, 0.72342), 8);
+        SampleWall(wall, new P(0.23824, 0.75911), new P(0.19718, 0.7842), new P(0.1535, 0.79913), 8);
+        SampleWall(wall, new P(0.06134, 0.827), new P(-0.04812, 0.82503), new P(-0.128, 0.76559), 17);
+        SampleWall(wall, new P(-0.20739, 0.71283), new P(-0.23852, 0.61602), new P(-0.243, 0.525), 16);
+        SampleWall(wall, new P(-0.24783, 0.48486), new P(-0.25733, 0.4412), new P(-0.29056, 0.41445), 7);
+        SampleWall(wall, new P(-0.32172, 0.38712), new P(-0.36338, 0.37239), new P(-0.40476, 0.37336), 7);
+        SampleWall(wall, new P(-0.44587, 0.37473), new P(-0.48793, 0.38825), new P(-0.51875, 0.41622), 7);
+        SampleWall(wall, new P(-0.55, 0.4447), new P(-0.55986, 0.48931), new P(-0.555, 0.53), 7);
+        wall.RemoveAt(wall.Count - 1);
+        R face = Face(SegmentedFlanks(wall, segments), scale, .57, mirror, segments == 4);
+        var route = EngravingRoutes.Build(EngravingCenterlines.Build(face, .002), face, .02, .002);
+        Require(route.Curves.Count == 1 && !route.Strokes[0].Closed, "measured diagonal and base form one open stroke");
+        P miter = World(new P(-0.43888, -0.761), scale, .57, mirror);
+        var path = route.Curves[0];
+        bool atMiter = false;
+        for (int i = 1; i < path.Count; i++)
+            if ((path[i].A - miter).Length < .05 * Half * scale
+                && P.Dot(path[i - 1].EndTangent(), path[i].StartTangent()) < .85) atMiter = true;
+        Require(atMiter, "measured wall intersection was rounded away");
+        EngravingRoutes.Validate(route, face, .002, .0002);
+        cases++;
+    }
+
+    static void SegmentedCorner(string shape, int segments, double scale, double angle, bool mirror, double unit)
+    {
+        List<P> spine;
+        if (shape == "fillet")
+        {
+            spine = new List<P> { new P(0, 1.6) };
+            Append(spine, Arc(new P(.54, .54), .54, Math.PI, Math.PI / 2, 80, true));
+            spine.Add(new P(1.75, 0));
+        }
+        else spine = Spine(shape, false);
+        R face = Face(SegmentedFlanks(Tube(spine, true)[0], segments), scale, angle, mirror, segments == 4);
+        var route = EngravingRoutes.Build(EngravingCenterlines.Build(face, .002 * unit), face, .02 * unit, .002 * unit);
+        Require(route.Strokes.Count == 1 && !route.Strokes[0].Closed, "split a single open stroke");
+        var path = route.Curves[0];
+        var sharp = new List<P>();
+        for (int i = 1; i < path.Count; i++)
+        {
+            double dot = P.Dot(path[i - 1].EndTangent(), path[i].StartTangent());
+            if (dot < .85) sharp.Add(path[i].A);
+            if (shape == "fillet") Require(dot > .985, "introduced a corner on a tangent fillet");
+        }
+        if (shape == "fillet") Require(sharp.Count == 0, "unexpected vertex on quarter-round");
+        else
+        {
+            int[] vertices = shape == "arc-diagonal-base" ? new int[] { spine.Count - 2 } : new int[] { 1, 2 };
+            foreach (int vertex in vertices)
+            {
+                P target = World(spine[vertex], scale, angle, mirror);
+                Require(sharp.Exists(delegate(P p) { return (p - target).Length < .05 * Half * scale; }),
+                    "no tangent break at the intersection of the two shafts");
+            }
+        }
+        var reference = spine.ConvertAll(delegate(P p) { return World(p, scale, angle, mirror); });
+        var actual = Sample(path);
+        foreach (P p in actual) Require(Distance(reference, p) < .10 * Half * scale, "lateral departure");
+        foreach (P p in reference) Require(Distance(actual, p) < .10 * Half * scale, "incomplete coverage");
+        P first = actual[0], last = actual[actual.Count - 1], cap1 = reference[0], cap2 = reference[reference.Count - 1];
+        double ends = Math.Min(Math.Max((first - cap1).Length, (last - cap2).Length),
+            Math.Max((first - cap2).Length, (last - cap1).Length));
+        Require(ends < .08 * Half * scale, "half-width setback at the two caps");
+        EngravingRoutes.Validate(route, face, .002 * unit, .0002 * unit);
+        cases++;
+    }
+
     static void Run()
     {
         foreach (bool uneven in new bool[] { false, true })
@@ -306,6 +442,22 @@ internal class EngravingWallProfiles
                         }
                     }
         DistinctWalls();
+        foreach (bool mirror in new bool[] { false, true })
+            foreach (int segments in new int[] { 4, 16 })
+                foreach (double scale in new double[] { .75, 1.5, 3.0 }) OutlineCorner(segments, scale, mirror);
+        foreach (string shape in new string[] { "arc-diagonal-base", "angled-stem-bowl", "fillet" })
+            foreach (int segments in new int[] { 4, 16 })
+                foreach (double unit in new double[] { 1, 1 / 25.4 })
+                    foreach (bool mirror in new bool[] { false, true })
+                        try { SegmentedCorner(shape, segments, (mirror ? 1.9 : 1.2) * unit, mirror ? -.91 : .17, mirror, unit); }
+                        catch (Exception e) { throw new Exception(shape + " sampled in " + segments + " spans, mirror=" + mirror + ", unit=" + unit, e); }
+        foreach (bool uneven in new bool[] { false, true })
+            foreach (bool mirror in new bool[] { false, true })
+                foreach (double unit in new double[] { 1, 1 / 25.4 })
+                {
+                    BowlCheck(uneven, unit, (mirror ? 1.7 : 1.2) * unit, .39, mirror, .313, true);
+                    cases++;
+                }
         Console.WriteLine(cases + " measured wall profile scenarios passed");
     }
 

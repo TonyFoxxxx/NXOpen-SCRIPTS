@@ -84,8 +84,43 @@ internal class CAMSetup
     public NCGroupCollection CAMGroupCollection = new NCGroupCollection();
 }
 internal class BasePart { public enum Units { Millimeters, Inches } }
+internal class View
+{
+    internal enum RenderingStyleType { Wireframe, Studio }
+    internal RenderingStyleType RenderingStyle;
+}
+internal class Views { internal View WorkView = new View(); }
+internal class LineDisplay
+{
+    internal int Writes, Redraws;
+    internal bool Studio;
+    internal double Value = .00002;
+    internal double CurveTolerance
+    {
+        get { return Value; }
+        set { Writes++; if (Checks.Mode != "clamped-display") Value = value; }
+    }
+    internal void RegenerateFromToleranceChange(bool modeChanged, bool studio)
+    {
+        Checks.Expect(!modeChanged, "changed rendering mode"); Redraws++; Studio = studio;
+        if (Checks.Mode == "failed-redraw" && Redraws == 1) throw new NXException(147, "synthetic redraw failure");
+    }
+}
+internal class PartPreferences { internal LineDisplay LineVisualization = new LineDisplay(); }
+internal enum UiMessageDialogType { UiMessageInformation }
+internal class UFUi
+{
+    internal struct MessageButtons
+    {
+        internal bool button1, button2;
+        internal int response1, response2;
+        internal string label1, label2;
+    }
+}
 internal class Part : NXObject
 {
+    internal PartPreferences Preferences = new PartPreferences();
+    internal Views ModelingViews = new Views();
     readonly CAMSetup setup = new CAMSetup();
     internal CAMSetup CAMSetup
     {
@@ -166,6 +201,7 @@ internal class Session
     internal enum MarkVisibility { Visible }
     internal class PartsList
     {
+        internal Part Display { get { return Checks.Mode == "other-displayed" ? null : Checks.Part; } }
         internal Part Work
         {
             get
@@ -230,6 +266,7 @@ internal class UFSession
             if (Checks.Mode == "work-error" || Checks.Mode == "error-dialog-abort")
                 throw new NXException(314, "synthetic work part failure");
             if (Checks.Mode == "null-work" || (Calls == 2 && Checks.Mode == "closed-work")) return Tag.Null;
+            if (Calls == 3 && Checks.Mode == "changed-at-display") return (Tag)910;
             if (Calls == 2 && Checks.Mode == "changed-work") return (Tag)909;
             if (Checks.Mode == "retry-part-changed" && Current.Abort.Clears != 0) return (Tag)909;
             if (Calls == 2 && Checks.Mode == "recheck-abort") throw new NXException(UFConstants.UF_STD_ERR_USER_ABORT, "Отмена");
@@ -264,6 +301,15 @@ internal class UFSession
     {
         public string Status = "";
         public IntPtr GetDefaultParent() { return (IntPtr)1; }
+        internal int Offers;
+        internal bool Smooth;
+        public void MessageDialog(string title, UiMessageDialogType type, string[] text, int count, bool translate,
+            ref UFUi.MessageButtons buttons, out int response)
+        {
+            Checks.Expect(buttons.button1 && buttons.button2 && buttons.label1 == "Закрыть" && buttons.label2 == "Сгладить показ"
+                && count == text.Length && String.Join(" ", text).Contains("во всей рабочей детали"), "missing display choice or scope");
+            Offers++; response = Smooth ? buttons.response2 : buttons.response1;
+        }
         public void SetStatus(string text) { Status = text; }
     }
     internal readonly Navigator UiOnt = new Navigator();
@@ -544,6 +590,41 @@ internal class Checks
         Expect(File.ReadAllText(file).Contains("synthetic work part failure") && Path.GetDirectoryName(file) ==
             Path.Combine(Path.GetTempPath(), "NXOpen-SCRIPTS", "engraving"), "missing diagnostic independent of NX");
     }
+    static void DisplayCases()
+    {
+        foreach (string mode in new string[] { "apply-display", "inches", "close-report", "already-assigned", "failed-redraw",
+            "clamped-display", "other-displayed", "changed-at-display", "fine", "auto-display", "face-cancel", "bad-geometry" })
+        {
+            Reset(mode);
+            bool inches = mode == "inches";
+            if (inches) Part.PartUnits = BasePart.Units.Inches;
+            var prefs = Part.Preferences.LineVisualization;
+            double previous = mode == "fine" ? .00001 : mode == "auto-display" ? 0 : .08;
+            prefs.Value = previous;
+            var ui = UFSession.Current.Ui;
+            ui.Smooth = mode != "close-report";
+            Part.ModelingViews.WorkView.RenderingStyle = inches ? View.RenderingStyleType.Studio : View.RenderingStyleType.Wireframe;
+            Run();
+            bool offered = mode != "other-displayed" && mode != "fine" && mode != "auto-display" && mode != "face-cancel" && mode != "bad-geometry";
+            Expect(ui.Offers == (offered ? 1 : 0), "display choice in " + mode);
+            bool applied = mode == "apply-display" || inches || mode == "already-assigned";
+            if (applied)
+            {
+                Expect(Math.Abs(prefs.Value - .001 / (inches ? 25.4 : 1)) < 1e-12 && prefs.Redraws == 1 && prefs.Writes == 1
+                    && prefs.Studio == inches, "incorrect work-part tolerance or renderer");
+                Run();
+                Expect(ui.Offers == 1 && prefs.Writes == 1 && prefs.Redraws == 1, "display repeated on a second run");
+            }
+            else
+            {
+                int writes = mode == "failed-redraw" ? 2 : mode == "clamped-display" ? 1 : 0;
+                Expect(prefs.Value == previous && prefs.Writes == writes && prefs.Redraws == (mode == "failed-redraw" ? 2 : 0), "unexpected display edit in " + mode);
+            }
+            if (mode == "failed-redraw")
+                Expect(Ops == 1 && LastMessage.Contains("147") && LastMessage.Contains("GRAVIROVKA") && Session.Current.Undos == 0,
+                    "display failure obscured CAM result");
+        }
+    }
     static void WorkflowCases()
     {
         foreach (string mode in new string[] { "parent-cancel", "face-cancel", "bad-geometry", "already-assigned" })
@@ -646,6 +727,6 @@ internal class Checks
     }
     public static int Main()
     {
-        return ManagedTestHost.Run(delegate { InterruptCases(); WorkflowCases(); PresetCases(); Console.WriteLine(count + " engraving creation checks passed"); return 0; });
+        return ManagedTestHost.Run(delegate { InterruptCases(); WorkflowCases(); DisplayCases(); PresetCases(); Console.WriteLine(count + " engraving creation checks passed"); return 0; });
     }
 }

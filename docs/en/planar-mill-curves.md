@@ -4,7 +4,19 @@
 
 ## Latest release
 
-**V1.23 · 2026-12-07**
+**V1.24 · 2026-12-07**
+
+The journal measures the direction of a nearly straight flank over a distance proportional to the stroke width. Where both pairs of walls support a sharp joint, their centerlines meet at their intersection. Genuine fillets retain their tangency. The final chain is checked against the original outline.
+
+For two joined bowls the journal locates both junctions on the outer wall and follows each arc between them. The radial tolerance covers entire wall segments, including their interiors. Small differences in wall arclength can now coexist with a recognized circular shape.
+
+If a curve still looks faceted when zoomed in, the completion report offers **Сгладить показ** (smooth display). It tightens the curve display tolerance and redraws the whole work part. The button appears when the work part is displayed and its current display tolerance can be tightened. Choose **Закрыть** (close) to keep the current preference. The line, arc and spline counts in the report describe the geometry sent to Part Boundaries.
+
+On a 3 mm traced 2, V1.23 produced two open chains. V1.24 produced a single open chain with a vertex at the intersection of the two strokes. On the traced 8 at the same height, the curve count fell from 28 to 8. The output contains two long native circular arcs and six splines through the remaining transitions. [Compare the V1.23 and V1.24 centerlines](../images/engraving-corner-arcs-v124.png).
+
+V1.24 source SHA-256 is `abdb0077409ab13a5d092a9e695ca861a93b1824acde53dd2fa2fd5fa6480bd8`.
+
+### Reconstructing axes from both walls (V1.23)
 
 The journal follows both walls along a complete open stroke or independent loop. Straight runs and circular turns become native NX lines and arcs. The same geometry rules apply to digits, letters and symbols at any rotation.
 
@@ -116,7 +128,7 @@ Each chain is a separate **NXOpen BoundarySetPlanarMill**. Loops and dot circles
 
 When appending to a **preselected operation**, the journal reopens the builder to check the previous and added boundaries, their member curves and the Open/Closed types. A changed type or an extra closing member triggers rollback. The result shows the number of existing boundaries retained. The selected operation keeps its tool, feeds, depths, compensation and smoothing. Use **Cut Pattern = Profile**. A height difference between the curves and the cut level can look like an offset in perspective.
 
-**To rebuild axes created by V1.22 or earlier**, undo the run in NX, or remove the old curves for the affected face groups from the operation boundaries and the model. Then select those faces again with the current journal. To rebuild just the 6, remove its old chain from Part Boundaries and its centerline curves from the model. Select only its bottom faces when running the journal again.
+**To rebuild axes created by V1.23 or earlier**, undo the run in NX, or remove the old curves for the affected face groups from the operation boundaries and the model. Then select those faces again with the current journal. To rebuild individual digits such as the 2 and 8, remove their old chains from Part Boundaries and their centerlines from the model, then select only their bottom faces.
 
 An unchanged face group processed by the current algorithm is skipped. Changed source geometry, changed generated boundary membership or a partially selected previous group causes an explanatory stop. For a recalculation, remove the previous axes from the operation and model, or undo the previous run. Repeat detection uses attributes on generated curves; no attributes are added to source faces.
 
@@ -136,11 +148,13 @@ A construction error reports the failed selected face group. Highlight its sourc
 
 ## Validation
 
-130 scenarios outside NX cover caps, arc directions and joins, fillets, ring closure, junction clearance, an offset hole and a protruding wall. They include rotation, reflection, uneven wall sampling, millimeters and inches.
+All 96 variations of the traced 2 and 5 produced one Open chain each. Sharp vertices were within 1% of the full stroke width of the independently measured intersections. All 12 variations of the traced 8 produced two long circular arcs. The test heights were 1.5, 3 and 6 mm. The outlines were reconstructed from screenshots. The original PRT requires a live NX run.
 
-In a separate run at a 3 mm em size, 376 of 380 glyph and font combinations completed, including all 50 variants of digits 0–9. Each completed case retained the V1.22 chain counts and Open/Closed types. In both versions, italic osifont Э had a degenerate contour, Latin K in DejaVu Serif failed junction clearance, Й in the same font had insufficient terminal setback, and the branches of У in Liberation Sans Italic intersected. The set also included upright osifont and DejaVu Sans.
+174 scenarios outside NX cover caps, arc directions and joins, fillets, ring closure, junction clearance, an offset hole and a protruding wall. They include rotation, reflection, uneven wall sampling, millimeters and inches.
 
-In 21 NXOpen API double scenarios, 72 lines, arcs and splines were transferred to an inclined plane. The checks covered curve coordinates, member order and Open/Closed boundary types. The complete C# 5 journal compiled against NXOpen 2412 with .NET Framework 4.8 and Windows .NET 10.0.7. Live confirmation of V1.23 boundaries on the original part in Designcenter 2606 is pending.
+In a separate run at a 3 mm em size, 376 of 380 glyph and font combinations completed, including all 50 variants of digits 0–9. Each completed case retained the V1.23 chain counts and Open/Closed types. In both versions, italic osifont Э had a degenerate contour, Latin K in DejaVu Serif failed junction clearance, Й in the same font had insufficient terminal setback, and the branches of У in Liberation Sans Italic intersected. The set also included upright osifont and DejaVu Sans.
+
+In 21 NXOpen API double scenarios, 72 lines, arcs and splines were transferred to an inclined plane. The checks covered curve coordinates, member order and Open/Closed boundary types. The complete C# 5 journal compiled against NXOpen 2412 with .NET Framework 4.8 and Windows .NET 10.0.7. Live confirmation of V1.24 boundaries on the original part in Designcenter 2606 is pending.
 
 On a profile traced from the black walls in the screenshot and scaled to a test height of 6 mm, V1.21 produced 37 curves and a spike. V1.22 produced a line and an arc. The 74 scenarios outside NX cover three heights, rotations, reflections, millimeter and inch units, unevenly sampled walls, an offset hole and a real protrusion.
 

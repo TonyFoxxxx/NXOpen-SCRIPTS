@@ -2,6 +2,16 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-07 — Engraving centerlines for PLANAR_MILL V1.24
+
+The diagonal and base of a 2 now meet at a sharp vertex even when its flanks are represented by slightly bowed spline spans. On an 8 the journal reconstructs two long circular arcs from the outer wall and the two holes. The same rules apply to other outlines with these features.
+
+If a curve still looks faceted when zoomed in, the completion report offers **Сгладить показ** (smooth display). It tightens the curve display tolerance and redraws the whole work part. The button appears when the work part is displayed and its current display tolerance can be tightened. Choose **Закрыть** (close) to keep the current preference. The line, arc and spline counts in the report describe the geometry sent to Part Boundaries.
+
+Checks covered 96 variations of the traced 2 and 5 and 12 variations of the traced 8. Additional scenarios cover true fillets, perturbed walls, declining a display change and restoring the previous preference after a redraw failure. [Guide](docs/en/planar-mill-curves.md#latest-release).
+
+V1.24 source SHA-256 is `abdb0077409ab13a5d092a9e695ca861a93b1824acde53dd2fa2fd5fa6480bd8`.
+
 ## 2026-12-07 — Engraving centerlines for PLANAR_MILL V1.23
 
 The journal follows both walls along a complete open stroke or independent loop. Straight runs and circular turns become native NX lines and arcs. The same geometry rules apply to digits, letters and symbols at any rotation.
