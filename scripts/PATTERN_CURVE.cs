@@ -1,5 +1,5 @@
 // PATTERN_CURVE — массив кривых по трём точкам в границы CAM.
-// SCRIPT_VERSION: V1
+// SCRIPT_VERSION: V1.01
 // Рабочее имя: PATTERN_CURVE.cs. Siemens NX / Designcenter, Windows x64.
 
 using System;
@@ -19,7 +19,7 @@ using V = PatternChains.V;
 
 public class PATTERN_CURVE
 {
-    private const string SCRIPT_VERSION = "V1";
+    private const string SCRIPT_VERSION = "V1.01";
     internal static readonly string Title = "PATTERN_CURVE — " + SCRIPT_VERSION + " — " +
         Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
 
@@ -27,8 +27,9 @@ public class PATTERN_CURVE
     {
         try
         {
-            var job = new PatternJob();
-            new Panel(job).Show(job.Uf.Ui.GetDefaultParent());
+            var session = Session.GetSession();
+            if (session.IsBatch) { session.ListingWindow.Open(); session.ListingWindow.WriteLine(Title + Environment.NewLine + "Запустите журнал в окне NX Manufacturing."); return; }
+            new Panel().Show(UFSession.GetUFSession().Ui.GetDefaultParent());
         }
         catch (Exception error)
         {
@@ -49,7 +50,6 @@ public class PATTERN_CURVE
 
     private sealed class Panel
     {
-        private readonly PatternJob job;
         private readonly string key = Guid.NewGuid().ToString("N");
         private readonly string caption = Title;
         private string html, stage = "создание окна";
@@ -60,31 +60,98 @@ public class PATTERN_CURVE
         private string[] pending;
         private readonly List<Hook> hooks = new List<Hook>();
         private WebCallbacks callbacks;
-        private const uint Finish=0x8000+123, Drag=Finish+1, Fail=Finish+2, FocusWeb=Finish+3, Run=Finish+4;
+        private const uint Finish=0x8000+123, Drag=Finish+1, Fail=Finish+2, FocusWeb=Finish+3, Run=Finish+4, StartBrowser=Finish+5, BootJob=Finish+6, ActivatePanel=Finish+7;
 
-        internal Panel(PatternJob value) { job = value; }
         private static string E(string s) { return System.Net.WebUtility.HtmlEncode(s ?? ""); }
         internal string Render()
         {
-            var options = new StringBuilder();
-            for (int i=0; i<job.Operations.Count; i++)
-                options.Append("<button type='button' role='option' data-op='").Append(i).Append("'>").Append(E(job.Operations[i].Name)).Append("</button>");
-            var fields = new Dictionary<string,string> { {"TITLE", E(caption)}, {"NONCE", key}, {"OPS", options.ToString()} };
+            var fields = new Dictionary<string,string> { {"TITLE", E(caption)}, {"NONCE", key} };
             return System.Text.RegularExpressions.Regex.Replace(Document, "@([A-Z]+)@", delegate(System.Text.RegularExpressions.Match m) { return fields[m.Groups[1].Value]; });
         }
 
+        private PatternJob job;
+        private FirstPage quick;
+        private bool hasSize, sizePending, resumePoints, initialized;
+        private string initialError, initialReport;
+        private LoaderPreparation preparation;
+        private sealed class LoaderPreparation
+        {
+            internal MakeEnvironment Factory;
+            internal Exception Error;
+            internal volatile bool Complete;
+            internal void Verify(object unused)
+            {
+                try { Factory=Loader.Create; } catch(Exception error) { Error=error; }
+                finally { Complete=true; }
+            }
+        }
+        private void StartWhenPrepared()
+        {
+            if(closing||leaving||done||container!=IntPtr.Zero) { KillTimer(window,(UIntPtr)26);return; }
+            if(preparation==null)
+            {
+                preparation=new LoaderPreparation();
+                System.Threading.ThreadPool.QueueUserWorkItem(preparation.Verify);
+                return;
+            }
+            if(!preparation.Complete)return;
+            KillTimer(window,(UIntPtr)26);
+            if(preparation.Error!=null)throw new InvalidOperationException("Не удалось загрузить WebView2. "+preparation.Error.Message,preparation.Error);
+            Start(preparation.Factory);
+        }
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint process);
+        private void EnsureJob()
+        {
+            if (initialized) return;
+            initialized = true;
+            try { job = new PatternJob(); }
+            catch (Exception error) { initialError = error.Message; initialReport = Title + Environment.NewLine + ErrorDetails(error); }
+        }
+        private void DropFirst()
+        {
+            var old = quick; quick = null;
+            if (old != null) old.Dispose();
+        }
+        private void QuickAction(string action)
+        {
+            if (action == null || quick == null || working || pending != null || leaving || done) return;
+            if (action == "close" || action == "closex")
+            {
+                leaving = true; PostMessageW(window, Finish, IntPtr.Zero, IntPtr.Zero); return;
+            }
+            if (initialError != null) return;
+            pending = new[]{key, action};
+            string hint = action == "opname" ? "Выберите операцию CAM." :
+                action == "curves" ? "Выберите правило и кривые в NX, затем нажмите ОК." :
+                action == "plane" ? "Укажите плоскость границ в NX." :
+                action == "origin" ? "Укажите общую начальную точку массива." : "Укажите следующую точку по " + action.ToUpperInvariant() + ".";
+            quick.Update(null,hint);
+            UpdateWindow(window);
+            PostMessageW(window, Run, IntPtr.Zero, IntPtr.Zero);
+        }
+        private static string Encode(string value)
+        {
+            return Convert.ToBase64String(Encoding.UTF8.GetBytes(value ?? ""));
+        }
         private void State(string action, bool confirmed)
         {
-            if (closing || web == IntPtr.Zero) return;
-            var fields = new List<string> { action, confirmed ? "1" : "0", job.Selected.ToString(), job.HasPart ? "1" : "0",
-                job.HasBlank ? "1" : "0", job.Sources.Count.ToString() };
-            foreach (var point in job.Points) fields.Add(point.HasValue ? PatternEngine.P(point.Value) : "");
-            fields.Add(job.Plane == null ? "" : job.Plane.Description);
-            fields.Add(job.Note);
-            fields.Add(job.Report);
-            fields.Add(job.Finished || job.UndoUncertain ? "1" : "0");
-            for (int k=0; k<fields.Count; k++) fields[k] = Convert.ToBase64String(Encoding.UTF8.GetBytes(fields[k]));
-            Check(Method<StringOp>(web,33)(web, String.Join("|", fields)));
+            if (closing) return;
+            if (quick != null && (job != null || initialError != null))
+                quick.Update(job == null ? null : job.SelectedName, initialError ?? (job.Note.Length > 0 ? job.Note : "Выберите исходные кривые и точки в NX."));
+            if (!ready || web == IntPtr.Zero) return;
+            var fields = new List<string> { action, confirmed ? "1" : "0",
+                job == null ? "-1" : job.Selected.ToString(CultureInfo.InvariantCulture),
+                job != null && job.HasPart ? "1" : "0", job != null && job.HasBlank ? "1" : "0",
+                job == null ? "0" : job.Sources.Count.ToString(CultureInfo.InvariantCulture) };
+            for (int k=0; k<3; k++)
+                fields.Add(job != null && job.Points[k].HasValue ? PatternEngine.P(job.Points[k].Value) : "");
+            fields.Add(job == null || job.Plane == null ? "" : job.Plane.Description);
+            fields.Add(job == null ? initialError : job.Note);
+            fields.Add(job == null ? initialReport : job.Report);
+            fields.Add(job == null || job.Finished || job.UndoUncertain ? "1" : "0");
+            fields.Add(job == null ? "" : job.SelectedName);
+            Send(String.Join("|", fields.ConvertAll(Encode).ToArray()));
         }
 
         private void Message(IntPtr args)
@@ -98,15 +165,16 @@ public class PATTERN_CURVE
             if (action == "ready" && !ready)
             {
                 int width, height;
-                if (a.Length == 4 && Int32.TryParse(a[2], out width) && Int32.TryParse(a[3], out height)
+                if (!hasSize && a.Length == 4 && Int32.TryParse(a[2], out width) && Int32.TryParse(a[3], out height)
                     && width >= 420 && width <= 16384 && height >= 290 && height <= 16384)
                 {
-                    wantedW = width; wantedH = height;
+                    wantedW = width; wantedH = height; hasSize = true;
+                    WindowSize.Write(width,height); FitSavedSize();
                 }
                 ready = true;
                 KillTimer(window,(UIntPtr)23);
-                State("ready", true);
-                PostMessageW(window, FocusWeb, IntPtr.Zero, IntPtr.Zero);
+                if (sizePending) { SendSize(); sizePending = false; }
+                PostMessageW(window, BootJob, IntPtr.Zero, IntPtr.Zero);
                 return;
             }
             if (!ready || working || pending != null) return;
@@ -118,10 +186,10 @@ public class PATTERN_CURVE
                 return;
             }
             if (action == "close") { leaving = true; PostMessageW(window,Finish,IntPtr.Zero,IntPtr.Zero); return; }
-            if (action == "copy") { Copy(job.Report); return; }
-            if (job.Finished || job.UndoUncertain) return;
+            if (action == "copy") { Copy(job == null ? initialReport : job.Report); return; }
+            if (job == null || job.Finished || job.UndoUncertain) return;
             if (a.Length != (action == "apply" ? 6 : action == "op" ? 3 : 2)) return;
-            if (Array.IndexOf(new[] {"op","curves","origin","x","y","plane","auto","apply"}, action) < 0) return;
+            if (Array.IndexOf(new[]{"operations","op","curves","origin","x","y","plane","auto","apply"}, action) < 0) return;
             pending = a;
             PostMessageW(window,Run,IntPtr.Zero,IntPtr.Zero);
         }
@@ -131,8 +199,10 @@ public class PATTERN_CURVE
         private void RunAction()
         {
             string[] a = pending;
-            if (a == null || working) return;
+            if (a == null || working || leaving || closing) return;
             pending = null;
+            EnsureJob();
+            if (job == null) { State("ready",false); if (ready) PostMessageW(window,FocusWeb,IntPtr.Zero,IntPtr.Zero); return; }
             working = true;
             string action = a[1];
             bool pick = action == "curves" || action == "origin" || action == "x" || action == "y" || action == "plane";
@@ -147,7 +217,7 @@ public class PATTERN_CURVE
                 {
                     ReleaseOwner();
                     EnableWindow(window, false);
-                    if (action != "plane")
+                    if (action == "origin" || action == "x" || action == "y")
                     {
                         int code = job.Uf.Ui.LockUgAccess(UFConstants.UF_UI_FROM_CUSTOM);
                         if (code != UFConstants.UF_UI_LOCK_SET)
@@ -157,6 +227,12 @@ public class PATTERN_CURVE
                 }
                 switch (action)
                 {
+                    case "operations":
+                        Send("ops|" + String.Join("|", job.OperationNames().ConvertAll(Encode).ToArray())); break;
+                    case "opname":
+                        int selection = quick.ChooseOperation(job.OperationNames(), job.Selected);
+                        if (selection >= 0) job.ChooseOperation(selection);
+                        break;
                     case "op": job.ChooseOperation(Int32.Parse(a[2], CultureInfo.InvariantCulture)); break;
                     case "curves": accepted = job.PickCurves(); break;
                     case "origin": case "x": case "y": accepted = job.PickPoint(action == "origin" ? 0 : action == "x" ? 1 : 2); break;
@@ -171,7 +247,7 @@ public class PATTERN_CURVE
                         PatternEngine.Apply(job, nx, ny, a[4] == "1", a[5] == "1");
                         break;
                 }
-                if (!accepted) job.Note = "Выбор отменён. Можно продолжить с прежними значениями.";
+                if (!accepted && String.IsNullOrEmpty(job.Note)) job.Note = "Выбор отменён. Можно продолжить с прежними значениями.";
             }
             catch (Exception e)
             {
@@ -204,9 +280,167 @@ public class PATTERN_CURVE
                 }
                 working = false;
             }
+            if (quick != null && action == "origin" && accepted) resumePoints = true;
             State(action, accepted);
-            if (pick && !closing) PostMessageW(window, FocusWeb, IntPtr.Zero, IntPtr.Zero);
+            if ((pick || quick != null) && ready && !closing) PostMessageW(window, FocusWeb, IntPtr.Zero, IntPtr.Zero);
         }
+
+        private sealed class FirstPage : IDisposable
+        {
+            private const int Op=6101, Curves=6102, Origin=6103, X=6104, Y=6105, Plane=6106, Cancel=6107, Close=6108;
+            private static readonly int[] order={Op,Curves,Origin,X,Y,Plane,Cancel,Close};
+            private static readonly string[] actions={"opname","curves","origin","x","y","plane","close","closex"};
+            private readonly Panel host;
+            internal bool Keyboard;
+            private readonly List<IntPtr> windows=new List<IntPtr>();
+            private readonly Dictionary<int,IntPtr> buttons=new Dictionary<int,IntPtr>();
+            private readonly List<IntPtr> fonts=new List<IntPtr>();
+            private IntPtr caption,heading,section,hint,brush;
+            private int fontDpi;
+            internal FirstPage(Panel owner){host=owner;}
+            private static uint Colour(int rgb){return (uint)((rgb>>16)|((rgb&255)<<16)|(rgb&0xff00));}
+            private const int Canvas=0xf8f7fb,Dark=0x282532,Muted=0x625c6e,Violet=0x57456f;
+            internal static string Action(int id){
+                int index=Array.IndexOf(order,id);
+                return index<0?null:actions[index];
+            }
+            internal void Build(){
+                brush=CreateSolidBrush(Colour(Canvas));
+                caption=Label(host.caption);heading=Label("Массив кривых");
+                section=Label("Операция CAM");hint=Label("Выберите исходные кривые в модели.");
+                Add(Op,"Выбрать операцию");Add(Curves,"Выбрать кривые");Add(Origin,"Указать начало");
+                Add(X,"Указать X");Add(Y,"Указать Y");Add(Plane,"Выбрать плоскость");
+                Add(Cancel,"Закрыть");Add(Close,"Закрыть окно");
+                Layout();
+            }
+            internal void Update(string operation,string message){
+                if(!String.IsNullOrEmpty(operation))SetWindowTextW(buttons[Op],operation);
+                SetWindowTextW(hint,message);
+            }
+            internal int ChooseOperation(IList<string> names,int current){
+                IntPtr menu=CreatePopupMenu();
+                if(menu==IntPtr.Zero)throw new System.ComponentModel.Win32Exception();
+                try{
+                    for(int i=0;i<names.Count;i++)
+                        if(!AppendMenuW(menu,i==current?8u:0u,(UIntPtr)(i+1),names[i].Replace("&","&&")))
+                            throw new System.ComponentModel.Win32Exception();
+                    Rect origin;GetWindowRect(buttons[Op],out origin);
+                    return TrackPopupMenuEx(menu,0x102,origin.left,origin.bottom,host.window,IntPtr.Zero)-1;
+                }finally{DestroyMenu(menu);}
+            }
+            [DllImport("user32.dll",ExactSpelling=true)]private static extern IntPtr CreatePopupMenu();
+            [DllImport("user32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern bool AppendMenuW(IntPtr menu,uint flags,UIntPtr id,string label);
+            [DllImport("user32.dll",ExactSpelling=true)]private static extern int TrackPopupMenuEx(IntPtr menu,uint flags,int x,int y,IntPtr owner,IntPtr options);
+            [DllImport("user32.dll",ExactSpelling=true)]private static extern bool DestroyMenu(IntPtr menu);
+            [DllImport("user32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern bool SetWindowTextW(IntPtr window,string text);
+            private IntPtr Child(string cls,string label,uint style,int id){
+                IntPtr w=CreateWindowExW(0,cls,label,style,0,0,1,1,host.window,(IntPtr)id,GetModuleHandleW(null),IntPtr.Zero);
+                if(w==IntPtr.Zero)throw new InvalidOperationException("Не удалось показать окно PATTERN_CURVE.");
+                windows.Add(w);return w;
+            }
+            private IntPtr Label(string s){return Child("STATIC",s,0x50000080,0);}
+            private void Add(int id,string s){buttons.Add(id,Child("BUTTON",s,0x5001000b,id));}
+            private void Place(IntPtr w,int x,int y,int width,int height){int d=host.dpi;
+                SetWindowPos(w,IntPtr.Zero,Px(x,d),Px(y,d),Math.Max(1,Px(width,d)),Math.Max(1,Px(height,d)),0x14);}
+            private IntPtr Font(int size,int weight){
+                IntPtr f=CreateFontW(-Px(size,host.dpi),0,0,0,weight,0,0,0,1,0,0,5,0,"Segoe UI");fonts.Add(f);return f;
+            }
+            private void Fonts(){
+                if(fontDpi==host.dpi)return;var old=fonts.ToArray();fonts.Clear();
+                IntPtr normal=Font(14,400),small=Font(12,400),strong=Font(13,600),big=Font(24,600);
+                foreach(IntPtr w in windows)SendMessageW(w,0x30,w==heading?big:w==section?strong:w==caption||w==hint?small:normal,IntPtr.Zero);
+                foreach(IntPtr f in old)if(f!=IntPtr.Zero)DeleteObject(f);fontDpi=host.dpi;
+            }
+            internal void Layout(){
+                if(!buttons.ContainsKey(Close))return;
+                Fonts();Rect r;GetClientRect(host.window,out r);int w=r.W*96/host.dpi,h=r.H*96/host.dpi;
+                const int x=22,gap=8;int full=Math.Max(1,w-2*x),half=(full-gap)/2;
+                bool small=h<385;
+                Place(caption,x,12,full-46,23);Place(buttons[Close],w-45,9,30,30);
+                Place(heading,x,46,full,37);Place(section,x,small?78:90,full,21);
+                int y=small?100:117,step=small?33:42,bh=small?29:35;
+                Place(buttons[Op],x,y,full,bh);y+=step;
+                Place(buttons[Curves],x,y,half,bh);Place(buttons[Origin],x+half+gap,y,full-half-gap,bh);y+=step;
+                Place(buttons[X],x,y,half,bh);Place(buttons[Y],x+half+gap,y,full-half-gap,bh);y+=step;
+                Place(buttons[Plane],x,y,full,bh);y+=step;
+                Place(hint,x,y,full,40);ShowWindow(hint,h-y>=88?8:0);
+                Place(buttons[Cancel],w-117,h-48,95,34);
+                InvalidateRect(host.window,IntPtr.Zero,true);
+            }
+            internal bool TabPressed(bool back){
+                IntPtr now=GetFocus();int i=Array.FindIndex(order,delegate(int id){return buttons[id]==now;});
+                int next=i<0?(back?order.Length-1:0):(i+(back?-1:1)+order.Length)%order.Length;
+                Keyboard=true;SetFocus(buttons[order[next]]);InvalidateRect(buttons[order[next]],IntPtr.Zero,false);return true;
+            }
+            internal string FocusedAction(){IntPtr h=GetFocus();foreach(var e in buttons)if(e.Value==h)return Action(e.Key);return null;}
+            internal IntPtr TextColour(IntPtr dc,IntPtr label){
+                SetTextColor(dc,Colour(label==heading?Dark:label==section?Dark:Muted));SetBkColor(dc,Colour(Canvas));return brush;
+            }
+            internal bool Erase(IntPtr dc){Rect r;GetClientRect(host.window,out r);FillRect(dc,ref r,brush);return true;}
+            internal bool Draw(IntPtr item){
+                DrawInfo i=(DrawInfo)Marshal.PtrToStructure(item,typeof(DrawInfo));if(i.type!=4||!buttons.ContainsKey((int)i.id))return false;
+                PixelPoint point;Rect onScreen;bool hover=GetCursorPos(out point)&&GetWindowRect(i.child,out onScreen)
+                    &&point.X>=onScreen.left&&point.X<onScreen.right&&point.Y>=onScreen.top&&point.Y<onScreen.bottom;
+                bool round=i.id==Close,focus=Keyboard&&GetFocus()==i.child,pressed=(i.state&1)!=0;
+                int fill=pressed?0xded5ea:hover?0xebe7f5:0xffffff,edge=focus?0x9886af:hover?0xb9a9cf:0xdedbe5;
+                FillRect(i.dc,ref i.bounds,brush);
+                IntPtr pen=CreatePen(0,Math.Max(1,Px(1,host.dpi)),Colour(edge)),bg=CreateSolidBrush(Colour(fill));
+                IntPtr op=SelectObject(i.dc,pen),ob=SelectObject(i.dc,bg);
+                try{
+                    Rect b=i.bounds;int radius=Px(22,host.dpi);
+                    if(round)Ellipse(i.dc,0,0,b.W,b.H);else RoundRect(i.dc,0,0,b.W,b.H,radius,radius);
+                    if(round){IntPtr cross=CreatePen(0,Math.Max(1,Px(1,host.dpi)),Colour(hover?Violet:Dark));
+                        SelectObject(i.dc,cross);int cx=b.W/2,cy=b.H/2,g=Px(4,host.dpi);
+                        MoveToEx(i.dc,cx-g,cy-g,IntPtr.Zero);LineTo(i.dc,cx+g+1,cy+g+1);
+                        MoveToEx(i.dc,cx+g,cy-g,IntPtr.Zero);LineTo(i.dc,cx-g-1,cy+g+1);SelectObject(i.dc,pen);DeleteObject(cross);
+                    }else{var text=new StringBuilder(80);GetWindowTextW(i.child,text,text.Capacity);
+                        SetBkMode(i.dc,1);SetTextColor(i.dc,Colour(hover?Violet:Dark));IntPtr f=SendMessageW(i.child,0x31,IntPtr.Zero,IntPtr.Zero);
+                        IntPtr old=SelectObject(i.dc,f);DrawTextW(i.dc,text.ToString(),-1,ref b,0x825);SelectObject(i.dc,old);}
+                }finally{SelectObject(i.dc,op);SelectObject(i.dc,ob);DeleteObject(pen);DeleteObject(bg);}
+                return true;
+            }
+            public void Dispose(){
+                foreach(IntPtr w in windows)if(IsWindow(w))DestroyWindow(w);windows.Clear();buttons.Clear();
+                foreach(IntPtr f in fonts)if(f!=IntPtr.Zero)DeleteObject(f);fonts.Clear();if(brush!=IntPtr.Zero)DeleteObject(brush);brush=IntPtr.Zero;
+            }
+            [StructLayout(LayoutKind.Sequential)]private struct DrawInfo{internal uint type,id,item,action,state;internal IntPtr child,dc;internal Rect bounds;internal UIntPtr data;}
+            [DllImport("gdi32.dll")]private static extern IntPtr CreatePen(int style,int w,uint rgb);
+            [DllImport("gdi32.dll")]private static extern IntPtr CreateSolidBrush(uint c);
+            [DllImport("gdi32.dll")]private static extern uint SetTextColor(IntPtr dc,uint c);
+            [DllImport("gdi32.dll")]private static extern uint SetBkColor(IntPtr dc,uint c);
+            [DllImport("gdi32.dll")]private static extern int SetBkMode(IntPtr dc,int mode);
+            [DllImport("gdi32.dll")]private static extern bool RoundRect(IntPtr dc,int a,int b,int c,int d,int rx,int ry);
+            [DllImport("gdi32.dll")]private static extern bool Ellipse(IntPtr dc,int a,int b,int c,int d);
+            [DllImport("gdi32.dll")]private static extern bool MoveToEx(IntPtr dc,int x,int y,IntPtr previous);
+            [DllImport("gdi32.dll")]private static extern bool LineTo(IntPtr dc,int x,int y);
+            [DllImport("user32.dll",ExactSpelling=true)]private static extern int FillRect(IntPtr dc,ref Rect rect,IntPtr brush);
+            [DllImport("user32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]private static extern int DrawTextW(IntPtr dc,string text,int length,ref Rect box,uint flags);
+            [DllImport("user32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]private static extern int GetWindowTextW(IntPtr w,StringBuilder text,int count);
+            [DllImport("gdi32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]private static extern IntPtr CreateFontW(int h,int w,int esc,int angle,int weight,uint italic,uint underline,uint strike,uint charset,uint op,uint clip,uint quality,uint pitch,string name);
+        }
+        private static class WindowSize
+        {
+            // Same user/machine scope as the WebView profile. One packed pair; no extra file in the project.
+            private const string PathKey=@"Software\NXOpen-Scripts\PATTERN_CURVE";
+            private static readonly string Value="WindowSizeDip-"+Environment.MachineName;
+            private static readonly IntPtr User=(IntPtr)unchecked((int)0x80000001);
+            internal static bool Read(out int w,out int h){
+                uint data=0,bytes=4,type;bool ok=RegGetValueW(User,PathKey,Value,16,out type,ref data,ref bytes)==0&&bytes==4;
+                w=(int)(data&65535);h=(int)(data>>16);return ok&&w>=420&&h>=290&&w<=16384&&h<=16384;
+            }
+            internal static void Write(int w,int h){
+                if(w<420||h<290||w>16384||h>16384)return;uint data=(uint)w|((uint)h<<16);
+                RegSetKeyValueW(User,PathKey,Value,4,ref data,4); // Preferences are optional on locked-down PCs.
+            }
+            [DllImport("advapi32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern int RegGetValueW(IntPtr key,string sub,string value,uint flags,out uint type,ref uint data,ref uint size);
+            [DllImport("advapi32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern int RegSetKeyValueW(IntPtr key,string sub,string value,uint type,ref uint data,uint size);
+        }
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern IntPtr GetFocus();
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern IntPtr SetFocus(IntPtr hwnd);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern short GetKeyState(int key);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern bool IsChild(IntPtr parent,IntPtr child);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern bool InvalidateRect(IntPtr hwnd,IntPtr r,bool erase);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern bool UpdateWindow(IntPtr hwnd);
 
         private sealed class DpiContext : IDisposable
         {
@@ -244,6 +478,13 @@ public class PATTERN_CURVE
                         int code = GetMessageW(out msg,IntPtr.Zero,0,0);
                         if (code == -1) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
                         if (code == 0) { PostQuitMessage(msg.wParam.ToInt32()); break; }
+                    if(quick!=null&&!working&&pending==null&&(msg.hwnd==window||IsChild(window,msg.hwnd))){
+                        if(msg.message==0x201)quick.Keyboard=false;
+                        if(msg.message==0x100){int k=msg.wParam.ToInt32();
+                            if(k==9){quick.TabPressed(GetKeyState(16)<0);continue;}
+                            if(k==27){QuickAction("close");continue;}
+                            if(k==13||k==32){QuickAction(quick.FocusedAction());continue;}}
+                    }
                         TranslateMessage(ref msg);
                         DispatchMessageW(ref msg);
                     }
@@ -254,7 +495,13 @@ public class PATTERN_CURVE
         }
         private void OpenHost(IntPtr owner)
         {
-            ownerWindow=owner;html=Render();handler=Handle;
+            ownerWindow=owner;handler=Handle;
+            uint ownProcess=0,foregroundProcess=0;
+            if(owner!=IntPtr.Zero)GetWindowThreadProcessId(owner,out ownProcess);
+            GetWindowThreadProcessId(GetForegroundWindow(),out foregroundProcess);
+            bool takeFocus=ownProcess!=0 && ownProcess==foregroundProcess;
+            if (WindowSize.Read(out wantedW,out wantedH)) hasSize=true;
+            else { wantedW=530; wantedH=670; }
             callbacks=new WebCallbacks(GotEnvironment,GotController,
                 delegate(IntPtr args){if(ReadString(args,3)!=LocalPage)Check(Method<IntOp>(args,8)(args,1));},
                 delegate(IntPtr args){Check(Method<IntOp>(args,6)(args,1));},
@@ -268,7 +515,13 @@ public class PATTERN_CURVE
                 try{if(CreateDialogIndirectParamW(IntPtr.Zero,pin.AddrOfPinnedObject(),owner,handler,IntPtr.Zero)==IntPtr.Zero)
                     throw new InvalidOperationException("Не удалось создать окно WebView2 (Win32 "+Marshal.GetLastWin32Error()+").");}finally{pin.Free();}
             }
-            PrepareParked();Start();
+            if(ownerWindow!=IntPtr.Zero){uint d=GetDpiForWindow(ownerWindow);if(d!=0)dpi=(int)d;}
+            quick=new FirstPage(this);quick.Build();BlockOwner();PlaceOnScreen();
+            UpdateWindow(window);
+            if(takeFocus)PostMessageW(window,ActivatePanel,IntPtr.Zero,IntPtr.Zero);
+            // Let queued input and the first WM_PAINT run before the loader touches the browser profile.
+            if(SetTimer(window,(UIntPtr)26,30,IntPtr.Zero)==UIntPtr.Zero)
+                PostMessageW(window,StartBrowser,IntPtr.Zero,IntPtr.Zero);
         }
         private void ReleaseOwner()
         {
@@ -287,7 +540,7 @@ public class PATTERN_CURVE
         private void ReleaseHost()
         {
             using(new DpiContext())try{
-                ParkForNX();closing=true;if(window!=IntPtr.Zero&&IsWindow(window))DestroyWindow(window);
+                ParkForNX();closing=true;DropFirst();if(window!=IntPtr.Zero&&IsWindow(window))DestroyWindow(window);
                 Shutdown();frame.Dispose();
             }finally{GC.KeepAlive(handler);GC.KeepAlive(callbacks);if(comStarted){comStarted=false;CoUninitialize();}}
         }
@@ -310,27 +563,27 @@ public class PATTERN_CURVE
             int y=Math.Max(area.top,Math.Min(area.bottom-h,hasAnchor?a.top:a.top+(a.H-h)/2));
             return new Rect{left=x,top=y,right=x+w,bottom=y+h};
         }
-        private void PrepareParked()
-        {
-            // A windowed controller needs a real visible HWND. Park it completely off the virtual desktop
-            // without activating it, and bring it to NX only after the populated DOM acknowledges a frame.
-            if(!hasPosition&&ownerWindow!=IntPtr.Zero){uint d=GetDpiForWindow(ownerWindow);if(d!=0)dpi=(int)d;}
-            Rect b=Bounds(hasPosition,position);
-            placing=true;try{SetWindowPos(window,IntPtr.Zero,GetSystemMetrics(76)-b.W-64,b.top,b.W,b.H,0x14);
-                ShowWindow(window,4);}finally{placing=false;}
-        }
         private void Present()
         {
-            if(!ready||closing||done||leaving)return;
-            if(!presented){
+            if(!ready||!initialized||closing||leaving||done||working||pending!=null||manualSize)return;
+            string focus=quick!=null&&quick.Keyboard?quick.FocusedAction():null;
+            if(quick!=null&&GetKeyState(1)<0){SetTimer(window,(UIntPtr)25,35,IntPtr.Zero);return;}
+            DropFirst(); SizeWeb();
+            if(controller!=IntPtr.Zero)Check(Method<IntOp>(controller,12)(controller,0));
+            if(focus!=null)Send("focus|"+key+"|"+focus);
+            if(resumePoints){resumePoints=false;Send("continue|"+key);}
+        }
+        private void FitSavedSize(){
+            Rect cur;if(!GetWindowRect(window,out cur))return;Rect box=Bounds(true,cur);
+            SetWindowPos(window,IntPtr.Zero,box.left,box.top,box.W,box.H,0x14);
+        }
+        private void PlaceOnScreen(){
                 Rect b=Bounds(hasPosition,position);placing=true;
                 try{
                     SetWindowPos(window,IntPtr.Zero,b.left,b.top,b.W,b.H,0x14);
                     uint d=GetDpiForWindow(window);if(d!=0&&(int)d!=dpi){dpi=(int)d;b=Bounds(hasPosition,position);SetWindowPos(window,IntPtr.Zero,b.left,b.top,b.W,b.H,0x14);}
-                    presented=true;FitFrame();frame.Show(true);ShowWindow(window,5);SetActiveWindow(window);
+                    presented=true;FitFrame();ShowWindow(window,4);frame.Show(true);
                 }finally{placing=false;}
-            }
-            if(controller!=IntPtr.Zero)Check(Method<IntOp>(controller,12)(controller,0));
         }
         private bool fitting,sizeTimerPending;private void FitFrame()
         {
@@ -339,7 +592,8 @@ public class PATTERN_CURVE
             finally{fitting=false;}
         }
         private void SizeWeb(){Rect r;GetClientRect(window,out r);if(r.W<=0||r.H<=0)return;
-            if(container!=IntPtr.Zero)SetWindowPos(container,IntPtr.Zero,0,0,r.W,r.H,0x14);
+            if(quick!=null)quick.Layout();
+            if(container!=IntPtr.Zero)SetWindowPos(container,IntPtr.Zero,quick==null?0:r.W+2,0,r.W,r.H,0x14);
             if(controller!=IntPtr.Zero)Check(Method<BoundsOp>(controller,6)(controller,r));}
         private void Limits(IntPtr l)
         {
@@ -352,26 +606,49 @@ public class PATTERN_CURVE
             Rect b;if(!manualSize||!presented||!GetWindowRect(window,out b))return;manualSize=false;
             if(b.W==dragStart.W&&b.H==dragStart.H)return;
             wantedW=(b.W*96+dpi/2)/dpi;wantedH=(b.H*96+dpi/2)/dpi;
-            if(web!=IntPtr.Zero)Send("size|"+wantedW.ToString(CultureInfo.InvariantCulture)+"|"+wantedH.ToString(CultureInfo.InvariantCulture));
+            hasSize=true; WindowSize.Write(wantedW,wantedH);
+            if(ready)SendSize();else sizePending=true;
         }
+        private void SendSize(){Send("size|"+wantedW.ToString(CultureInfo.InvariantCulture)+"|"+wantedH.ToString(CultureInfo.InvariantCulture));}
         private IntPtr Handle(IntPtr hwnd,uint msg,IntPtr w,IntPtr l)
         {
             try{
                 // Keep the full client area for HTML while retaining native WS_THICKFRAME resizing.
                 if(msg==0x83){SetWindowLongPtrW(hwnd,0,IntPtr.Zero);return (IntPtr)1;}
                 if(msg==0x110){window=hwnd;return IntPtr.Zero;}
-                if(msg==2){closing=true;done=true;KillTimer(hwnd,(UIntPtr)23);Shutdown();frame.Dispose();window=IntPtr.Zero;return IntPtr.Zero;}
+                if(msg==2){closing=true;done=true;DropFirst();KillTimer(hwnd,(UIntPtr)23);Shutdown();frame.Dispose();window=IntPtr.Zero;return IntPtr.Zero;}
                 if(closing||window==IntPtr.Zero)return IntPtr.Zero;
+                if(msg==0x113&&w.ToInt64()==26){StartWhenPrepared();return (IntPtr)1;}
+                if(msg==StartBrowser){if(!leaving&&!done&&container==IntPtr.Zero)Start(Loader.Create);return (IntPtr)1;}
+                if(msg==0x113&&w.ToInt64()==25){KillTimer(hwnd,(UIntPtr)25);Present();return (IntPtr)1;}
+                if(quick!=null){
+                    if(msg==0x14&&quick.Erase(w)){SetWindowLongPtrW(hwnd,0,(IntPtr)1);return (IntPtr)1;}
+                    if(msg==0x138)return quick.TextColour(w,l);
+                    if(msg==0x2b&&quick.Draw(l))return (IntPtr)1;
+                    if(msg==0x111&&l!=IntPtr.Zero&&((w.ToInt64()>>16)&65535)==0){
+                        string action=FirstPage.Action((int)(w.ToInt64()&65535));if(action!=null){QuickAction(action);return (IntPtr)1;}}
+                    if(msg==0x84&&presented){Rect b;GetWindowRect(hwnd,out b);int x=unchecked((short)l.ToInt64())-b.left,y=unchecked((short)(l.ToInt64()>>16))-b.top;
+                        int m=Px(6,dpi);int hit=x<m?(y<m?13:y>=b.H-m?16:10):x>=b.W-m?(y<m?14:y>=b.H-m?17:11):y<m?12:y>=b.H-m?15:y<Px(42,dpi)?2:1;
+                        SetWindowLongPtrW(hwnd,0,(IntPtr)hit);return (IntPtr)1;}
+                }
+                if(msg==BootJob){
+                    if(!working&&pending==null){EnsureJob();State("ready",true);Present();}
+                    return (IntPtr)1;
+                }
+                if(msg==ActivatePanel){
+                    if(!leaving&&!working&&pending==null&&quick!=null){SetActiveWindow(hwnd);SetFocus(hwnd);}
+                    return (IntPtr)1;
+                }
                 if(msg==0x18){frame.Show(presented&&w!=IntPtr.Zero);return IntPtr.Zero;}
                 if(msg==3||msg==0x47){if(presented)frame.Move(hwnd);if(controller!=IntPtr.Zero)Check(Method<NoArgs>(controller,23)(controller));return IntPtr.Zero;}
                 if(msg==5){SizeWeb();if(!placing){if(!manualSize)FitFrame();else if(!sizeTimerPending){sizeTimerPending=true;SetTimer(hwnd,(UIntPtr)24,25,IntPtr.Zero);}}return IntPtr.Zero;}
                 if(msg==0x24&&presented){Limits(l);return (IntPtr)1;}
                 if(msg==0x231&&presented){manualSize=GetWindowRect(hwnd,out dragStart);return IntPtr.Zero;}
-                if(msg==0x232){EndManualSize();KillTimer(hwnd,(UIntPtr)24);sizeTimerPending=false;FitFrame();return IntPtr.Zero;}
+                if(msg==0x232){EndManualSize();KillTimer(hwnd,(UIntPtr)24);sizeTimerPending=false;FitFrame();if(quick!=null&&ready)PostMessageW(hwnd,FocusWeb,IntPtr.Zero,IntPtr.Zero);return IntPtr.Zero;}
                 if(msg==0x113&&w.ToInt64()==24){KillTimer(hwnd,(UIntPtr)24);sizeTimerPending=false;FitFrame();return (IntPtr)1;}
                 if(msg==0x2e0&&presented&&!placing){dpi=(int)(w.ToInt64()&65535);Rect b=(Rect)Marshal.PtrToStructure(l,typeof(Rect));
                     b=Bounds(true,b);placing=true;try{SetWindowPos(hwnd,IntPtr.Zero,b.left,b.top,b.W,b.H,0x14);FitFrame();}finally{placing=false;}return (IntPtr)1;}
-                if(msg==0x113&&w.ToInt64()==23&&!ready){Failed(new TimeoutException("Панель не загрузилась за 45 секунд. Этап: "+stage+". Проверьте Microsoft Edge WebView2 Runtime."));return (IntPtr)1;}
+                if(msg==0x113&&w.ToInt64()==23&&!ready&&!working&&pending==null){Failed(new TimeoutException("Панель не загрузилась за 45 секунд. Этап: "+stage+". Проверьте Microsoft Edge WebView2 Runtime."));return (IntPtr)1;}
                 if(msg==Run){RunAction();return (IntPtr)1;}
                 if(msg==FocusWeb){Present();return (IntPtr)1;}
                 if(msg==Drag&&presented&&ready&&!leaving){PixelPoint pt;if(GetCursorPos(out pt)){
@@ -382,14 +659,14 @@ public class PATTERN_CURVE
             }catch(Exception e){Failed(e);}return IntPtr.Zero;
         }
         private void Failed(Exception e){if(closing||window==IntPtr.Zero)return;if(problem==null)problem=e;PostMessageW(window,Fail,IntPtr.Zero,IntPtr.Zero);}
-        private void Start()
+        private void Start(MakeEnvironment factory)
         {
-            stage="загрузка WebView2 Runtime";Rect r;GetClientRect(window,out r);
-            container=CreateWindowExW(0,"STATIC","",0x56000000u,0,0,r.W,r.H,window,IntPtr.Zero,GetModuleHandleW(null),IntPtr.Zero);
-            if(container==IntPtr.Zero||!IsWindowVisible(container))throw new InvalidOperationException("Не удалось открыть дочернее окно WebView2.");
+            html=Render();stage="загрузка WebView2 Runtime";Rect r;GetClientRect(window,out r);
+            container=CreateWindowExW(0,"STATIC","",0x56000000u,quick==null?0:r.W+2,0,r.W,r.H,window,IntPtr.Zero,GetModuleHandleW(null),IntPtr.Zero);
+            if(container==IntPtr.Zero)throw new InvalidOperationException("Не удалось открыть дочернее окно WebView2.");
             string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"NXOpen-Scripts","DXF","WebView2");
             IntPtr cb=Marshal.GetComInterfaceForObject(callbacks,typeof(IEnvDone));
-            try{Check(Loader.Create(null,folder,IntPtr.Zero,cb));}finally{Marshal.Release(cb);}
+            try{Check(factory(null,folder,IntPtr.Zero,cb));}finally{Marshal.Release(cb);}
         }
         private void GotEnvironment(int hr,IntPtr env)
         {
@@ -696,7 +973,7 @@ public class PATTERN_CURVE
         [DllImport("user32.dll",ExactSpelling=true)]private static extern bool TranslateMessage(ref Msg msg);
         [DllImport("user32.dll",ExactSpelling=true)]private static extern IntPtr DispatchMessageW(ref Msg msg);
         [DllImport("user32.dll",ExactSpelling=true)]private static extern void PostQuitMessage(int code);
-        [DllImport("user32.dll",ExactSpelling=true)]private static extern int GetSystemMetrics(int key);
+
         [DllImport("user32.dll",ExactSpelling=true)]private static extern IntPtr MonitorFromRect(ref Rect b,uint flags);
         [DllImport("user32.dll",ExactSpelling=true)]private static extern bool EnableWindow(IntPtr hwnd,bool enable);
         [DllImport("user32.dll",ExactSpelling=true)]private static extern bool IsWindowEnabled(IntPtr hwnd);
@@ -752,10 +1029,10 @@ public class PATTERN_CURVE
 <html lang=""ru""><head><meta charset=""utf-8""><meta name=""viewport"" content=""width=device-width,initial-scale=1"">
 <meta http-equiv=""Content-Security-Policy"" content=""default-src 'none'; script-src 'nonce-@NONCE@'; style-src 'unsafe-inline'; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"">
 <title>@TITLE@</title><style>
-:root{color-scheme:light;--bg:#f8f7fb;--paper:#fff;--ink:#282532;--soft:#625c6e;--line:#dedbe5;--hover:#ebe7f5;--violet:#57456f;--ring:#b9a9cf;font:14px/1.45 ""Segoe UI"",system-ui,sans-serif;color:var(--ink)}*{box-sizing:border-box}html,body{height:100%;margin:0;overflow:hidden;background:var(--bg)}body{display:flex;flex-direction:column;border-radius:22px}button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;border:1px solid var(--line);border-radius:12px;background:var(--paper);min-height:38px;padding:7px 16px;text-align:center}button:hover,.choice:hover,.popup button:hover{background:var(--hover);border-color:var(--ring);color:var(--violet)}button:active{background:#ded5ea}button:focus-visible,input:focus-visible,textarea:focus-visible,.keyboard{outline:0;outline-offset:0;border-color:#9886af}button:disabled{opacity:.46;cursor:default}button:disabled:hover{border-color:transparent;background:transparent;color:inherit}[hidden]{display:none!important}
-.chrome{display:flex;align-items:center;gap:10px;padding:11px 15px 9px 19px;user-select:none;min-height:48px}.logo{display:grid;place-items:center;width:28px;height:28px;background:#eae6f1;color:#635377;border:1px solid #dad4e3;border-radius:8px;flex:none}.logo svg{width:19px;height:19px}.caption{font-weight:600;color:var(--soft);font-size:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.x{margin-left:auto;padding:0;min-height:29px;width:30px;border-radius:8px;font-size:20px;line-height:1}
+:root{color-scheme:light;--bg:#f8f7fb;--paper:#fff;--ink:#282532;--soft:#625c6e;--line:#dedbe5;--hover:#ebe7f5;--violet:#57456f;--ring:#b9a9cf;font:14px/1.45 ""Segoe UI"",system-ui,sans-serif;color:var(--ink)}*{box-sizing:border-box}html,body{height:100%;margin:0;overflow:hidden;background:var(--bg)}body{display:flex;flex-direction:column;border-radius:22px}button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;border:1px solid var(--line);border-radius:12px;background:var(--paper);min-height:38px;padding:7px 16px;text-align:center}button:hover,.choice:hover,.popup button:hover{background:var(--hover);border-color:var(--ring);color:var(--violet)}button:active{background:#ded5ea}button:focus,main:focus{outline:0}html.keynav button:focus-visible,input:focus-visible,textarea:focus-visible,.keyboard{outline:0;outline-offset:0;border-color:#9886af}button:disabled{opacity:.46;cursor:default}button:disabled:hover{border-color:transparent;background:transparent;color:inherit}[hidden]{display:none!important}
+.chrome{display:flex;align-items:center;gap:10px;padding:11px 15px 9px 19px;user-select:none;min-height:48px}.logo{display:grid;place-items:center;width:28px;height:28px;background:#eae6f1;color:#635377;border:1px solid #dad4e3;border-radius:8px;flex:none}.logo svg{width:19px;height:19px}.caption{font-weight:600;color:var(--soft);font-size:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.x{margin-left:auto;padding:0;width:30px;height:30px;min-height:30px;flex:0 0 30px;border-radius:50%;display:grid;place-items:center}.x svg{width:12px;height:12px;pointer-events:none}
 main{padding:8px 22px 16px;overflow:auto;min-height:0;flex:1}h1{margin:4px 0 7px;font-size:clamp(21px,4vw,27px);line-height:1.19;font-weight:630;letter-spacing:-.025em}.eyebrow{color:#655474;font-weight:700;font-size:11px;letter-spacing:.10em}p{margin:0 0 14px;color:var(--soft)}.card{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:13px 14px}.steps{margin:0 0 12px;padding:0;list-style:none;counter-reset:step}.steps li{counter-increment:step;display:flex;align-items:baseline;gap:9px;margin:6px 0}.steps li:before{content:counter(step);width:19px;height:19px;flex:none;display:grid;place-items:center;border-radius:6px;background:#f1eef5;color:#675971;font:600 12px/1 ""Segoe UI"",sans-serif}.pair,.fields,footer{display:flex;align-items:center;gap:10px}.pair{flex-wrap:wrap}.pair button{flex:1 1 auto}.pair button:first-child{flex-grow:1.25}.curvepick{display:flex;align-items:center;gap:12px;margin-top:9px;font-size:12px;color:var(--soft)}.curvepick button{min-height:32px;padding:4px 12px}.primary{font-weight:600}.hint{font-size:12px;color:var(--soft);margin:10px 0 0}.note{border-left:3px solid #b6a5c9;padding:5px 10px;margin:5px 0 12px;font-size:13px;color:var(--violet)}.modes{display:grid;gap:5px}.choice{text-align:left;padding:6px 12px;min-height:34px}.tick{display:inline-block;width:19px;font-weight:700}.choice[aria-pressed=false] .tick{visibility:hidden}.fields{align-items:end;margin-top:12px}.fields label,.fields>div{display:flex;flex:1;min-width:0;flex-direction:column;gap:4px;font-size:12px;font-weight:600}.fields label{flex:1.28}input,textarea{width:100%;background:white;border:1px solid var(--line);border-radius:10px;padding:8px 11px;font-weight:400;font-size:14px}input:hover,textarea:hover{border-color:var(--ring)}#year{font-weight:400;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:6px;white-space:nowrap;font-size:14px}.chev{width:15px;height:15px;flex:none}#year[aria-expanded=true] .chev{transform:rotate(180deg)}textarea{resize:none;min-height:84px;height:clamp(90px,40vh,235px);font:13px/1.5 ""Segoe UI"",sans-serif;user-select:text}.path{margin:0;overflow-wrap:anywhere;white-space:pre-wrap;user-select:text}
-footer{flex:none;margin:0 12px 12px;padding:8px 10px;justify-content:flex-end;border:1px solid var(--line);background:#f2f0f6;border-radius:14px}footer button{min-height:34px}.left{margin-right:auto}.popup{position:fixed;z-index:5;overflow:auto;padding:5px;border:1px solid #d7d1df;border-radius:13px;background:white;box-shadow:0 5px 18px #33263e22;outline:none}.popup button{display:flex;align-items:center;gap:3px;width:100%;min-height:29px;text-align:left;padding:5px 8px;border:1px solid transparent;border-radius:8px;font-size:13px;white-space:nowrap}.popup button.keyboard{outline:0;background:var(--hover);border-color:var(--ring)}*::-webkit-scrollbar{width:9px;height:9px}*::-webkit-scrollbar-thumb{border:2px solid var(--paper);background:#c8c0d1;border-radius:4px}*::-webkit-scrollbar-track{background:var(--paper)}@media(max-width:460px){main{padding:6px 12px 12px}.pair,.fields{flex-wrap:wrap}.fields>*{min-width:145px!important}footer{gap:5px}footer button{padding:5px 9px}}@media(forced-colors:active){button:focus-visible,.popup button.keyboard{outline:0;outline-offset:0;border-color:Highlight}}
+footer{flex:none;margin:0 12px 12px;padding:8px 10px;justify-content:flex-end;border:1px solid var(--line);background:#f2f0f6;border-radius:14px}footer button{min-height:34px}.left{margin-right:auto}.popup{position:fixed;z-index:5;overflow:auto;padding:5px;border:1px solid #d7d1df;border-radius:13px;background:white;box-shadow:0 5px 18px #33263e22;outline:none}.popup button{display:flex;align-items:center;gap:3px;width:100%;min-height:29px;text-align:left;padding:5px 8px;border:1px solid transparent;border-radius:8px;font-size:13px;white-space:nowrap}.popup button.keyboard{outline:0;background:var(--hover);border-color:var(--ring)}*::-webkit-scrollbar{width:9px;height:9px}*::-webkit-scrollbar-thumb{border:2px solid var(--paper);background:#c8c0d1;border-radius:4px}*::-webkit-scrollbar-track{background:var(--paper)}@media(max-width:460px){main{padding:6px 12px 12px}.pair,.fields{flex-wrap:wrap}.fields>*{min-width:145px!important}footer{gap:5px}footer button{padding:5px 9px}}@media(forced-colors:active){html.keynav button:focus-visible,.popup button.keyboard{outline:0;outline-offset:0;border-color:Highlight}}
 .grip{position:fixed;z-index:9;touch-action:none;user-select:none}.grip[data-edge=""1""],.grip[data-edge=""2""]{top:14px;bottom:14px;width:5px;cursor:ew-resize}.grip[data-edge=""1""]{left:0}.grip[data-edge=""2""]{right:0}.grip[data-edge=""3""],.grip[data-edge=""6""]{left:14px;right:14px;height:5px;cursor:ns-resize}.grip[data-edge=""3""]{top:0}.grip[data-edge=""6""]{bottom:0}.grip.corner{width:16px;height:16px}.tl{left:2px;top:2px;cursor:nwse-resize}.tr{right:2px;top:2px;cursor:nesw-resize}.bl{left:2px;bottom:2px;cursor:nesw-resize}.br{right:3px;bottom:3px;cursor:nwse-resize}.br:after{content:'';position:absolute;inset:2px 3px 3px 2px;background:repeating-linear-gradient(135deg,transparent 0 2px,#aaa2b4 2px 3px);clip-path:polygon(100% 0,100% 100%,0 100%)}
 [hidden]{display:none!important}main{padding-top:0}.chrome{padding-bottom:5px}.card{padding:10px 13px;margin:8px 0}.card h2{font-size:13px;font-weight:650;margin:0 0 7px}
 h1{font-size:24px;margin:1px 0 7px}.picker{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;position:relative}
@@ -768,17 +1045,17 @@ h1{font-size:24px;margin:1px 0 7px}.picker{display:grid;grid-template-columns:1f
 .targets input:checked{background:#735f8e;border-color:#735f8e}.targets input:checked:before{content:'';width:8px;height:4px;margin-top:-2px;border-left:2px solid white;border-bottom:2px solid white;transform:rotate(-45deg)}
 .targets label:has(:disabled){opacity:.48}.help{font-size:13px;min-height:20px;margin:4px 0 3px;color:var(--violet)}
 #opname{width:100%;display:flex;justify-content:space-between;gap:12px;text-align:left;align-items:center}#opname span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#ops{position:absolute;left:0;right:0;top:100%;margin-top:3px;max-height:218px}#ops [aria-selected=true]{font-weight:650;background:#efeaf7}
+#ops{position:absolute;left:0;right:0;top:100%;margin-top:3px;max-height:218px}#ops [role=option]{display:flex;align-items:center;gap:7px;white-space:normal;overflow-wrap:anywhere}#ops [role=option]:before{content:'';width:12px;flex:none}#ops [aria-selected=true]:before{content:'✓';color:var(--violet)}#ops [aria-selected=true]{font-weight:650}
 #planevalue{display:block;margin:0;line-height:1.3}.plane-actions{display:flex;align-items:center;gap:6px}#autoplane{color:var(--violet)}
 footer{display:flex;gap:7px;align-items:center}.summary{color:var(--soft);font-size:12px;min-height:17px;margin:0}
 #reporttext{width:100%;height:140px;min-height:80px}button:disabled{opacity:.47;cursor:default}
-.pickrow button.next{background:#efeaf7;border-color:#c3b3d4}#reportbox summary{color:var(--violet);cursor:pointer;font-weight:600;margin:6px 0}
+#reportbox summary{color:var(--violet);cursor:pointer;font-weight:600;margin:6px 0}
 @media(max-width:430px){.counts output{margin-left:0}.counts,.targets{gap:6px}.value{display:block;margin-left:0}footer{margin:0 6px 6px}.card{padding:8px 10px}}
 </style></head><body data-key=""@NONCE@"">
-<header class=""chrome"" id=""chrome""><span class=""logo""><svg viewBox=""0 0 24 24"" fill=""none"" stroke=""currentColor"" stroke-width=""1.6"" aria-hidden=""true""><rect x=""4"" y=""4"" width=""6"" height=""6"" rx=""1.4""/><rect x=""14"" y=""4"" width=""6"" height=""6"" rx=""1.4""/><rect x=""4"" y=""14"" width=""6"" height=""6"" rx=""1.4""/><rect x=""14"" y=""14"" width=""6"" height=""6"" rx=""1.4""/></svg></span><span class=""caption"">@TITLE@</span><button class=""x"" id=""closex"" aria-label=""Закрыть окно"">×</button></header>
-<main><h1>Массив кривых</h1>
+<header class=""chrome"" id=""chrome""><span class=""logo""><svg viewBox=""0 0 24 24"" fill=""none"" stroke=""currentColor"" stroke-width=""1.6"" aria-hidden=""true""><rect x=""4"" y=""4"" width=""6"" height=""6"" rx=""1.4""/><rect x=""14"" y=""4"" width=""6"" height=""6"" rx=""1.4""/><rect x=""4"" y=""14"" width=""6"" height=""6"" rx=""1.4""/><rect x=""14"" y=""14"" width=""6"" height=""6"" rx=""1.4""/></svg></span><span class=""caption"">@TITLE@</span><button type=""button"" class=""x"" id=""closex"" aria-label=""Закрыть окно"" title=""Закрыть""><svg viewBox=""0 0 12 12"" aria-hidden=""true"" fill=""none"" stroke=""currentColor"" stroke-width=""1.45"" stroke-linecap=""round""><path d=""m3 3 6 6m0-6-6 6""/></svg></button></header>
+<main tabindex=""-1""><h1>Массив кривых</h1>
 <div class=""card""><h2 id=""oplabel"">Операция CAM</h2><div class=""picker""><button id=""opname"" aria-haspopup=""listbox"" aria-controls=""ops"" aria-expanded=""false"" aria-labelledby=""oplabel currentop""><span id=""currentop"">Выбрать операцию</span><span aria-hidden=""true"">⌄</span></button>
-<div id=""ops"" role=""listbox"" aria-label=""Операции CAM"" class=""popup"" hidden>@OPS@</div></div></div>
+<div id=""ops"" role=""listbox"" aria-label=""Операции CAM"" class=""popup"" hidden></div></div></div>
 <div class=""card""><h2>Исходная геометрия</h2>
 <div class=""pickrow""><div>Кривые <span id=""vcurves"" class=""value""></span></div><button data-pick=""curves"">Выбрать кривые</button></div>
 <div class=""pickrow""><div>Начало <span id=""vorigin"" class=""value""></span></div><button data-pick=""origin"">Указать начало</button></div>
@@ -790,7 +1067,7 @@ footer{display:flex;gap:7px;align-items:center}.summary{color:var(--soft);font-s
 <div class=""targets""><label><input id=""part"" type=""checkbox"">Part Boundaries</label><label><input id=""blank"" type=""checkbox"">Blank Boundaries</label></div></div>
 <p class=""help"" id=""help"" role=""status"" aria-live=""polite"">Загрузка…</p>
 <details id=""reportbox"" hidden><summary>Отчёт о выполнении</summary><textarea id=""reporttext"" aria-label=""Отчёт"" readonly></textarea></details>
-</main><footer><button class=""left"" id=""copy"" hidden>Копировать всё</button><button id=""close"">Закрыть</button><button class=""primary"" id=""apply"" disabled>Добавить в операцию</button></footer>
+</main><footer><button class=""left"" id=""copy"" hidden>Копировать всё</button><button id=""close"">Закрыть</button><button id=""apply"" disabled>Добавить в операцию</button></footer>
 <div aria-hidden=""true""><i class=""grip"" data-edge=""1""></i><i class=""grip"" data-edge=""2""></i><i class=""grip"" data-edge=""3""></i><i class=""grip corner tl"" data-edge=""4""></i><i class=""grip corner tr"" data-edge=""5""></i><i class=""grip"" data-edge=""6""></i><i class=""grip corner bl"" data-edge=""7""></i><i class=""grip corner br"" data-edge=""8""></i></div>
 <script nonce=""@NONCE@"">
 'use strict';
@@ -799,9 +1076,10 @@ footer{display:flex;gap:7px;align-items:center}.summary{color:var(--soft);font-s
  const bridge=window.chrome.webview, key=document.body.dataset.key;
  const sizeKey='pattern-curve.window-size.v1';
  const send=(name,...args)=>bridge.postMessage([key,name,...args].join('|'));
- const picks=all('[data-pick]'), options=all('[data-op]');
+ const picks=all('[data-pick]');
+ let options=[], loaded=false, wantList=false, listFocus=false;
  const points=['origin','x','y'];
- const help={op:'Выберите операцию CAM.',curves:'Выберите исходные кривые в модели и нажмите OK.',
+ const help={op:'Выберите операцию CAM.',curves:'В панели NX выберите Single Curve, Connected Curves, Tangent Curves или Feature Curves. Укажите исходные кривые и нажмите ОК.',
   origin:'Укажите общую начальную точку массива.',x:'Укажите следующую точку по X от начала.',
   y:'Укажите следующую точку по Y от начала.',plane:'В окне Plane укажите грань, плоскость или способ построения. Для смещения выберите At Distance.',
   apply:'NX добавляет кривые и проверяет границы.'};
@@ -816,28 +1094,51 @@ footer{display:flex;gap:7px;align-items:center}.summary{color:var(--soft);font-s
   if(count('ny')>1&&!state.points[2])return 'y';
   return '';
  }
- function closeList(focus=false){el('ops').hidden=true;el('opname').setAttribute('aria-expanded','false');if(focus)el('opname').focus()}
+ function closeList(focus=false){wantList=false;el('ops').hidden=true;el('opname').setAttribute('aria-expanded','false');if(focus)el('opname').focus()}
  function paint(){
   const x=count('nx'),y=count('ny'),valid=x>0&&y>0&&x*y<=2147483647,step=next(),lock=!ready||!!busy||state.done;
   el('total').textContent=valid?'Позиций: '+(x*y).toLocaleString('ru-RU'):'';
-  el('currentop').textContent=state.op<0?'Выбрать операцию':options[state.op].textContent;
+  el('currentop').textContent=state.name||'Выбрать операцию';
   el('vcurves').textContent=state.count?'Выбрано: '+state.count:'';
   points.forEach((k,i)=>el('v'+k).textContent=state.points[i]);
   el('planevalue').textContent=state.plane||'Автоматически';
   el('autoplane').hidden=!state.plane;
   el('autoplane').disabled=el('opname').disabled=el('nx').disabled=el('ny').disabled=lock;
   el('part').disabled=lock||!state.part;el('blank').disabled=lock||!state.blank;
-  picks.forEach(b=>{b.disabled=lock;b.classList.toggle('next',!!(step===b.dataset.pick&&!lock))});
+  picks.forEach(b=>{b.disabled=lock});
   el('apply').disabled=lock||!valid||!!step||(!el('part').checked&&!el('blank').checked);
   el('close').disabled=el('closex').disabled=!!busy;
   el('help').textContent=(busy&&help[busy])||state.note||(step&&help[step])||(!valid?'Введите целые положительные количества.':(!el('part').checked&&!el('blank').checked?'Отметьте Part Boundaries или Blank Boundaries.':'Можно добавить массив в выбранную операцию.'));
   el('reportbox').hidden=el('copy').hidden=!state.report;el('reporttext').value=state.report;
  }
+ function afterPaint(callback){
+  let sent=false;
+  const notify=()=>{if(sent)return;sent=true;clearTimeout(fallback);callback()};
+  const fallback=setTimeout(notify,80);
+  requestAnimationFrame(()=>requestAnimationFrame(notify));
+ }
  function act(k,...args){
   if(busy||!ready||state.done)return;
   closeList();busy=k;state.note='';paint();
   // Let Chromium paint the instruction before the native NX picker takes focus.
-  requestAnimationFrame(()=>requestAnimationFrame(()=>send(k,...args)));
+  afterPaint(()=>send(k,...args));
+ }
+ function decode(value){return new TextDecoder().decode(Uint8Array.from(atob(value),c=>c.charCodeAt(0)))}
+ function advancePoints(){
+  const k=points.find((v,i)=>!state.points[i]&&(i===0||(i===1?count('nx'):count('ny'))>1));
+  if(k){act(k);return}
+  autoPoints=false;
+ }
+ function showList(keyboard){
+  if(!options.length)return;
+  el('ops').hidden=false;el('opname').setAttribute('aria-expanded','true');
+  if(keyboard){const row=options[state.op]||options[0];row.focus({preventScroll:true});row.scrollIntoView({block:'nearest'})}
+ }
+ function requestList(keyboard){
+  if(!el('ops').hidden){closeList(true);return}
+  wantList=true;listFocus=keyboard;
+  if(loaded){showList(keyboard);return}
+  send('operations');
  }
  function receive(ev){
   if(typeof ev.data!=='string')return;
@@ -846,20 +1147,33 @@ footer{display:flex;gap:7px;align-items:center}.summary{color:var(--soft);font-s
    if(s.length===3)try{localStorage.setItem(sizeKey,JSON.stringify([Number(s[1]),Number(s[2])]))}catch(e){}
    return;
   }
-  const t=ev.data.split('|').map(v=>new TextDecoder().decode(Uint8Array.from(atob(v),c=>c.charCodeAt(0))));
-  if(t.length!==13)return;
-  const [k,accepted,op,part,blank,curves,o,x,y,plane,note,report,done]=t;
-  const changed=state.op!==Number(op)||k==='ready'||k==='op';
-  state={op:Number(op),part:part==='1',blank:blank==='1',count:Number(curves),points:[o,x,y],plane,note,report,done:done==='1'};
+  if(ev.data.startsWith('ops|')){
+   const rows=ev.data.slice(4).split('|').filter(Boolean).map(decode);
+   const list=el('ops');list.replaceChildren();
+   options=rows.map((name,i)=>{
+    const b=document.createElement('button');b.type='button';b.role='option';b.dataset.op=String(i);
+    b.tabIndex=-1;b.textContent=name;b.setAttribute('aria-selected',String(i===state.op));
+    b.onclick=()=>{closeList(true);act('op',String(i))};list.append(b);return b;
+   });
+   loaded=true;if(wantList)showList(listFocus);return;
+  }
+  if(ev.data.startsWith('focus|'+key+'|')){
+   const action=ev.data.split('|')[2];
+   const control=el(action)||picks.find(b=>b.dataset.pick===action);
+   if(control&&!control.disabled){document.documentElement.classList.add('keynav');control.focus({preventScroll:true})}
+   return;
+  }
+  if(ev.data==='continue|'+key){autoPoints=true;advancePoints();return}
+  const t=ev.data.split('|').map(decode);
+  if(t.length!==14)return;
+  const [k,accepted,op,part,blank,curves,o,x,y,plane,note,report,done,name]=t;
+  const changed=!ready||state.op!==Number(op)||k==='op';
+  state={op:Number(op),part:part==='1',blank:blank==='1',count:Number(curves),points:[o,x,y],plane,note,report,name,done:done==='1'};
   if(changed){el('part').checked=state.part;el('blank').checked=!state.part&&state.blank;options.forEach((v,i)=>v.setAttribute('aria-selected',String(i===state.op)))}
   busy='';ready=true;paint();
   if(k==='apply'&&report){el('reportbox').open=accepted!=='1';el('help').scrollIntoView({block:'nearest'})}
-  if(accepted!=='1')autoPoints=false;
-  if(autoPoints&&points.includes(k)){
-   const nextPoint=points.find((v,i)=>!state.points[i]&&(i===0||(i===1?count('nx'):count('ny'))>1));
-   if(nextPoint){act(nextPoint);return}
-   autoPoints=false;
-  }
+  if(accepted!=='1'){autoPoints=false;if(k==='operations')closeList()}
+  if(autoPoints&&points.includes(k))advancePoints();
  }
  bridge.addEventListener('message',receive);
  picks.forEach(b=>b.addEventListener('click',()=>{autoPoints=b.dataset.pick==='origin';act(b.dataset.pick)}));
@@ -869,11 +1183,15 @@ footer{display:flex;gap:7px;align-items:center}.summary{color:var(--soft);font-s
  el('close').onclick=el('closex').onclick=()=>{if(!busy)send('close')};
  el('chrome').addEventListener('mousedown',e=>{if(e.button===0&&!e.target.closest('button')&&!busy)send('drag')});
  ['nx','ny','part','blank'].forEach(k=>el(k).addEventListener('input',()=>{state.note='';paint()}));
- el('opname').onclick=()=>{if(!el('ops').hidden){closeList();return}el('ops').hidden=false;el('opname').setAttribute('aria-expanded','true');const b=options[state.op]||options[0];if(b)b.focus()};
- options.forEach((b,i)=>b.onclick=()=>{closeList(true);act('op',String(i))});
- document.addEventListener('pointerdown',e=>{if(!e.target.closest('.picker'))closeList()});
+ el('opname').onclick=e=>requestList(e.detail===0);
+  document.addEventListener('pointerdown',e=>{document.documentElement.classList.remove('keynav');if(!e.target.closest('.picker'))closeList()});
  document.addEventListener('keydown',e=>{
-  if(e.key==='Escape'){e.preventDefault();if(!el('ops').hidden)closeList(true);else if(!busy)send('close');return}
+  if(e.key==='Tab'||e.key.startsWith('Arrow'))document.documentElement.classList.add('keynav');
+  if(e.key==='Tab'&&!el('ops').hidden)closeList();
+  if(document.activeElement===el('opname')&&e.key==='ArrowDown'){
+   e.preventDefault();if(el('ops').hidden)requestList(true);else showList(true);return;
+  }
+  if(e.key==='Escape'){e.preventDefault();if(wantList||!el('ops').hidden)closeList(true);else if(!busy)send('close');return}
   const i=options.indexOf(document.activeElement);
   if(i>=0&&['ArrowDown','ArrowUp','Home','End'].includes(e.key)){
    e.preventDefault();options[e.key==='Home'?0:e.key==='End'?options.length-1:Math.min(options.length-1,Math.max(0,i+(e.key==='ArrowDown'?1:-1)))].focus()
@@ -881,11 +1199,11 @@ footer{display:flex;gap:7px;align-items:center}.summary{color:var(--soft);font-s
  });
  all('.grip').forEach(g=>g.addEventListener('pointerdown',e=>{if(e.button===0&&!busy){e.preventDefault();send('size',g.dataset.edge)}}));
  let saved=[0,0];try{const v=JSON.parse(localStorage.getItem(sizeKey));if(Array.isArray(v)&&v.length===2)saved=v}catch(e){}
- requestAnimationFrame(()=>requestAnimationFrame(()=>send('ready',...saved)));
+ ['nx','ny'].forEach(id=>el(id).addEventListener('focus',e=>{if(document.documentElement.classList.contains('keynav'))e.target.select()}));
+ document.querySelector('main').focus({preventScroll:true});
+ afterPaint(()=>send('ready',...saved));
 })();
-</script></body></html>
-
-";
+</script></body></html>";
         // Unmodified Microsoft WebView2Loader.dll x64, Microsoft.Web.WebView2 1.0.2903.40.
         /*
 Copyright (C) Microsoft Corporation. All rights reserved.
@@ -2691,7 +3009,29 @@ internal sealed class PatternJob
     internal readonly Session Session = Session.GetSession();
     internal readonly UFSession Uf = UFSession.GetUFSession();
     internal readonly Part Part;
-    internal readonly List<Operation> Operations = new List<Operation>();
+    private readonly List<Operation> knownOperations = new List<Operation>();
+    private readonly List<string> names = new List<string>();
+    private bool allOperationsLoaded;
+    internal string SelectedName { get { return Selected < 0 ? "" : names[Selected]; } }
+    internal Operation SelectedOperation { get { return knownOperations[Selected]; } }
+    internal List<Operation> Operations { get { OperationNames(); return knownOperations; } }
+    internal List<string> OperationNames()
+    {
+        if (allOperationsLoaded) return names;
+        CheckPart();
+        var rows = new List<KeyValuePair<string,Operation>>();
+        Tag first = knownOperations.Count == 0 ? Tag.Null : knownOperations[0].Tag;
+        foreach (Operation op in Part.CAMSetup.CAMOperationCollection)
+            if (op.Tag != first) rows.Add(new KeyValuePair<string,Operation>(op.Name,op));
+        if (rows.Count == 0 && knownOperations.Count == 0)
+            throw new InvalidOperationException("В рабочей детали нет CAM-операций.");
+        rows.Sort(delegate(KeyValuePair<string,Operation> a, KeyValuePair<string,Operation> b) {
+            return StringComparer.CurrentCultureIgnoreCase.Compare(a.Key,b.Key);
+        });
+        foreach (var row in rows) { names.Add(row.Key); knownOperations.Add(row.Value); }
+        allOperationsLoaded = true;
+        return names;
+    }
     internal readonly List<Curve> Sources = new List<Curve>();
     internal readonly Point3d?[] Points = new Point3d?[3];
     internal readonly PlaneOptions PlaneChoices = new PlaneOptions();
@@ -2705,17 +3045,17 @@ internal sealed class PatternJob
         Part = Session.Parts.Work;
         if (Part == null || Part.CAMSetup == null)
             throw new InvalidOperationException("Откройте рабочую деталь с CAM-операциями в Manufacturing.");
-        foreach (Operation op in Part.CAMSetup.CAMOperationCollection) Operations.Add(op);
-        if (Operations.Count == 0) throw new InvalidOperationException("В рабочей детали нет CAM-операций.");
-        Operations.Sort(delegate(Operation a, Operation b) { return StringComparer.CurrentCultureIgnoreCase.Compare(a.Name, b.Name); });
         int count; Tag[] tags;
         // A closed navigator still allows choosing the operation in the panel.
         try { Uf.UiOnt.AskSelectedNodes(out count, out tags); }
         catch (NXException) { return; }
         if (count == 1 && tags != null && tags.Length == 1)
         {
-            int index = Operations.FindIndex(delegate(Operation op) { return op.Tag == tags[0]; });
-            if (index >= 0) ChooseOperation(index);
+            var op = NXObjectManager.Get(tags[0]) as Operation;
+            if (op != null && op.OwningPart != null && op.OwningPart.Tag == Part.Tag)
+            {
+                knownOperations.Add(op); names.Add(op.Name); ChooseOperation(0);
+            }
         }
     }
 
@@ -2728,10 +3068,10 @@ internal sealed class PatternJob
     internal void ChooseOperation(int index)
     {
         CheckPart();
-        if (index < 0 || index >= Operations.Count) throw new ArgumentOutOfRangeException("index");
+        if (index < 0 || index >= knownOperations.Count) throw new ArgumentOutOfRangeException("index");
         Selected = index;
         HasPart = HasBlank = false;
-        var builder = Part.CAMSetup.CAMOperationCollection.CreateBuilder(Operations[index]);
+        var builder = Part.CAMSetup.CAMOperationCollection.CreateBuilder(knownOperations[index]);
         try
         {
             HasPart = PatternEngine.BoundaryFor(builder, true) != null;
@@ -2743,36 +3083,14 @@ internal sealed class PatternJob
 
     internal bool PickCurves()
     {
-        int response, count;
-        Tag[] picked;
-        Exception setupError = null;
-        UFUi.SelInitFnT initialize = delegate(IntPtr selection, IntPtr data)
+        List<Curve> fresh;
+        using (var picker = new CurvePicker(Part,PATTERN_CURVE.Title + " — Исходные кривые"))
+            fresh = picker.Open();
+        if (fresh == null) return false;
+        if (fresh.Count == 0)
         {
-            try
-            {
-                int[] types = { UFConstants.UF_line_type, UFConstants.UF_circle_type, UFConstants.UF_conic_type, UFConstants.UF_spline_type };
-                var masks = new UFUi.Mask[types.Length];
-                for (int i=0; i<types.Length; i++) masks[i].object_type = types[i];
-                Uf.Ui.SetSelMask(selection, UFUi.SelMaskAction.SelMaskClearAndEnableSpecific, masks.Length, masks);
-                return UFConstants.UF_UI_SEL_SUCCESS;
-            }
-            catch (Exception e) { setupError=e; return UFConstants.UF_UI_SEL_FAILURE; }
-        };
-        Uf.Ui.SelectWithClassDialog("Укажите исходные кривые и нажмите OK.", PATTERN_CURVE.Title + " — Исходные кривые",
-            UFConstants.UF_UI_SEL_SCOPE_WORK_PART, initialize, IntPtr.Zero, out response, out count, out picked);
-        GC.KeepAlive(initialize);
-        if (setupError != null) throw new InvalidOperationException("Фильтр выбора кривых NX.", setupError);
-        if (response != UFConstants.UF_UI_OK || count == 0) return false;
-        if (picked == null || picked.Length != count) throw new InvalidOperationException("NX вернул неполный список кривых.");
-        var fresh = new List<Curve>();
-        var seen = new HashSet<Tag>();
-        foreach (Tag tag in picked)
-        {
-            Uf.Disp.SetHighlight(tag, 0);
-            Curve curve = NXObjectManager.Get(tag) as Curve;
-            if (curve == null || curve.IsOccurrence || curve.OwningPart == null || curve.OwningPart.Tag != Part.Tag)
-                throw new InvalidOperationException("Выберите кривые или элементы эскиза рабочей детали.");
-            if (seen.Add(curve.Tag)) fresh.Add(curve);
+            Note = "Кривые не выбраны. " + (Sources.Count == 0 ? "Укажите кривые в NX и нажмите ОК." : "Прежний набор сохранён.");
+            return false;
         }
         Sources.Clear();
         Sources.AddRange(fresh);
@@ -3022,7 +3340,7 @@ internal static class PatternEngine
         if (job.Sources.Count == 0) throw new InvalidOperationException("Сначала выберите исходные кривые.");
         var part = job.Part;
         var uf = job.Uf;
-        var op = job.Operations[job.Selected];
+        var op = job.SelectedOperation;
         var log = new StringBuilder(PATTERN_CURVE.Title).AppendLine().AppendLine("Операция: " + op.Name + " [" + op.Tag + "] " + op.GetType().Name);
         var targets = new[] {
             new Target { Name = "Part Boundaries", Kind = CamGeomType.CamPart, Enabled = partOn },
@@ -3246,10 +3564,133 @@ internal sealed class PlaneOptions
 
 // NX's interactive journal host and its batch compiler expose different default references.
 // Bind only the full native Plane dialog at the moment the user opens it.
-internal sealed class PlaneUI : IDisposable
+internal abstract class NxPicker : IDisposable
 {
-    private readonly object dialog;
+    protected readonly object dialog;
     private readonly List<Delegate> handlers = new List<Delegate>();
+    protected NxPicker(string title)
+    {
+        Type uiType = Assembly.Load("NXOpenUI").GetType("NXOpen.UI", true);
+        object ui = uiType.GetMethod("GetUI", Type.EmptyTypes).Invoke(null, null);
+        dialog = Call(ui, "CreateSnapDialog", title);
+    }
+
+    protected static object Call(object instance, string name, params object[] args)
+    {
+        return instance.GetType().InvokeMember(name, BindingFlags.Public|BindingFlags.Instance|BindingFlags.InvokeMethod, null, instance, args);
+    }
+    protected static void Set(object instance, string name, object value)
+    {
+        instance.GetType().GetProperty(name).SetValue(instance, value, null);
+    }
+    protected void On(string method, string callback)
+    {
+        var registration = dialog.GetType().GetMethod(method);
+        var callbackType = registration.GetParameters()[0].ParameterType;
+        var function = GetType().GetMethod(callback, BindingFlags.NonPublic|BindingFlags.Instance);
+        var handler = Delegate.CreateDelegate(callbackType, this, function);
+        handlers.Add(handler);
+        registration.Invoke(dialog, new object[] {handler});
+    }
+
+    protected string Launch()
+    {
+        MethodInfo launch = dialog.GetType().GetMethod("LaunchInDialogMode");
+        var edit = Enum.Parse(launch.GetParameters()[0].ParameterType, "Edit");
+        return launch.Invoke(dialog, new object[] {edit}).ToString();
+    }
+    public void Dispose() { ((IDisposable)dialog).Dispose(); GC.KeepAlive(handlers); }
+}
+
+internal sealed class CurvePicker : NxPicker
+{
+    private readonly Part part;
+    private readonly string title;
+    private object block;
+    private Exception failure;
+    private List<Curve> result;
+
+    internal CurvePicker(Part work, string caption) : base(caption) { part = work; title = caption; }
+
+    internal List<Curve> Open()
+    {
+        Call(dialog,"AddItem","Label","hint");
+        Call(dialog,"AddItem","Curve Collector","curves");
+        On("AddInitializeHandler","Initialize");
+        On("AddOkHandler","Confirm");
+        string response = Launch();
+        if (failure != null) throw new InvalidOperationException("Выбор исходных кривых в NX. " + failure.Message, failure);
+        if (response == "Cancel" || response == "Back") return null;
+        if (response != "Ok" || result == null) throw new InvalidOperationException("NX не подтвердил исходные кривые.");
+        return result;
+    }
+    private void Initialize()
+    {
+        try
+        {
+            object top = dialog.GetType().GetProperty("TopBlock").GetValue(dialog,null);
+            Set(top,"Label",title);
+            Set(Call(top,"FindBlock","hint"),"Label","В верхней панели NX раскройте Single Curve, выберите правило и укажите кривые.");
+            block = Call(top,"FindBlock","curves");
+            Set(block,"LabelString","Исходные кривые");
+            Set(block,"Cue","Укажите кривые рабочей детали и нажмите ОК.");
+            Set(block,"EntityType",4); // Allow curves, including sketch curves.
+            Set(block,"CurveRules",1|2|4|64); // Single, connected, tangent, feature curves.
+            Set(block,"DefaultCurveRulesAsString","Single Curve");
+            Set(block,"SelectModeAsString","Multiple");
+            Set(block,"MaximumScopeAsString","Within Work Part Only");
+            Set(block,"CreateInterpartLink",false);
+            Set(block,"StepStatusAsString","Required");
+        }
+        catch (Exception error) { failure = error; }
+    }
+    private int Confirm()
+    {
+        if (failure != null) return 0;
+        try
+        {
+            // In a stand-alone Curve Collector NX can return evaluated curves directly,
+            // without allocating a separate ScCollector. Read them before closing the block.
+            ScCollector collector = null;
+            try { collector = (ScCollector)Call(block,"GetCollectorObjectOfCurveCollector"); }
+            catch (TargetInvocationException error) { if (!(error.InnerException is NXException)) throw; }
+            result = ReadSelection(part,collector,delegate { return (TaggedObject[])Call(block,"GetSelectedObjects"); });
+        }
+        catch (Exception error) { failure = error; }
+        return 0;
+    }
+    internal static List<Curve> ReadSelection(Part part, ScCollector collector, Func<TaggedObject[]> directSelection)
+    {
+        var members = new List<TaggedObject>();
+        TaggedObject[] selected = collector == null ? null : collector.GetObjects();
+        if (selected == null || selected.Length == 0) selected = directSelection();
+        if (selected != null) members.AddRange(selected);
+        var result = new List<Curve>();
+        var visited = new HashSet<Tag>();
+        for (int i=0; i<members.Count; i++)
+        {
+            var obj = members[i];
+            if (obj == null || !visited.Add(obj.Tag)) continue;
+            var group = obj as ScCollector;
+            if (group != null) { members.AddRange(group.GetObjects()); continue; }
+            var section = obj as Section;
+            if (section != null)
+            {
+                NXObject[] curves; section.EvaluateAndAskOutputEntities(out curves);
+                if (curves != null) members.AddRange(curves);
+                continue;
+            }
+            var curve = obj as Curve;
+            if (curve == null || curve.IsOccurrence || curve.OwningPart == null || curve.OwningPart.Tag != part.Tag)
+                throw new InvalidOperationException("Выберите кривые или элементы эскиза рабочей детали.");
+            result.Add(curve);
+        }
+        return result;
+    }
+}
+
+internal sealed class PlaneUI : NxPicker
+{
     private object block, hint, repeat;
     private readonly Part part;
     private readonly UFSession uf;
@@ -3263,32 +3704,11 @@ internal sealed class PlaneUI : IDisposable
     private string methodName;
     private double? offset;
 
-    internal PlaneUI(Part work, UFSession api, string caption, PlaneOptions settings)
+    internal PlaneUI(Part work, UFSession api, string caption, PlaneOptions settings) : base(caption)
     {
         part = work; uf = api; title = caption; options = settings;
         mmPerUnit = part.PartUnits == BasePart.Units.Inches ? 25.4 : 1.0;
         if (options.LastMethod == "Distance" && options.OffsetMm.HasValue) previous = options.OffsetMm.Value / mmPerUnit;
-        Type uiType = Assembly.Load("NXOpenUI").GetType("NXOpen.UI", true);
-        object ui = uiType.GetMethod("GetUI", Type.EmptyTypes).Invoke(null, null);
-        dialog = Call(ui, "CreateSnapDialog", title);
-    }
-
-    private static object Call(object instance, string name, params object[] args)
-    {
-        return instance.GetType().InvokeMember(name, BindingFlags.Public|BindingFlags.Instance|BindingFlags.InvokeMethod, null, instance, args);
-    }
-    private static void Set(object instance, string name, object value)
-    {
-        instance.GetType().GetProperty(name).SetValue(instance, value, null);
-    }
-    private void On(string method, string callback)
-    {
-        var registration = dialog.GetType().GetMethod(method);
-        var callbackType = registration.GetParameters()[0].ParameterType;
-        var function = GetType().GetMethod(callback, BindingFlags.NonPublic|BindingFlags.Instance);
-        var handler = Delegate.CreateDelegate(callbackType, this, function);
-        handlers.Add(handler);
-        registration.Invoke(dialog, new object[] {handler});
     }
 
     internal PlanarBoundaryPlane Open()
@@ -3299,9 +3719,7 @@ internal sealed class PlaneUI : IDisposable
         On("AddInitializeHandler","Initialize");
         On("AddOkHandler","Confirm");
         if (previous.HasValue) On("AddUpdateHandler","Update");
-        MethodInfo launch = dialog.GetType().GetMethod("LaunchInDialogMode");
-        var edit = Enum.Parse(launch.GetParameters()[0].ParameterType, "Edit");
-        string result = launch.Invoke(dialog, new object[] {edit}).ToString();
+        string result = Launch();
         if (callbackError != null) throw new InvalidOperationException("Конструктор плоскости NX: " + callbackError.Message, callbackError);
         if (result == "Cancel" || result == "Back") return null;
         if (result != "Ok" || selected == null) throw new InvalidOperationException("NX не подтвердил плоскость: " + result);
@@ -3382,7 +3800,6 @@ internal sealed class PlaneUI : IDisposable
         catch (Exception e) { callbackError=e; }
         return 0;
     }
-    public void Dispose() { ((IDisposable)dialog).Dispose(); GC.KeepAlive(handlers); }
 }
 
 internal static class PatternChains

@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-08 — PATTERN_CURVE V1.01
+
+The first buttons are available as soon as the window opens. Pick an operation, curves, points or a plane while WebView2 starts. The operation list loads on demand. The circular close button, lavender hover states and keyboard focus match Export DXF. In the NX selection bar, pick individual, connected, tangent or feature curves. Cancelling or confirming an empty selection keeps the previous set. [Details](docs/en/pattern-curve.md#latest-release).
+
 ## 2026-12-08 — DXF export V1.16
 
 Fixed the error after pressing **OK** in “По кривым…” when NX returned the selected edges and curves through the dialog without a separate model collector. For chains and face edges, the script uses the members returned by NX and counts each edge or curve once. An empty selection leaves you on the same step and keeps any previous set. [Details](docs/en/export-dxf.md#latest-release).

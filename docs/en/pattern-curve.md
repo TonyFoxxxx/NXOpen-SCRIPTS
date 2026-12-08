@@ -4,12 +4,12 @@
 
 ## Latest release
 
-**V1 · 2026-12-08.** The first release patterns curves from three points and adds the original contour and its copies to CAM boundaries. One SmartBook window styled after Export DXF V1.14 displays the settings, instructions for the current pick and the run report. Drag an edge or corner to resize. The panel remembers its size on this PC.
+**V1.01 · 2026-12-08.** The first buttons are available as soon as the window opens. Pick an operation, curves, points or a plane while WebView2 starts. The operation list loads on demand. The circular close button, lavender hover states and keyboard focus match Export DXF. In the NX selection bar, pick individual, connected, tangent or feature curves. Cancelling or confirming an empty selection keeps the previous set.
 
 ## Using the journal
 
 1. In NX Manufacturing, select an operation in the Operation Navigator and launch **PATTERN_CURVE**. You can also choose the operation in the panel. Install it through the **NX_Update_Scripts** new-scripts filter or download the journal directly. [Journal file](../../scripts/PATTERN_CURVE.cs)
-2. Click **Выбрать кривые** (select curves), pick a curve or the segments of a contour in the work part and confirm in NX. Connected segments form a chain. Separate contours become separate boundaries.
+2. Click **Выбрать кривые**. In the NX selection bar open **Single Curve** to choose **Connected Curves**, **Tangent Curves** or **Feature Curves**. Select the source curves in the work part and confirm with **OK**. Separate contours become separate boundaries.
 3. Click **Указать начало** (pick origin). Pick the common origin, the next position along X and the next position along Y. NX point snaps include arc centres and curve endpoints. Each point has its own button for changing it. Cancelling a pick keeps the previous coordinates.
 4. Enter the total number of positions on each axis including the original. **4 × 3** gives 12 positions, the original and 11 copies. **1 × 3** forms a row along Y. A direction with a count of one needs no step point. **1 × 1** assigns just the source geometry.
 5. Use automatic boundary planes or click **Выбрать плоскость** (choose plane). The native **Plane Dialog** includes Inferred, At Distance, At Angle, Bisector and other NX methods. Reopening the picker in the same panel lets you reuse the last confirmed distance. **Авто** restores automatic mode.

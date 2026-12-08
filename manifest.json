@@ -81,9 +81,9 @@
       "id": "PATTERN_CURVE",
       "name": "PATTERN_CURVE",
       "file": "PATTERN_CURVE.cs",
-      "version": "V1",
+      "version": "V1.01",
       "path": "scripts/PATTERN_CURVE.cs",
-      "sha256": "dc86fff584fa6fd631b7466e9ac7271f45e333af79687d5e2ce1d9d286d40705",
+      "sha256": "83e62956e8f501f055456dac434053cd23cc563829029f9407e9ddeb7a8a5621",
       "description": "Массив по трём точкам с добавлением кривых в Part Boundaries, Blank Boundaries или оба набора."
     },
     {
