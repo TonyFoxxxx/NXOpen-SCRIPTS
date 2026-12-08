@@ -6,7 +6,7 @@ Script: [NX_Export_Current_View_To_DXF.cs](../../scripts/NX_Export_Current_View_
 
 ## Latest release
 
-**V1.15 · 2026-12-08.** “По кривым…” now opens the native NX curve-rule menu. The first screen accepts clicks while WebView2 starts; no button is selected on entry. The close button is circular. Use the Selection Bar to switch from a single curve to a chain, tangent curves, face or body edges, or a region boundary. Confirm with OK to export the unique edges and curves evaluated by NX. Tab still shows keyboard focus. The saved window size and the selected filename are preserved.
+**V1.16 · 2026-12-08.** Fixed the error after pressing **OK** in “По кривым…” when NX returned the selected edges and curves through the dialog without a separate model collector. For chains and face edges, the script uses the members returned by NX and counts each edge or curve once. An empty selection leaves you on the same step and keeps any previous set.
 
 Requires the **Microsoft Edge WebView2 Runtime for x64** ([Microsoft installer](https://developer.microsoft.com/microsoft-edge/webview2/)). The journal works offline. HTML and styles are embedded in C#; it creates no HTML file and opens no external browser. On first use it installs the bundled Microsoft loader in a permanent per-user directory; WebView2 maintains its own profile. Both are under `%LOCALAPPDATA%\NXOpen-Scripts\DXF`. Only the export result belongs in the project directory. If the Runtime is unavailable, NX reports the cause without starting the export.
 
@@ -28,7 +28,7 @@ Requires the **Microsoft Edge WebView2 Runtime for x64** ([Microsoft installer](
 
 All modes use orthographic projection at 1:1 in part units. Nesting is classified on a common plane within model tolerance; the translator receives NX curves. No temporary bounded-plane fill or 402-segment limit is involved. A chain that does not close within tolerance is rejected.
 
-**Selection rules on the NX toolbar:** Single Curve, Connected Curves, Tangent Curves, Feature Curves, Face Edges, Outer Edges of Faces, Rib Top Face Edges, Sheet Edges, Body Edges and Region Boundary Curves. The picker stays active while you change rules. Availability depends on the selected geometry. The direction of projection is still the previously chosen face normal or current view. To change an existing set, click **«Изменить выбор в NX…»**; Cancel keeps the previous set.
+**Selection rules on the NX toolbar:** Single Curve, Connected Curves, Tangent Curves, Feature Curves, Face Edges, Outer Edges of Faces, Rib Top Face Edges, Sheet Edges, Body Edges and Region Boundary Curves. The picker stays active while you change rules. Availability depends on the selected geometry. The direction of projection is still the previously chosen face normal or current view. To change an existing set, click **«Изменить выбор в NX…»**; Canceling or confirming an empty selection keeps the previous set. After a successful pick, check the displayed count before exporting.
 
 ## Choosing a DXF revision
 

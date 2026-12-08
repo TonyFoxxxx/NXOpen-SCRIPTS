@@ -1,5 +1,5 @@
 // Экспорт DXF
-// SCRIPT_VERSION: V1.15
+// SCRIPT_VERSION: V1.16
 // Рабочий файл: NX_Export_Current_View_To_DXF.cs
 // Siemens NX / Designcenter • Windows • Alt+F8
 // Ортогональная проекция по плоской грани или текущему виду; масштаб 1:1.
@@ -20,7 +20,7 @@ using NXOpen.Preferences;
 
 public class NX_Export_Current_View_To_DXF
 {
-    private const string SCRIPT_VERSION = "V1.15";
+    private const string SCRIPT_VERSION = "V1.16";
     private static readonly string Title = "Экспорт DXF — " + SCRIPT_VERSION + " — "
         + Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
     private enum ExportMode { Cancel, VisibleEdges, OuterContour, SelectedCurves }
@@ -188,9 +188,8 @@ public class NX_Export_Current_View_To_DXF
                 if (action == 2) return null;
                 if (action == 4)
                 {
-                    NXObject[] picked = PickCurves(ui);
-                    if (picked == null) { hint = "Выбор кривых отменён. Можно повторить его или выбрать вид."; continue; }
-                    choices.Curves = picked; choices.Mode = ExportMode.SelectedCurves;
+                    if (!TryUpdateCurveSelection(ui, ref choices.Curves, out hint)) continue;
+                    choices.Mode = ExportMode.SelectedCurves;
                     choices.PlaneFace = null; // The shortcut projects onto the current view.
                 }
                 else if (action == 1)
@@ -221,11 +220,7 @@ public class NX_Export_Current_View_To_DXF
             if (next == 3) { onSurfacePage = true; hint = ""; continue; }
             if (next == 4 || (choices.Mode == ExportMode.SelectedCurves && choices.Curves.Length == 0))
             {
-                NXObject[] picked = PickCurves(ui);
-                if (picked != null) choices.Curves = picked;
-                hint = picked != null ? "" : choices.Curves.Length == 0
-                    ? "Кривые не выбраны. Повторите выбор в NX или смените режим."
-                    : "Выбор отменён. Прежний набор сохранён.";
+                TryUpdateCurveSelection(ui, ref choices.Curves, out hint);
                 continue;
             }
             string error;
@@ -245,6 +240,47 @@ public class NX_Export_Current_View_To_DXF
         Single=1, Connected=2, Tangent=4, FaceEdges=8, BodyEdges=16, SheetEdges=32,
         FeatureCurves=64, RegionBoundary=2048, OuterEdgesOfFaces=8192, RibTopFaceEdges=16384
     }
+
+    private static bool TryUpdateCurveSelection(UI ui, ref NXObject[] selected, out string hint)
+    {
+        NXObject[] picked = PickCurves(ui);
+        if (picked == null || picked.Length == 0)
+        {
+            hint = picked == null ? "Выбор кривых отменён."
+                : "Кривые не выбраны. Повторите выбор: укажите геометрию в NX и нажмите ОК.";
+            if (selected != null && selected.Length > 0) hint += " Прежний набор сохранён.";
+            return false;
+        }
+        selected = picked;
+        hint = "";
+        return true;
+    }
+
+    private static NXObject[] ReadPickedCurves(NXOpen.BlockStyler.CurveCollector block)
+    {
+        // A standalone UI block can own the selection without an associated model collector.
+        ScCollector collector = null;
+        try { collector = block.GetCollectorObjectOfCurveCollector(); }
+        catch (NXException) { /* The block selection is still available through GetSelectedObjects. */ }
+
+        // When NX supplies an evaluated rule, keep all of its members rather than just a seed.
+        // An error evaluating a bound collector must not silently degrade to a partial selection.
+        TaggedObject[] items = collector == null ? null : collector.GetObjects();
+        if (items == null || items.Length == 0) items = block.GetSelectedObjects();
+        if (items == null) return new NXObject[0];
+
+        var curves = new List<NXObject>();
+        var seen = new HashSet<Tag>();
+        foreach (TaggedObject item in items)
+        {
+            NXObject obj = item as NXObject;
+            if (!(obj is Edge || obj is Curve))
+                throw new InvalidOperationException("Правило NX вернуло объект, который не является ребром или кривой.");
+            if (seen.Add(obj.Tag)) curves.Add(obj); // Preserve assembly occurrence tags and selection order.
+        }
+        return curves.ToArray();
+    }
+
     private static NXObject[] PickCurves(UI ui)
     {
         Neo.Suspend(); // Pick in the NX model on the UI thread; NX owns highlighting and rule evaluation.
@@ -270,20 +306,8 @@ public class NX_Export_Current_View_To_DXF
                 }catch(Exception ex){failure=ex;}
             });
             dialog.AddOkHandler(delegate {
-                if(failure==null)try{
-                    // Read the evaluated membership while the block is alive. The clicked seed alone
-                    // is not the result for a chain, face, body or region. Preserve occurrence tags.
-                    ScCollector collector=block.GetCollectorObjectOfCurveCollector();
-                    if(collector==null)throw new InvalidOperationException("NX не вернул набор кривых для выбранного правила.");
-                    var curves=new List<NXObject>();var seen=new HashSet<Tag>();
-                    foreach(TaggedObject item in collector.GetObjects()){
-                        NXObject obj=item as NXObject;
-                        if(!(obj is Edge||obj is Curve))throw new InvalidOperationException("Правило NX вернуло объект, который не является ребром или кривой.");
-                        if(seen.Add(obj.Tag))curves.Add(obj);
-                    }
-                    if(curves.Count==0)throw new InvalidOperationException("По выбранному правилу NX не нашёл кривых или рёбер.");
-                    result=curves.ToArray();
-                }catch(Exception ex){failure=ex;}
+                if(failure==null)try{result=ReadPickedCurves(block);} // Snapshot while the NX selection block is alive.
+                catch(Exception ex){failure=ex;}
                 return 0;
             });
             var response=dialog.LaunchInDialogMode(NXOpen.BlockStyler.BlockDialog.DialogMode.Edit);

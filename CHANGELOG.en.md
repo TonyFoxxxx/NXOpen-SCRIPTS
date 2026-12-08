@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-08 — DXF export V1.16
+
+Fixed the error after pressing **OK** in “По кривым…” when NX returned the selected edges and curves through the dialog without a separate model collector. For chains and face edges, the script uses the members returned by NX and counts each edge or curve once. An empty selection leaves you on the same step and keeps any previous set. [Details](docs/en/export-dxf.md#latest-release).
+
 ## 2026-12-08 — DXF export V1.15
 
 “По кривым…” now opens the native NX curve-rule menu. The first screen accepts clicks while WebView2 starts; no button is selected on entry. The close button is circular. Use the Selection Bar to switch from a single curve to a chain, tangent curves, face or body edges, or a region boundary. Confirm with OK to export the unique edges and curves evaluated by NX. Tab still shows keyboard focus. The saved window size and the selected filename are preserved. [Details](docs/en/export-dxf.md#latest-release).
