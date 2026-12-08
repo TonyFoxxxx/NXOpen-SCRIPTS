@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-09 — PATTERN_CURVE V1.02
+
+Windows draws the complete panel at startup. Clicking an X or Y count selects the whole number. The operation list has a vector chevron. The panel hides while you pick curves, points or a plane, and checkmarks identify confirmed picks. The plane button opens the NX plane constructor directly. Part and Blank have independent ON/TANTO settings. Applying closes the setup panel and opens a matching report window with a copy button. [Details](docs/en/pattern-curve.md#latest-release).
+
 ## 2026-12-08 — PATTERN_CURVE V1.01
 
 The first buttons are available as soon as the window opens. Pick an operation, curves, points or a plane while WebView2 starts. The operation list loads on demand. The circular close button, lavender hover states and keyboard focus match Export DXF. In the NX selection bar, pick individual, connected, tangent or feature curves. Cancelling or confirming an empty selection keeps the previous set. [Details](docs/en/pattern-curve.md#latest-release).
