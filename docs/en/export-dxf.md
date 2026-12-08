@@ -6,7 +6,7 @@ Script: [NX_Export_Current_View_To_DXF.cs](../../scripts/NX_Export_Current_View_
 
 ## Latest release
 
-**V1.12 · 2026-12-08.** The NX export dialogs now render real HTML/CSS in WebView2. The first page gives two instructions for picking a face; the native NX prompt repeats the instruction during selection. Buttons, the revision list, filename field, overwrite confirmation and reports share the SmartBook Neo theme. Click a year or use arrows and Enter; Escape dismisses the list without changing it. Face picking remains native to NX.
+**V1.13 · 2026-12-08.** Fixed the “Journal syntax error” reported when starting V1.12 in Designcenter 2606. The HTML dialog no longer requires extra .NET assembly references or preview C# features. The HTML dialog passes filenames and text directly as Unicode. The journal uses the same WebView2 loader and verifies its SHA-256 with Windows. The interface, supported DXF revisions, output paths and background translation are unchanged.
 
 Requires the **Microsoft Edge WebView2 Runtime for x64** ([Microsoft installer](https://developer.microsoft.com/microsoft-edge/webview2/)). The journal works offline. HTML and styles are embedded in C#; it creates no HTML file and opens no external browser. On first use it installs the bundled Microsoft loader in a permanent per-user directory; WebView2 maintains its own profile. Both are under `%LOCALAPPDATA%\NXOpen-Scripts\DXF`. Only the export result belongs in the project directory. If the Runtime is unavailable, NX reports the cause without starting the export.
 

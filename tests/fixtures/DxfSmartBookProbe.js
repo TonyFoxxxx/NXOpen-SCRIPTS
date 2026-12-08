@@ -12,7 +12,7 @@ setTimeout(()=>{try{
   expect(q('#pop').hidden&&q('#current').textContent===orig,'Escape keeps previous format');
   trigger.click();q('#item1').click();expect(q('#current').textContent.includes('R13'),'pointer choice');
   trigger.click();press('End');press('Enter');expect(q('#current').textContent.includes('2018'),'keyboard choice');
-  q('[data-mode-id=selection]').click();edit.value='Фреза | A & Б';
+  q('[data-mode-id=selection]').click();edit.value='Фреза %2F + Б | A || 🔩';
   edit.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:30,clientY:60}));
   expect(q('#pop').getAttribute('role')==='menu'&&q('#pop').children.length===6,'edit context menu');press('Escape');
   q('[data-act=go]').click();

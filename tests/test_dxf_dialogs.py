@@ -10,6 +10,17 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class DxfDialogTests(unittest.TestCase):
+    def test_release_contains_the_pinned_loader(self):
+        # Verify delivery independently of the Windows loader cache and of the hash in the journal.
+        import base64
+        import hashlib
+        import re
+        source = (ROOT / 'scripts/NX_Export_Current_View_To_DXF.cs').read_text(encoding='utf-8-sig')
+        encoded = source.split('private const string LoaderBase64=', 1)[1].split(';', 1)[0]
+        data = base64.b64decode(''.join(re.findall(r'"([A-Za-z0-9+/=]+)"', encoded)), validate=True)
+        self.assertEqual(hashlib.sha256(data).hexdigest(),
+                         '462b36fd1be6ca9f7563466a89e57c41ef4a4def3e0a84fa885d203aea4a3aaf')
+
     def test_html_controls_and_webview_messages(self):
         source = (ROOT / 'scripts/NX_Export_Current_View_To_DXF.cs').read_text(encoding='utf-8-sig')
         def section(start, end):

@@ -27,7 +27,7 @@ public partial class Journal
                 {Console.WriteLine("WebView2 controller cannot attach to an alternate Win32 desktop; the hosted WebView2 fixture runs separately.");return 77;}
                 throw;}
             Need(Neo.Settings(IntPtr.Zero,"Текущий вид",2,formats,ref index,ref mode,ref name,"")==1,"HTML settings and popup");
-            Need(index==formats.Count-1&&name=="Фреза | A & Б"&&mode==ExportMode.SelectedCurves,"committed browser message");
+            Need(index==formats.Count-1&&name=="Фреза %2F + Б | A || 🔩"&&mode==ExportMode.SelectedCurves,"committed browser message");
             Need(!Neo.Confirm(IntPtr.Zero,"C:\\Контроль.dxf"),"cancel never overwrites");
             Neo.Report(IntPtr.Zero,"Диагностика","Проверка HTML",true);
             Console.WriteLine("WebView2 host and HTML bridge checks passed");

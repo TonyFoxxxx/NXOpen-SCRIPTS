@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-08 — DXF export V1.13
+
+Fixed the “Journal syntax error” reported when starting V1.12 in Designcenter 2606. The HTML dialog no longer requires extra .NET assembly references or preview C# features. The HTML dialog passes filenames and text directly as Unicode. The journal uses the same WebView2 loader and verifies its SHA-256 with Windows. The interface, supported DXF revisions, output paths and background translation are unchanged. [Details](docs/en/export-dxf.md#latest-release).
+
 ## 2026-12-08 — DXF export V1.12
 
 The NX export dialogs now render real HTML/CSS in WebView2. The first page gives two instructions for picking a face; the native NX prompt repeats the instruction during selection. Buttons, the revision list, filename field, overwrite confirmation and reports share the SmartBook Neo theme. Click a year or use arrows and Enter; Escape dismisses the list without changing it. Face picking remains native to NX. [Details](docs/en/export-dxf.md#latest-release).
