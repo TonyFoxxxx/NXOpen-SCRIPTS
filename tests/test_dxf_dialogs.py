@@ -30,7 +30,7 @@ class DxfDialogTests(unittest.TestCase):
                 + 'class DxfdwgCreator { public enum AutoCADRevisionOptions '
                   '{R12,R13,R14,R2000,R2004,R2005,R2007,R2010,R2013,R2018} }\n'
                 + section('    private sealed class DxfFormat', '    private sealed class ExportChoices')
-                + section('    // SmartBook Neo: each dialog', '    private static string NormalizeFilename') + '}\n')
+                + section('    // SmartBook Neo: one NX-owned', '    private static string NormalizeFilename') + '}\n')
         with tempfile.TemporaryDirectory(prefix='nx-dxf-dialog-') as tmp:
             wd = Path(tmp)
             (wd / 'Core.cs').write_text(core, encoding='utf-8')
@@ -53,6 +53,9 @@ class DxfDialogTests(unittest.TestCase):
                 run = [dotnet, str(wd / 'bin/Debug/net8.0/Check.dll')]
             # Test-only DOM actions execute AFTER the production page starts. They cannot enter the shipped journal.
             probe = (ROOT / 'tests/fixtures/DxfSmartBookProbe.js').read_text(encoding='utf-8')
+            # Do not read or alter a real NX user's window preference or browser profile.
+            core = core.replace('Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)',
+                                'Environment.CurrentDirectory')
             core = core.replace('</script></body></html>', probe.replace(chr(34), chr(34)*2) + '\n</script></body></html>')
             (wd / 'Core.cs').write_text(core, encoding='utf-8')
             for cmd in (build, run):
