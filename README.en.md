@@ -29,7 +29,7 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 | [NX_Delete_Empty_Tools.cs](scripts/NX_Delete_Empty_Tools.cs) | V1 | Delete empty CAM tools without operations, with a preview and one undo step. | [All features](docs/en/delete-empty-tools.md) |
 | [NX_ESKD_Format_GOST_A.cs](scripts/NX_ESKD_Format_GOST_A.cs) | V1.47 | ESKD drawing borders, title blocks and annotation formatting. | [All features](docs/en/eskd.md) |
 | [NX_Export_Drawing_To_PDF.cs](scripts/NX_Export_Drawing_To_PDF.cs) | V1.13 | Export the current sheet to PDF with adjustable line weights. | [All features](docs/en/export-pdf.md) |
-| [NX_Export_Current_View_To_DXF.cs](scripts/NX_Export_Current_View_To_DXF.cs) | V1.10 | Export a 1:1 projection normal to a face or from the current view: visible edges, exterior outlines or selected curves; selectable DXF revision. | [All features](docs/en/export-dxf.md) |
+| [NX_Export_Current_View_To_DXF.cs](scripts/NX_Export_Current_View_To_DXF.cs) | V1.11 | Export a 1:1 projection normal to a face or from the current view: visible edges, exterior outlines or selected curves; selectable DXF revision. | [All features](docs/en/export-dxf.md) |
 | [NX_Rename_Assemblies.cs](scripts/NX_Rename_Assemblies.cs) | V1.05 | Rename part and assembly files and update component references. | [All features](docs/en/rename-assemblies.md) |
 | [NX_Save_Project_And_Archive.py](scripts/NX_Save_Project_And_Archive.py) | V1 | Save the work-part PRT and replace one sibling ZIP without temporary files. | [All features](docs/en/save-project-archive.md) |
 | [NX_Open_Project_Folder.cs](scripts/NX_Open_Project_Folder.cs) | V1.01 | Open the current PRT folder in Windows Explorer. | [All features](docs/en/open-project-folder.md) |
@@ -39,7 +39,11 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 
 Each guide covers features, use, settings, output files and limitations. See the [changelog](CHANGELOG.en.md) for release history.
 
-### Latest update — DXF export V1.10 · 2026-12-08
+### Latest update — DXF export V1.11 · 2026-12-08
+
+The dialogs, filename field and open menus now use SmartBook Neo styling. The DXF revision list marks the selected year and supports both mouse and keyboard. [Details](docs/en/export-dxf.md#latest-release).
+
+### Also released — DXF export V1.10 · 2026-12-08
 
 Export buttons are white at rest and turn light lavender on hover. Antialiased corners retain straight sides. A check mark identifies the selected mode. [Details](docs/en/export-dxf.md#latest-release).
 

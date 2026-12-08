@@ -1,5 +1,5 @@
 // Экспорт DXF
-// SCRIPT_VERSION: V1.10
+// SCRIPT_VERSION: V1.11
 // Рабочий файл: NX_Export_Current_View_To_DXF.cs
 // Siemens NX / Designcenter • Windows • Alt+F8
 // Ортогональная проекция по плоской грани или текущему виду; масштаб 1:1.
@@ -20,7 +20,7 @@ using NXOpen.Preferences;
 
 public class NX_Export_Current_View_To_DXF
 {
-    private const string SCRIPT_VERSION = "V1.10";
+    private const string SCRIPT_VERSION = "V1.11";
     private static readonly string Title = "Экспорт DXF — " + SCRIPT_VERSION + " — "
         + Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
     private enum ExportMode { Cancel, VisibleEdges, OuterContour, SelectedCurves }
@@ -278,15 +278,17 @@ public class NX_Export_Current_View_To_DXF
         private readonly ushort[] outer, inner;
         private readonly bool choice;
         private List<MarkPixel> mark;
-        private int lastState = -1;
+        private bool cached, lastMark;
+        private int lastBg, lastFill, lastBorder, lastInk;
         private struct MarkPixel { internal int Index, Weight; }
 
-        internal ButtonSkin(int width, int height, int dpi, bool isChoice)
+        internal ButtonSkin(int width, int height, int dpi, bool isChoice) : this(width,height,dpi,isChoice,12) {}
+        internal ButtonSkin(int width, int height, int dpi, bool isChoice, double logicalRadius)
         {
             if (width <= 0 || height <= 0 || dpi <= 0) throw new ArgumentOutOfRangeException("button size");
             Width = width; Height = height; Dpi = dpi; choice = isChoice; scale = dpi / 96.0;
-            // 12 logical pixels at most, also capped at 30%: both ends keep a straight vertical side.
-            double radius = Math.Min(12 * scale, Math.Min(width,height) * 0.30);
+            // Radius is capped at 30% of the short side: both ends keep a straight vertical side.
+            double radius = Math.Min(logicalRadius * scale, Math.Min(width,height) * 0.30);
             double border = Math.Min(scale, Math.Min(width,height) * 0.25);
             int size = (int)Math.Ceiling(Math.Max(radius,border)) + 1;
             int tw = Math.Min((width+1)/2,size), th = Math.Min((height+1)/2,size);
@@ -358,13 +360,17 @@ public class NX_Export_Current_View_To_DXF
 
         internal int[] Render(bool hot, bool down, bool selected)
         {
-            selected=choice&&selected;
-            int state=(hot?1:0)|(down?2:0)|(selected?4:0);
-            if(state==lastState)return pixels;
             int fill=hot?(down?PressFill:HotFill):(down?0xEEEEEF:RestFill);
             int border=hot?(down?PressBorder:HotBorder):RestBorder;
+            return Palette(Canvas,fill,border,selected,hot?HoverInk:Ink);
+        }
+
+        internal int[] Palette(int background,int fill,int border,bool selected,int text)
+        {
+            selected=choice&&selected;
+            if(cached&&background==lastBg&&fill==lastFill&&border==lastBorder&&selected==lastMark&&text==lastInk)return pixels;
             for(int i=0;i<tile.Length;i++)
-                tile[i]=Mix(Canvas,border,fill,Full-outer[i],outer[i]-inner[i],inner[i]);
+                tile[i]=Mix(background,border,fill,Full-outer[i],outer[i]-inner[i],inner[i]);
             for(int y=0,p=0;y<Height;y++)
             {
                 int row=rows[y];
@@ -373,189 +379,643 @@ public class NX_Export_Current_View_To_DXF
             if(selected)
             {
                 if(mark==null)mark=MakeMark();
-                int text=hot?HoverInk:Ink;
                 foreach(MarkPixel m in mark)pixels[m.Index]=Mix(pixels[m.Index],text,0,Full-m.Weight,m.Weight,0);
             }
-            lastState=state;
+            cached=true;lastBg=background;lastFill=fill;lastBorder=border;lastMark=selected;lastInk=text;
             return pixels;
         }
     }
 
-    // Modal Win32 dialogs: standard keyboard, combo/edit and NX owner. Templates and
-    // GDI objects live only for the dialog; no WinForms/WPF runtime or resource files.
+    // The dialog, popup, text editing and file verification run in their existing threads.
+    // Only our HWNDs are painted/subclassed. NX's owner and selection dialogs are untouched.
     private sealed class Neo
     {
-        private const uint Static=0x50000000, Button=0x5001000b, Edit=0x50810080, Combo=0x50210003;
-        private const ushort Label=0x82, Push=0x80, Field=0x81, List=0x85;
-        private const int Badge=50, Head=51, Sub=52, Hint=53, Name=60, Year=61, BodyText=62;
+        private const uint Static=0x50000080,Button=0x5001000b,Edit=0x50010180,
+            ReadOnlyEdit=0x50010944;
+        private const ushort Label=0x82, Push=0x80, Field=0x81;
+        private const int Badge=50, Head=51, Sub=52, Hint=53, Name=60, Year=61, BodyText=62,
+            Gloss=65, Chrome=73, CloseX=74,Panel=81,Footer=82,NameFrame=83,ReportFrame=84,Rail=85,Mark=86;
+        private const int Bg=0xF7F6FA, Ink=0x292631, Muted=0x625B70, Accent=0x62517C,
+            Paper=0xFFFFFF, FooterInk=0xF2F0F6, EdgeColor=0xE0DCE7, RimColor=0xCEC9D8,
+            HoverFill=0xEBE7F5, HoverEdge=0xBCAED1;
+        private const uint ApplyDpi=0x8000+14, Tick=17;
         private enum Page { Surface, Settings, Confirm, Report }
         private sealed class Item
         {
-            internal uint Style; internal ushort Class, Id; internal string Caption;
-            internal short X,Y,W,H; internal uint Ex;
-            internal IntPtr Handle; internal ButtonSkin Skin;
+            internal uint Style, Ex; internal ushort Class, Id; internal string Caption;
+            internal short X,Y,W,H; internal IntPtr Handle; internal ButtonSkin Skin;
         }
         private readonly List<Item> items=new List<Item>();
-        private readonly Page page;
-        private readonly string caption;
-        private short width=336, height;
-        private ExportMode mode;
-        private int year;
-        private string name, report;
-        private List<DxfFormat> formats;
+        private readonly Page page; private readonly string caption;
         private readonly Dictionary<int,IntPtr> brushes=new Dictionary<int,IntPtr>();
         private List<IntPtr> fonts=new List<IntPtr>();
-        private IntPtr hTitle,hBody,hSmall,hBold,hKey,hKeyBold,hovered;
-        private UIntPtr hoverTimer;
-        private int dpi=96;
-        private const int Bg=ButtonSkin.Canvas, Ink=ButtonSkin.Ink, Muted=0x625B70, Accent=0x635080, White=0xFFFFFF;
-        // Private messages of this dialog; never posted to the NX owner or its controls.
-        private const uint ApplyDpi=0x8000+14, HoverTick=17;
+        private IntPtr hTitle,hBody,hSmall,hBold,hKey,hKeyBold,hIcons,hovered,window,fly,list,trigger;
+        private int dpi=96,year,railDrag=-1,wheelRemainder;
+        private double dluX,dluY; private int pending,hotRow=-1,flyDrag=-1,flyPage; private bool flyKeys,formatMenu;
+        private string[] options; private bool[] enabled; private int[] verbs; private IntPtr textTarget;
+        private int flyRow,flyPad,flyRail; private const int Fly=95, MenuList=96;
+        private short width=342,height; private string name,report;
+        private ExportMode mode; private List<DxfFormat> formats;
+        private UIntPtr timer; private bool ready;
+        private Exception callbackError;
+        private SubclassProc childProc; // GC-rooted through DialogBox and WM_NCDESTROY of its children.
+        private readonly Frame shell=new Frame(), menuRim=new Frame();
+        private ButtonSkin rowSkin,railSkin,thumbSkin;
+        private bool railHot;
+        private int RailHeight, RailTop, RailThumb, RailPage, RailLines;
         private Neo(Page p,string suffix){page=p;caption=Title+" — "+suffix;}
+        private int Px(double v){return (int)Math.Round(v*dpi/96.0);}
         private void Add(ushort cls,int id,uint style,int x,int y,int w,int h,string text,uint ex)
-        {
-            items.Add(new Item {Class=cls,Id=(ushort)id,Style=style,X=(short)x,Y=(short)y,W=(short)w,H=(short)h,Caption=text,Ex=ex});
-        }
-        private void L(int id,int x,int y,int w,int h,string text)
-        { Add(Label,id,Static|0x80u,x,y,w,h,text,0); } // SS_NOPREFIX: '&' in part names is literal.
-        private void B(int id,int x,int y,int w,int h,string text)
-        { Add(Push,id,Button,x,y,w,h,text,0); }
+        {items.Add(new Item{Class=cls,Id=(ushort)id,Style=style,X=(short)x,Y=(short)y,W=(short)w,H=(short)h,Caption=text,Ex=ex});}
+        private void L(int id,int x,int y,int w,int h,string text){Add(Label,id,Static|(id==Chrome?0x100u:0u),x,y,w,h,text,0);}
+        private void B(int id,int x,int y,int w,int h,string text){Add(Push,id,Button,x,y,w,h,text,0);}
+        private void Tile(int id,int x,int y,int w,int h){Add(Label,id,0x5400000du|((id==NameFrame||id==Rail||id==Mark)?0x100u:0u),x,y,w,h,"",0);}
+        private Item I(int id){return items.Find(delegate(Item a){return a.Id==id;});}
+        private IntPtr H(int id){Item a=I(id);return a==null?IntPtr.Zero:a.Handle;}
         private void Header(string badge,string head,string sub)
-        { L(Badge,14,9,width-28,11,badge); L(Head,13,22,width-26,20,head); L(Sub,14,47,width-28,24,sub); }
-
+        {
+            Tile(Mark,13,9,17,17); L(Chrome,36,12,width-85,13,caption);
+            B(CloseX,width-32,6,20,20,"Закрыть");
+            L(Badge,15,36,width-30,11,badge); L(Head,14,51,width-28,21,head); L(Sub,15,77,width-30,24,sub);
+        }
+        private void Island(int y){Tile(Footer,8,y,width-16,34);height=(short)(y+42);}
         internal static int Surface(IntPtr owner,string note)
         {
-            Neo d=new Neo(Page.Surface,"Поверхность"); d.height=167;
-            d.Header("ПРОЕКЦИЯ     /     01 ИЗ 02", "С какой стороны вывести деталь?",
+            Neo d=new Neo(Page.Surface,"Поверхность");
+            d.Header("ПРОЕКЦИЯ     /     01 ИЗ 02","С какой стороны вывести деталь?",
                 "Нажмите «Выбрать плоскую грань в NX», затем щёлкните по поверхности на модели. DXF будет построен при взгляде прямо на неё.");
-            d.B(1,14,77,197,23,"Выбрать плоскую грань в NX");
-            d.B(3,216,77,106,23,"Текущий вид");
-            d.L(Hint,14,109,308,24,String.IsNullOrEmpty(note) ?
-                "Грань задаёт только направление. Чтобы сохранить ракурс на экране, выберите «Текущий вид»." : note);
-            d.B(2,249,138,73,19,"Отмена");
-            return d.Show(owner);
+            d.Tile(Panel,8,103,326,66);
+            d.B(1,16,110,198,22,"Выбрать плоскую грань в NX");d.B(3,220,110,106,22,"Текущий вид");
+            d.L(Hint,17,140,308,25,String.IsNullOrEmpty(note)?"Грань задаёт только направление. Чтобы сохранить ракурс на экране, выберите «Текущий вид».":note);
+            d.Island(176);d.B(2,249,183,76,20,"Отмена");return d.Show(owner);
         }
-
         internal static int Settings(IntPtr owner,string source,int selected,List<DxfFormat> fs,ref int idx,
             ref ExportMode chosen,ref string filename,string note)
         {
-            Neo d=new Neo(Page.Settings,"Параметры");
-            d.formats=fs; d.year=idx; d.name=filename; d.mode=chosen;
+            Neo d=new Neo(Page.Settings,"Параметры");d.formats=fs;d.year=idx;d.name=filename;d.mode=chosen;
             d.Header("ПАРАМЕТРЫ     /     02 ИЗ 02","Что вывести в DXF?",source+"  ·  Ортогональная проекция 1:1");
-            d.B(10,14,66,308,20,ModeLabel(ExportMode.VisibleEdges));
-            d.B(11,14,89,308,20,ModeLabel(ExportMode.OuterContour));
-            int y=112;
-            if (selected>0) {d.B(12,14,y,308,20,ModeLabel(ExportMode.SelectedCurves)+"  ("+selected+")"); y+=23;}
-            d.L(65,14,y+1,308,14,ModeHint(d.mode)); y+=20;
-            d.L(70,14,y,169,11,"Введите имя файла"); d.L(71,195,y,127,11,"Редакция DXF");
-            d.Add(Field,Name,Edit,14,y+13,174,17,"",0x200);
-            d.Add(List,Year,Combo,195,y+13,127,122,"",0);
-            d.L(Hint,14,y+37,308,26,String.IsNullOrEmpty(note)
-                ? "Для старой стойки попробуйте R12: сплайны будут преобразованы в 2D-полилинии. Расширение .dxf добавится автоматически." : note);
-            d.B(3,14,y+68,101,21,"Сменить вид"); d.B(2,151,y+68,66,21,"Отмена");
-            d.B(1,222,y+68,100,21,"Вывести DXF"); d.height=(short)(y+100);
-            int result=d.Show(owner); idx=d.year; filename=d.name; chosen=d.mode; return result;
+            int extra=selected>0?23:0;
+            d.Tile(Panel,8,96,326,147+extra);
+            d.B(10,16,103,310,20,ModeLabel(ExportMode.VisibleEdges));d.B(11,16,126,310,20,ModeLabel(ExportMode.OuterContour));
+            if(selected>0)d.B(12,16,149,310,20,ModeLabel(ExportMode.SelectedCurves)+"  ("+selected+")");
+            int y=151+extra;d.L(Gloss,18,y,306,17,ModeHint(d.mode));y+=21;
+            d.L(70,17,y,166,11,"Введите имя файла");d.L(71,198,y,125,11,"Редакция DXF");
+            d.Tile(NameFrame,16,y+13,175,23);
+            d.Add(Field,Name,Edit,22,y+17,163,14,"",0);
+            d.B(Year,197,y+13,129,23,fs[idx].Label);
+            d.L(Hint,18,y+42,306,24,String.IsNullOrEmpty(note)?
+                "Для старой стойки попробуйте R12: сплайны будут преобразованы в 2D-полилинии. Расширение .dxf добавится автоматически.":note);
+            int foot=y+78;d.Island(foot);
+            d.B(3,16,foot+7,91,20,"Сменить вид");d.B(2,161,foot+7,62,20,"Отмена");d.B(1,229,foot+7,97,20,"Вывести DXF");
+            int result=d.Show(owner);idx=d.year;filename=d.name;chosen=d.mode;return result;
         }
         private static string ModeHint(ExportMode m)
-        {return m==ExportMode.OuterContour ? "Наружные границы всех видимых тел. Без отверстий и внутренних линий."
-            : m==ExportMode.SelectedCurves ? "В DXF попадут только рёбра и кривые, выделенные до запуска."
-            : "С видимыми отверстиями, уступами и карманами. Скрытые рёбра исключены.";}
-
+        {return m==ExportMode.OuterContour?"Наружные границы всех видимых тел. Без отверстий и внутренних линий.":
+            m==ExportMode.SelectedCurves?"В DXF попадут только рёбра и кривые, выделенные до запуска.":
+            "С видимыми отверстиями, уступами и карманами. Скрытые рёбра исключены.";}
         internal static bool Confirm(IntPtr owner,string path)
         {
-            Neo d=new Neo(Page.Confirm,"Замена файла"); d.height=158;
-            d.Header("ФАЙЛ    /    ПОДТВЕРЖДЕНИЕ","Заменить существующий DXF?","Файл с таким именем уже есть. Можно вернуться и ввести другое имя.");
-            d.report=path; d.Add(Field,BodyText,0x50A10844u,14,70,308,40,"",0x200);
-            d.B(2,112,124,96,21,"Назад"); d.B(1,214,124,108,21,"Заменить"); return d.Show(owner)==1;
+            Neo d=new Neo(Page.Confirm,"Замена файла");
+            d.Header("ФАЙЛ     /     ПОДТВЕРЖДЕНИЕ","Заменить существующий DXF?","Файл с таким именем уже есть. Можно вернуться и ввести другое имя.");
+            d.report=path;d.TextPanel(100,57);d.Island(164);d.B(2,133,171,88,20,"Назад");d.B(1,227,171,99,20,"Заменить");
+            return d.Show(owner)==1;
         }
         internal static void Report(IntPtr owner,string title,string message,bool error)
         {
-            Neo d=new Neo(Page.Report,error ? "Ошибка" : "Результат"); d.height=212; d.width=366;
-            d.Header("ЭКСПОРТ    /    "+(error?"ДИАГНОСТИКА":"РЕЗУЛЬТАТ"),title,
-                error ? "Подробности ниже можно скопировать целиком." : "Сведения о задании и состоянии NX.");
+            Neo d=new Neo(Page.Report,error?"Ошибка":"Результат");d.width=366;
+            d.Header("ЭКСПОРТ     /     "+(error?"ДИАГНОСТИКА":"РЕЗУЛЬТАТ"),title,
+                error?"Подробности ниже можно скопировать целиком.":"Сведения о задании и состоянии NX.");
             d.report=Title+"\r\n"+title+"\r\n\r\n"+message;
-            d.Add(Field,BodyText,0x50A10844u,14,67,338,102,"",0x200); // read-only, multiline, vertical scroll
-            d.B(4,14,180,109,21,"Копировать всё"); d.B(1,267,180,85,21,"Закрыть"); d.Show(owner);
+            d.TextPanel(100,105);d.Island(212);d.B(4,16,219,112,20,"Копировать всё");d.B(1,267,219,83,20,"Закрыть");d.Show(owner);
         }
-
+        private void TextPanel(int y,int h)
+        {
+            Tile(ReportFrame,8,y,width-16,h);
+            Add(Field,BodyText,ReadOnlyEdit,17,y+6,width-40,h-12,"",0); // Keep native wrapping, selection, keyboard and clipboard.
+            Tile(Rail,width-20,y+6,8,h-12);
+        }
         private delegate IntPtr DialogProc(IntPtr hwnd,uint msg,IntPtr w,IntPtr l);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+        private delegate IntPtr SubclassProc(IntPtr hwnd,uint msg,IntPtr w,IntPtr l,UIntPtr id,UIntPtr data);
         private int Show(IntPtr owner)
         {
-            byte[] data=Template(); Exception failure=null;
-            DialogProc callback=delegate(IntPtr hwnd,uint msg,IntPtr w,IntPtr l) {
-                try { return Handle(hwnd,msg,w,l); }
-                catch(Exception ex) { failure=ex; EndDialog(hwnd,(IntPtr)2); return (IntPtr)1; }
+            byte[] data=Template();childProc=Child;
+            DialogProc callback=delegate(IntPtr hwnd,uint msg,IntPtr w,IntPtr l){
+                try{return Handle(hwnd,msg,w,l);}catch(Exception e){if(callbackError==null)callbackError=e;EndDialog(hwnd,(IntPtr)2);return (IntPtr)1;}
             };
-            GCHandle pin=GCHandle.Alloc(data,GCHandleType.Pinned);
-            IntPtr previousDpi=IntPtr.Zero;
+            GCHandle pin=GCHandle.Alloc(data,GCHandleType.Pinned);IntPtr previous=IntPtr.Zero;
             try
             {
-                // Scope DPI awareness to this dialog. Restore the NX thread before picking or export.
-                try { previousDpi=SetThreadDpiAwarenessContext((IntPtr)(-4)); } // Per-monitor V2
-                catch(EntryPointNotFoundException) { }
+                try{previous=SetThreadDpiAwarenessContext((IntPtr)(-4));}catch(EntryPointNotFoundException){}
                 long result=DialogBoxIndirectParamW(IntPtr.Zero,pin.AddrOfPinnedObject(),owner,callback,IntPtr.Zero).ToInt64();
-                int code=Marshal.GetLastWin32Error();
-                if(failure!=null)throw new InvalidOperationException("Ошибка окна: "+failure.Message,failure);
-                if(result<1 || result>3)throw new InvalidOperationException("Не удалось открыть окно Windows (код "+code+").");
+                int err=Marshal.GetLastWin32Error();
+                if(callbackError!=null)throw new InvalidOperationException("Ошибка окна: "+callbackError.Message,callbackError);
+                if(result<1||result>3)throw new InvalidOperationException("Не удалось открыть окно Windows (код "+err+").");
                 return (int)result;
             }
             finally
             {
-                if(previousDpi!=IntPtr.Zero)SetThreadDpiAwarenessContext(previousDpi);
-                GC.KeepAlive(callback); pin.Free();
-                foreach(IntPtr f in fonts)DeleteObject(f);
-                foreach(IntPtr b in brushes.Values)DeleteObject(b);
+                if(previous!=IntPtr.Zero)SetThreadDpiAwarenessContext(previous);
+                menuRim.Dispose();shell.Dispose();
+                foreach(IntPtr f in fonts)DeleteObject(f);foreach(IntPtr b in brushes.Values)DeleteObject(b);
+                GC.KeepAlive(callback);GC.KeepAlive(childProc);pin.Free();
             }
         }
-        private static uint RGB(int v) {return (uint)(((v&255)<<16)|(v&0xff00)|((v>>16)&255));}
+        private static uint RGB(int v){return (uint)(((v&255)<<16)|(v&0xff00)|((v>>16)&255));}
         private IntPtr Brush(int color)
         {
-            IntPtr b;
-            if(!brushes.TryGetValue(color,out b)) {b=CreateSolidBrush(RGB(color)); if(b==IntPtr.Zero)throw new InvalidOperationException("Не удалось создать кисть окна."); brushes[color]=b;}
-            return b;
+            IntPtr b;if(!brushes.TryGetValue(color,out b)){b=CreateSolidBrush(RGB(color));
+                if(b==IntPtr.Zero)throw new InvalidOperationException("Не удалось создать кисть окна.");brushes[color]=b;}return b;
         }
-        private IntPtr Font(int size,int weight,bool underline)
+        private IntPtr Font(int size,int weight,bool underline,string face="Segoe UI")
         {
-            IntPtr f=CreateFontW(-(int)Math.Round(size*dpi/72.0),0,0,0,weight,0,underline?1u:0u,0,1,0,0,5,0,"Segoe UI");
-            if(f!=IntPtr.Zero)fonts.Add(f); return f;
+            IntPtr f=CreateFontW(-(int)Math.Round(size*dpi/72.0),0,0,0,weight,0,underline?1u:0u,0,1,0,0,5,0,face);
+            if(f!=IntPtr.Zero)fonts.Add(f);return f;
         }
-        private void ApplyFonts(IntPtr window)
+        private void ApplyFonts(int next)
         {
-            int next=96;
-            try {uint value=GetDpiForWindow(window);if(value>0)next=(int)value;} catch(EntryPointNotFoundException) { }
-            if(next==dpi && fonts.Count!=0)return;
-            List<IntPtr> previous=fonts; fonts=new List<IntPtr>(); dpi=next;
-            hTitle=Font(15,600,false); hBody=Font(9,400,false); hSmall=Font(8,600,false);
-            hBold=Font(9,600,false); hKey=Font(9,400,true); hKeyBold=Font(9,600,true);
-            foreach(Item a in items)
-            {
-                a.Handle=GetDlgItem(window,a.Id); a.Skin=null;
-                IntPtr f=a.Id==Head?hTitle:a.Id==Badge?hSmall:(a.Id==70||a.Id==71)?hBold:hBody;
-                // On allocation failure keep the original font alive until all child windows are gone.
-                if(f!=IntPtr.Zero)SendMessageW(a.Handle,0x30,f,IntPtr.Zero);
-                InvalidateRect(a.Handle,IntPtr.Zero,false);
+            if(next==dpi&&fonts.Count!=0)return;
+            List<IntPtr> previous=fonts;fonts=new List<IntPtr>();dpi=next;
+            hIcons=Font(9,400,false,"Segoe MDL2 Assets");hTitle=Font(15,600,false);hBody=Font(9,400,false);hSmall=Font(8,600,false);
+            hBold=Font(9,600,false);hKey=Font(9,400,true);hKeyBold=Font(9,600,true);
+            rowSkin=railSkin=thumbSkin=null;
+            foreach(Item a in items){
+                a.Handle=GetDlgItem(window,a.Id);a.Skin=null;
+                IntPtr f=a.Id==Head?hTitle:(a.Id==Badge||a.Id==Chrome)?hSmall:(a.Id==70||a.Id==71)?hBold:hBody;
+                if(f!=IntPtr.Zero)SendMessageW(a.Handle,0x30,f,IntPtr.Zero); InvalidateRect(a.Handle,IntPtr.Zero,false);
             }
-            if(hTitle==IntPtr.Zero || hBody==IntPtr.Zero || hSmall==IntPtr.Zero || hBold==IntPtr.Zero)
-                fonts.AddRange(previous);
+            if(hBody==IntPtr.Zero||hBold==IntPtr.Zero||hTitle==IntPtr.Zero||hSmall==IntPtr.Zero)fonts.AddRange(previous);
             else foreach(IntPtr f in previous)DeleteObject(f);
         }
-
-        private void RefreshHover(IntPtr window)
+        private void Wire(IntPtr h,int id)
         {
-            PixelPoint point; IntPtr next=IntPtr.Zero;
-            if(GetCursorPos(out point))
-            {
-                IntPtr under=WindowFromPoint(point);
-                foreach(Item item in items)
-                    if(item.Class==Push && item.Handle!=IntPtr.Zero && item.Handle==under)
-                    {next=under;break;}
-            }
-            if(hovered==next)return;
-            IntPtr old=hovered; hovered=next;
-            if(old!=IntPtr.Zero)InvalidateRect(old,IntPtr.Zero,false);
-            if(next!=IntPtr.Zero)InvalidateRect(next,IntPtr.Zero,false);
+            if(h==IntPtr.Zero||!SetWindowSubclass(h,childProc,(UIntPtr)(uint)id,UIntPtr.Zero))
+                throw new InvalidOperationException("Не удалось подключить элемент окна ("+id+").");
         }
-
+        private bool IsChoice(int id){return id>=10&&id<=12;}
+        private int ModeId(){return mode==ExportMode.OuterContour?11:mode==ExportMode.SelectedCurves?12:10;}
+        private void Redraw(int id){IntPtr h=H(id);if(h!=IntPtr.Zero)InvalidateRect(h,IntPtr.Zero,false);}
+        private void UpdateMode(){SetWindowTextW(H(Gloss),ModeHint(mode));Redraw(10);Redraw(11);Redraw(12);}
+        private static int TextLength(IntPtr dc,IntPtr f)
+        {
+            Rect r=new Rect();IntPtr old=f==IntPtr.Zero?IntPtr.Zero:SelectObject(dc,f);
+            try{DrawTextW(dc,"Ag",-1,ref r,0x400|32|0x800);return Math.Max(1,r.bottom-r.top);}
+            finally{if(old!=IntPtr.Zero)SelectObject(dc,old);}
+        }
+        private static Rect Bounds(IntPtr h){Rect r;GetWindowRect(h,out r);return r;}
+        private static Rect Client(IntPtr h){Rect r;GetClientRect(h,out r);return r;}
+        private static int Clamp(int x,int low,int high){return Math.Max(low,Math.Min(x,Math.Max(low,high)));}
+        private static Rect Work(IntPtr h)
+        {
+            MonitorData m=new MonitorData();m.Size=Marshal.SizeOf(typeof(MonitorData));
+            if(GetMonitorInfoW(MonitorFromWindow(h,2),ref m))return m.Work;
+            Rect r; if(SystemParametersInfoW(48,0,out r,0))return r;
+            return Bounds(h);
+        }
+        private void Layout(bool first)
+        {
+            IntPtr owner=GetWindow(window,4);Rect orig=Bounds(window),baseClient=Client(window);
+            int device=96;try{uint d=GetDpiForWindow(window);if(d>0)device=(int)d;}catch(EntryPointNotFoundException){}
+            if(first) {dluX=baseClient.W*96.0/(device*width);dluY=baseClient.H*96.0/(device*height);}
+            Rect work=Work(first&&owner!=IntPtr.Zero?owner:window);
+            double scale=Math.Min(device/96.0,Math.Min((work.W-12)/(width*dluX),(work.H-12)/(height*dluY)));
+            if(scale<=0)scale=device/96.0;
+            int w=(int)Math.Round(width*dluX*scale),h=(int)Math.Round(height*dluY*scale);
+            int x=orig.left,y=orig.top;
+            if(first){Rect around=owner==IntPtr.Zero?work:Bounds(owner);x=around.left+(around.W-w)/2;y=around.top+(around.H-h)/2;}
+            x=Clamp(x,work.left,work.right-w);y=Clamp(y,work.top,work.bottom-h);
+            SetWindowPos(window,IntPtr.Zero,x,y,w,h,0x14);
+            ApplyFonts(Math.Max(1,(int)Math.Round(scale*96)));
+            foreach(Item a in items)
+                SetWindowPos(a.Handle,IntPtr.Zero,(int)Math.Round(a.X*dluX*scale),(int)Math.Round(a.Y*dluY*scale),
+                    Math.Max(1,(int)Math.Round(a.W*dluX*scale)),Math.Max(1,(int)Math.Round(a.H*dluY*scale)),0x14);
+            // Decorative siblings paint below the editable/typeable HWND, never over it.
+            foreach(int id in new[]{NameFrame,ReportFrame,Footer,Panel})
+                if(H(id)!=IntPtr.Zero)SetWindowPos(H(id),(IntPtr)1,0,0,0,0,0x13);
+            if(ready)FitShell();
+        }
+        private void FitShell(){if(!ready)return;Rect r=Client(window);shell.Fit(window,r.W,r.H,Px(22),RimColor);}
+        private void StartDrag()
+        {
+            PixelPoint p;if(!GetCursorPos(out p))return;ReleaseCapture();
+            SendMessageW(window,0xa1,(IntPtr)2,Pack(p.X,p.Y)); // Windows' regular move loop
+        }
+        private static IntPtr Pack(int x,int y){return (IntPtr)unchecked((int)((x&0xffff)|((y&0xffff)<<16)));}
+        private static int SX(IntPtr l){return unchecked((short)(l.ToInt64()&65535));}
+        private static int SY(IntPtr l){return unchecked((short)((l.ToInt64()>>16)&65535));}
+        private void RefreshHover()
+        {
+            PixelPoint p;IntPtr next=IntPtr.Zero;
+            if(fly==IntPtr.Zero&&GetCursorPos(out p))next=WindowFromPoint(p);
+            if(next!=hovered){
+                IntPtr old=hovered;hovered=next;
+                foreach(Item a in items)if(a.Class==Push&&(a.Handle==old||a.Handle==next))Redraw(a.Id);
+                if(old==H(Name)||next==H(Name)||old==H(NameFrame)||next==H(NameFrame))Redraw(NameFrame);
+                if(old==H(Rail)||next==H(Rail)){railHot=next==H(Rail);Redraw(Rail);}
+            }
+        }
+        private static void SurfacePixels(IntPtr dc,Rect r,ButtonSkin skin,int[] px)
+        {
+            if(r.W<=0||r.H<=0)return;
+            BitmapHeader data=BitmapHeader.For(r.W,r.H);GCHandle pin=GCHandle.Alloc(px,GCHandleType.Pinned);
+            try{
+                if(SetDIBitsToDevice(dc,r.left,r.top,(uint)r.W,(uint)r.H,0,0,0,(uint)r.H,pin.AddrOfPinnedObject(),ref data,0)==0)
+                    PaintScanlines(dc,r,px,r.W,r.H);
+            }finally{pin.Free();}
+        }
+        private void Plate(IntPtr dc,Rect r,ref ButtonSkin skin,int radius,int surround,int fill,int line)
+        {
+            if(r.W<=0||r.H<=0)return;
+            if(skin==null||skin.Width!=r.W||skin.Height!=r.H||skin.Dpi!=dpi)
+                skin=new ButtonSkin(r.W,r.H,dpi,false,radius);
+            SurfacePixels(dc,r,skin,skin.Palette(surround,fill,line,false,Ink));
+        }
+        private void Text(IntPtr dc,Rect r,string text,IntPtr f,int color,bool centered)
+        {
+            IntPtr prev=f==IntPtr.Zero?IntPtr.Zero:SelectObject(dc,f);
+            try{SetBkMode(dc,1);SetTextColor(dc,RGB(color));DrawTextW(dc,text,-1,ref r,(uint)((centered?1:0)|4|32|0x800|0x8000));}
+            finally{if(prev!=IntPtr.Zero)SelectObject(dc,prev);}
+        }
+        private void Paint(Item a,DrawItem d)
+        {
+            Rect r=d.rect;if(r.W<1||r.H<1)return;
+            int id=a.Id;bool hot=hovered==a.Handle,pressed=(d.state&1)!=0;
+            if(a.Class==Label)
+            {
+                if(id==Rail){PaintRail(d.dc,r);return;}
+                if(id==Mark){
+                    Plate(d.dc,r,ref a.Skin,6,Bg,0xEAE5F1,0xDED8E7);
+                    r.left+=Px(1);Text(d.dc,r,"◇",hBold,Accent,true);return;}
+                int parent=(id==NameFrame)?Paper:Bg;
+                int line=id==NameFrame&&(hot||hovered==H(Name)||GetFocus()==H(Name))?HoverEdge:EdgeColor;
+                Plate(d.dc,r,ref a.Skin,id==NameFrame?10:15,parent,id==Footer?FooterInk:Paper,line);return;
+            }
+            bool choice=IsChoice(id),active=choice&&id==ModeId(),field=id==Year,close=id==CloseX;
+            if(a.Skin==null||a.Skin.Width!=r.W||a.Skin.Height!=r.H||a.Skin.Dpi!=dpi)
+                a.Skin=new ButtonSkin(r.W,r.H,dpi,choice,close?8:field?10:12);
+            bool inFooter=(id==2||id==4||(page==Page.Settings&&(id==3||id==1))||
+                ((page==Page.Report||page==Page.Confirm)&&id==1));
+            int surround=close?Bg:inFooter?FooterInk:Paper;
+            bool point=hot||(field&&formatMenu&&fly!=IntPtr.Zero);
+            bool key=(d.state&0x10)!=0&&(d.state&0x200)==0&&(SendMessageW(window,0x129,IntPtr.Zero,IntPtr.Zero).ToInt64()&1)==0;
+            int fill=point?(pressed?0xDCD3EA:HoverFill):pressed?0xEEEEEF:Paper;
+            int stroke=point?HoverEdge:key?0x8A8391:0xD4D4D7,text=point?ButtonSkin.HoverInk:Ink;
+            SurfacePixels(d.dc,r,a.Skin,a.Skin.Palette(surround,fill,stroke,active,text));
+            if(close){Text(d.dc,r,"\uE8BB",hIcons,text,true);return;}
+            if(field){
+                Rect ar=r;ar.left=ar.right-Px(30);Text(d.dc,ar,fly!=IntPtr.Zero&&formatMenu?"\uE70E":"\uE70D",hIcons,text,true);
+                r.left+=Px(12);r.right-=Px(28);Text(d.dc,r,formats[year].Label,key?hKey:hBody,text,false);return;
+            }
+            if(choice)r.left+=Px(31);
+            Text(d.dc,r,a.Caption,key?(id==1?hKeyBold:hKey):(id==1?hBold:hBody),text,!choice);
+        }
+        private void RefreshRail()
+        {
+            if(H(BodyText)==IntPtr.Zero||!ready)return;
+            IntPtr e=H(BodyText);
+            int n=Math.Max(1,SendMessageW(e,0xba,IntPtr.Zero,IntPtr.Zero).ToInt32()); // EM_GETLINECOUNT
+            int first=Math.Max(0,SendMessageW(e,0xce,IntPtr.Zero,IntPtr.Zero).ToInt32());
+            Rect fmt; SendRect(e,0xb2,IntPtr.Zero,out fmt); // EM_GETRECT
+            IntPtr dc=GetDC(e);int line;
+            try{line=TextLength(dc,hBody);}finally{ReleaseDC(e,dc);}
+            int visible=Math.Max(1,fmt.H/line), h=Client(H(Rail)).H;
+            int thumb=visible>=n?0:Math.Min(h,Math.Max(Px(20),h*visible/n));
+            int top=thumb==0?0:(int)Math.Round((h-thumb)*Clamp(first,0,n-visible)/(double)(n-visible));
+            if(h!=RailHeight||thumb!=RailThumb||top!=RailTop||n!=RailLines||visible!=RailPage){
+                RailHeight=h;RailTop=top;RailThumb=thumb;RailLines=n;RailPage=visible;Redraw(Rail);}
+        }
+        private void PaintRail(IntPtr dc,Rect r)
+        {
+            FillRect(dc,ref r,Brush(Paper));if(RailThumb<=0)return;
+            r.top+=RailTop;r.bottom=r.top+RailThumb;r.left=Math.Max(r.left,r.right-Px(6));r.right-=Px(1);
+            int color=railHot||railDrag>=0?0xB1A2C6:0xCDC7D5;
+            Plate(dc,r,ref thumbSkin,3,Paper,color,color);
+        }
+        private void ScrollText(int lines)
+        {if(lines!=0){SendMessageW(H(BodyText),0xb6,IntPtr.Zero,(IntPtr)lines);RefreshRail();}}
+        private void MoveRail(int y)
+        {
+            if(RailThumb<=0||railDrag<0||RailHeight==RailThumb)return;
+            int line=(int)Math.Round(Clamp(y-railDrag,0,RailHeight-RailThumb)*(double)(RailLines-RailPage)/(RailHeight-RailThumb));
+            ScrollText(line-SendMessageW(H(BodyText),0xce,IntPtr.Zero,IntPtr.Zero).ToInt32());
+        }
+        private static void ScrollWheel(ref int carry,int delta,Action<int> scroll)
+        {carry+=delta;int notches=carry/120;carry-=notches*120;if(notches!=0)scroll(-notches*3);}
+        internal struct FlyLayout
+        {
+            internal int X,Y,W,H,Rows;
+            internal static FlyLayout Place(int l,int t,int r,int b,int al,int at,int ar,int ab,int width,
+                int count,int row,int pad,int gap)
+            {
+                if(count<=0||row<=0||pad<0||b<=t||r<=l)throw new ArgumentException("Некорректные размеры меню.");
+                int below=Math.Max(0,b-ab-gap),above=Math.Max(0,at-t-gap);
+                bool down=below>=count*row+2*pad||below>=above;
+                int room=Math.Max(row+2*pad,down?below:above);
+                int rows=Clamp((room-2*pad)/row,1,count),h=Math.Min(b-t,rows*row+2*pad);
+                int w=Math.Min(width,r-l);
+                return new FlyLayout{X=Clamp(al,l,r-w),Y=Clamp(down?ab+gap:at-gap-h,t,b-h),W=w,H=h,Rows=rows};
+            }
+        }
+        private void OpenFormats(int step)
+        {
+            var names=new string[formats.Count];for(int i=0;i<names.Length;i++)names[i]=formats[i].Label;
+            int pos=Clamp(year+step,0,names.Length-1);
+            OpenFly(H(Year),Bounds(H(Year)),names,null,null,pos,true);
+        }
+        private void OpenText(IntPtr e,IntPtr position)
+        {
+            bool editable=e==H(Name);int len=GetWindowTextLengthW(e),start,finish;
+            GetSelection(e,0xb0,out start,out finish);bool selected=start!=finish;
+            List<string> names=new List<string>();List<bool> state=new List<bool>();List<int> commands=new List<int>();
+            if(editable){names.Add("Отменить ввод");state.Add(SendMessageW(e,0xc6,IntPtr.Zero,IntPtr.Zero)!=IntPtr.Zero);commands.Add(0xc7);
+                names.Add("Вырезать");state.Add(selected);commands.Add(0x300);}
+            names.Add("Копировать");state.Add(selected);commands.Add(0x301);
+            if(editable){names.Add("Вставить");state.Add(IsClipboardFormatAvailable(13)||IsClipboardFormatAvailable(1));commands.Add(0x302);
+                names.Add("Удалить");state.Add(selected);commands.Add(0x303);}
+            names.Add("Выделить всё");state.Add(len>0);commands.Add(0xb1);
+            PixelPoint point=new PixelPoint{X=SX(position),Y=SY(position)};
+            if(position==(IntPtr)(-1)){if(!GetCaretPos(out point))point=new PixelPoint();ClientToScreen(e,ref point);}
+            Rect anchor=new Rect{left=point.X,right=point.X,top=point.Y,bottom=point.Y};
+            OpenFly(e,anchor,names.ToArray(),state.ToArray(),commands.ToArray(),state.FindIndex(delegate(bool v){return v;}),false);
+        }
+        private void OpenFly(IntPtr ownerControl,Rect anchor,string[] values,bool[] allowed,int[] actions,int pos,bool isFormat)
+        {
+            if(fly!=IntPtr.Zero){CloseFly(false,true);return;}
+            trigger=ownerControl;textTarget=isFormat?IntPtr.Zero:ownerControl;
+            formatMenu=isFormat;options=values;enabled=allowed;verbs=actions;hotRow=-1;pending=pos;
+            flyKeys=false;menuPressed=-1;flyDrag=-1;flyWheel=0;prefix="";lastType=0;
+            flyRow=Px(30);flyPad=Px(6);Rect work=Work(ownerControl);
+            int wide=isFormat?Math.Max(Px(174),anchor.W):Px(189);
+            FlyLayout f=FlyLayout.Place(work.left+2,work.top+2,work.right-2,work.bottom-2,
+                anchor.left,anchor.top,anchor.right,anchor.bottom,wide,values.Length,flyRow,flyPad,Px(4));
+            flyPage=f.Rows;flyRail=f.Rows<values.Length?Px(8):0;
+            try
+            {
+                IntPtr instance=GetModuleHandleW(null);
+                fly=CreateWindowExW(0x00000080,"STATIC",caption+" — "+(isFormat?"Редакция DXF":"Текст"),
+                    0x82000000u,f.X,f.Y,f.W,f.H,window,IntPtr.Zero,instance,IntPtr.Zero);
+                if(fly==IntPtr.Zero)throw new InvalidOperationException("Не удалось открыть меню.");
+                Wire(fly,Fly);
+                // LBS_NOTIFY|OWNERDRAWFIXED|HASSTRINGS|NOBORDER|NOINTEGRALHEIGHT. Native listbox,
+                // no system scrollbar; the painted rail drives LB_SETTOPINDEX.
+                list=CreateWindowExW(0,"LISTBOX","",0x50010151u,flyPad,flyPad,f.W-2*flyPad-flyRail,f.H-2*flyPad,
+                    fly,(IntPtr)MenuList,instance,IntPtr.Zero);
+                if(list==IntPtr.Zero)throw new InvalidOperationException("Не удалось создать строки меню.");
+                Wire(list,MenuList);SendMessageW(list,0x30,hBody,IntPtr.Zero);SendMessageW(list,0x1a0,IntPtr.Zero,(IntPtr)flyRow);
+                foreach(string v in values)if(SendText(list,0x180,IntPtr.Zero,v).ToInt64()<0)throw new InvalidOperationException("Windows не добавила строку меню.");
+                SendMessageW(list,0x186,(IntPtr)pending,IntPtr.Zero);
+                if(pending>=0)SendMessageW(list,0x197,(IntPtr)Clamp(pending-flyPage/2,0,values.Length-flyPage),IntPtr.Zero);
+                menuRim.Fit(fly,f.W,f.H,Px(13),RimColor);
+                ShowWindow(fly,5);menuRim.Show(true);SetFocus(list);SetCapture(fly);Redraw(Year);
+            }
+            catch{CloseFly(false,true);throw;}
+        }
+        private bool Can(int index){return index>=0&&options!=null&&index<options.Length&&(enabled==null||enabled[index]);}
+        private void CloseFly(bool commit,bool focus)
+        {
+            if(fly==IntPtr.Zero)return;
+            IntPtr old=fly,back=trigger,edit=textTarget;bool apply=commit&&Can(pending);
+            int index=pending,verb=apply&&verbs!=null?verbs[index]:0;bool revision=formatMenu;
+            fly=IntPtr.Zero;list=IntPtr.Zero;trigger=IntPtr.Zero;flyDrag=-1;hotRow=-1;formatMenu=false;rowSkin=null;
+            if(GetCapture()==old)ReleaseCapture();
+            menuRim.Dispose();DestroyWindow(old);
+            if(focus&&back!=IntPtr.Zero&&IsWindow(back))SetFocus(back);
+            if(apply){
+                if(revision){year=index;I(Year).Caption=formats[year].Label;SetWindowTextW(H(Year),formats[year].Label);}
+                else if(IsWindow(edit)){
+                    if(verb==0xb1)SendMessageW(edit,0xb1,IntPtr.Zero,(IntPtr)(-1));
+                    else SendMessageW(edit,(uint)verb,IntPtr.Zero,IntPtr.Zero);
+                }
+            }
+            options=null;enabled=null;verbs=null;Redraw(Year);Redraw(NameFrame);
+        }
+        private void MoveMenu(int key,string letters)
+        {
+            int next=pending,n=options.Length;
+            if(letters!=null)
+            {
+                // Native-like typeahead: letters/digits of the displayed DXF name.
+                if(!formatMenu)return;
+                long now=System.Diagnostics.Stopwatch.GetTimestamp();
+                if(now-lastType>System.Diagnostics.Stopwatch.Frequency)prefix="";
+                prefix+=letters;lastType=now;
+                for(int pass=0;pass<2;pass++){
+                    for(int i=0;i<n;i++)if(options[i].StartsWith(prefix,StringComparison.OrdinalIgnoreCase))
+                    {next=i;pass=2;break;}
+                    if(pass==0)prefix=letters;
+                }
+            }
+            else
+            {
+                int dir=(key==0x26||key==0x21||key==0x23)?-1:1;
+                if(key==0x24)next=0;else if(key==0x23)next=n-1;
+                else if(key==0x21||key==0x22)next=Clamp(next+dir*flyPage,0,n-1);
+                else next=Clamp(next+dir,0,n-1);
+                while(next>=0&&next<n&&!Can(next))next+=dir;
+            }
+            if(Can(next)){pending=next;flyKeys=true;hotRow=-1;SendMessageW(list,0x186,(IntPtr)next,IntPtr.Zero);InvalidateRect(list,IntPtr.Zero,false);}
+        }
+        private string prefix="";private long lastType;private int flyWheel;
+        private int TopRow(){return list==IntPtr.Zero?0:Math.Max(0,SendMessageW(list,0x18e,IntPtr.Zero,IntPtr.Zero).ToInt32());}
+        private void ScrollMenu(int delta)
+        {
+            if(fly==IntPtr.Zero)return;
+            SendMessageW(list,0x197,(IntPtr)Clamp(TopRow()+delta,0,options.Length-flyPage),IntPtr.Zero);
+            InvalidateRect(list,IntPtr.Zero,false);InvalidateRect(fly,IntPtr.Zero,false);
+        }
+        private void MenuThumb(out int top,out int size,out int h)
+        {
+            h=Math.Max(1,Client(fly).H-2*flyPad);
+            size=Math.Min(h,Math.Max(Px(18),h*flyPage/options.Length));
+            top=flyPad+(int)Math.Round((h-size)*TopRow()/(double)Math.Max(1,options.Length-flyPage));
+        }
+        private void DrawPopup(IntPtr dc)
+        {
+            Rect r=Client(fly);FillRect(dc,ref r,Brush(Paper));
+            if(flyRail!=0){
+                int top,size,h;MenuThumb(out top,out size,out h);
+                Rect thumb=new Rect{left=r.right-flyPad-flyRail+Px(2),right=r.right-flyPad-Px(1),top=top,bottom=top+size};
+                Plate(dc,thumb,ref railSkin,3,Paper,0xC9C1D4,0xC9C1D4);
+            }
+        }
+        private void DrawRow(DrawItem d)
+        {
+            Rect r=d.rect;int i=unchecked((int)d.index);if(i<0||i>=options.Length)return;
+            bool hot=i==hotRow||(flyKeys&&i==pending),ok=Can(i);
+            int bg=hot&&ok?HoverFill:Paper;
+            FillRect(d.dc,ref r,Brush(Paper));
+            if(rowSkin==null||rowSkin.Width!=r.W||rowSkin.Height!=r.H||rowSkin.Dpi!=dpi)
+                rowSkin=new ButtonSkin(r.W,r.H,dpi,formatMenu,8);
+            SurfacePixels(d.dc,r,rowSkin,rowSkin.Palette(Paper,bg,bg,formatMenu&&i==year,hot?Accent:Ink));
+            r.left+=Px(formatMenu?30:12);r.right-=Px(8);
+            Text(d.dc,r,options[i],hBody,ok?(hot?ButtonSkin.HoverInk:Ink):0xA7A3AF,false);
+        }
+        private IntPtr PopupProc(IntPtr hwnd,uint msg,IntPtr w,IntPtr l,int id)
+        {
+            if(fly==IntPtr.Zero)return DefSubclassProc(hwnd,msg,w,l);
+            if(msg==0x87)return (IntPtr)(4|1|2|128); // valid only while open: request arrows, Tab, chars and Enter.
+            if(msg==0x100||msg==0x104){
+                int key=w.ToInt32();
+                if(key==0x73&&msg==0x104&&GetKeyState(0x12)<0){CloseFly(false,false);PostMessageW(window,0x10,IntPtr.Zero,IntPtr.Zero);return IntPtr.Zero;}
+                if(key==0x1b||key==0x73){CloseFly(false,true);return IntPtr.Zero;}
+                if(key==0x0d||key==0x20||(key==0x26&&msg==0x104)){CloseFly(true,true);return IntPtr.Zero;}
+                if(key==9){bool prev=GetKeyState(0x10)<0;CloseFly(false,true);SendMessageW(window,0x28,(IntPtr)(prev?1:0),IntPtr.Zero);return IntPtr.Zero;}
+                if(key==0x26||key==0x28||key==0x21||key==0x22||key==0x23||key==0x24){MoveMenu(key,null);return IntPtr.Zero;}
+            }
+            if(msg==0x102){char ch=(char)w.ToInt32();if(Char.IsLetterOrDigit(ch))MoveMenu(0,ch.ToString());return IntPtr.Zero;}
+            if(msg==0x20a){ScrollWheel(ref flyWheel,SY(w),ScrollMenu);return IntPtr.Zero;}
+            if(msg==0x2c){Marshal.WriteInt32(l,16,flyRow);return (IntPtr)1;}
+            if(msg==0x2b){DrawRow((DrawItem)Marshal.PtrToStructure(l,typeof(DrawItem)));return (IntPtr)1;}
+            if(msg==0x134||msg==0x138){SetBkColor(w,RGB(Paper));return Brush(Paper);}
+            if(id==Fly){
+                if(msg==0xf){PaintInfo ps;IntPtr dc=BeginPaint(hwnd,out ps);try{DrawPopup(dc);}finally{EndPaint(hwnd,ref ps);}return IntPtr.Zero;}
+                if(msg==0x14)return (IntPtr)1;
+                if(msg==0x1c&&w==IntPtr.Zero){CloseFly(false,false);return IntPtr.Zero;}
+                if(msg==0x215&&l!=hwnd){CloseFly(false,false);return IntPtr.Zero;}
+                if(msg==0x8&&l!=list&&l!=hwnd){CloseFly(false,false);return IntPtr.Zero;}
+            }else if(msg==0x8&&l!=fly&&l!=hwnd){CloseFly(false,false);return IntPtr.Zero;}
+            if(msg==0x200||msg==0x201||msg==0x202||msg==0x204||msg==0x207){
+                PixelPoint p=new PixelPoint{X=SX(l),Y=SY(l)};ClientToScreen(hwnd,ref p);ScreenToClient(fly,ref p);
+                Rect r=Client(fly);
+                int row=(p.X>=flyPad&&p.X<r.right-flyPad-flyRail&&p.Y>=flyPad&&p.Y<r.bottom-flyPad)
+                    ?TopRow()+(p.Y-flyPad)/flyRow:-1;
+                if(!Can(row))row=-1;
+                if(msg==0x200){
+                    if(flyDrag>=0){int top,size,h;MenuThumb(out top,out size,out h);
+                        int first=(int)Math.Round(Clamp(p.Y-flyPad-flyDrag,0,h-size)*(double)(options.Length-flyPage)/Math.Max(1,h-size));ScrollMenu(first-TopRow());}
+                    else if(hotRow!=row||flyKeys){hotRow=row;flyKeys=false;InvalidateRect(list,IntPtr.Zero,false);}return IntPtr.Zero;
+                }
+                if(msg==0x202){if(flyDrag>=0){flyDrag=-1;return IntPtr.Zero;}if(menuPressed>=0&&menuPressed==row){pending=row;CloseFly(true,true);}menuPressed=-1;return IntPtr.Zero;}
+                bool outside=p.X<0||p.X>=r.right||p.Y<0||p.Y>=r.bottom;
+                if(outside){CloseFly(false,true);return IntPtr.Zero;}
+                if(msg!=0x201)return IntPtr.Zero;
+                if(row>=0){menuPressed=row;hotRow=row;InvalidateRect(list,IntPtr.Zero,false);}
+                else if(flyRail>0&&p.X>=r.right-flyRail-flyPad){
+                    int top,size,h;MenuThumb(out top,out size,out h);
+                    if(p.Y>=top&&p.Y<top+size)flyDrag=p.Y-top;
+                    else ScrollMenu(p.Y<top?-flyPage:flyPage);
+                }
+                return IntPtr.Zero;
+            }
+            return DefSubclassProc(hwnd,msg,w,l);
+        }
+        private int menuPressed=-1;
+        private IntPtr Child(IntPtr hwnd,uint msg,IntPtr w,IntPtr l,UIntPtr key,UIntPtr data)
+        {
+            int id=(int)key.ToUInt32();
+            try{
+                if(msg==0x82){RemoveWindowSubclass(hwnd,childProc,key);return DefSubclassProc(hwnd,msg,w,l);}
+                if(id==Fly||id==MenuList)return PopupProc(hwnd,msg,w,l,id);
+                if(msg==0x84&&(id==Chrome||id==Mark||id==NameFrame||id==Rail))return (IntPtr)1;
+                if(id==Chrome||id==Mark){if(msg==0x201){StartDrag();return IntPtr.Zero;}}
+                if(id==NameFrame&&msg==0x201){SetFocus(H(Name));return IntPtr.Zero;}
+                if(id==Name||id==BodyText){
+                    if(msg==0x7b){OpenText(hwnd,l);return IntPtr.Zero;}
+                    if(id==Name&&(msg==7||msg==8))Redraw(NameFrame);
+                    if(msg==0x100&&w.ToInt32()==0x41&&GetKeyState(0x11)<0)
+                    {SendMessageW(hwnd,0xb1,IntPtr.Zero,(IntPtr)(-1));return IntPtr.Zero;}
+                    if(id==BodyText&&msg==0x20a){ScrollWheel(ref wheelRemainder,SY(w),ScrollText);return IntPtr.Zero;}
+                }
+                if(id==CloseX||(id>=1&&id<=4)||IsChoice(id)){
+                    if(msg==0x87&&l!=IntPtr.Zero){KeyMessage m=(KeyMessage)Marshal.PtrToStructure(l,typeof(KeyMessage));
+                        if(m.msg==0x100&&m.w==(IntPtr)13)return (IntPtr)4;}
+                    if(msg==0x100&&w==(IntPtr)13){
+                        if((l.ToInt64()&0x40000000L)==0)PostMessageW(window,0x111,(IntPtr)id,hwnd);
+                        return IntPtr.Zero;}
+                    if(msg==0x102&&w==(IntPtr)13)return IntPtr.Zero;
+                }
+                if(id==Year){
+                    if((msg==0x102||msg==0x101)&&(w.ToInt32()==0x0d||w.ToInt32()==0x20))return IntPtr.Zero;
+                    if(msg==0x87&&l!=IntPtr.Zero){
+                        KeyMessage m=(KeyMessage)Marshal.PtrToStructure(l,typeof(KeyMessage));int v=m.w.ToInt32();
+                        if((m.msg==0x100||m.msg==0x104)&&(v==0x73||v==0x28||v==0x26||v==0x0d||v==0x20))
+                            return (IntPtr)4;
+                    }
+                    if(msg==0x100||msg==0x104){int v=w.ToInt32();
+                        if(v==0x73&&msg==0x104&&GetKeyState(0x12)<0){PostMessageW(window,0x10,IntPtr.Zero,IntPtr.Zero);return IntPtr.Zero;}
+                        if(v==0x28||v==0x26||v==0x73||v==0x0d||v==0x20){
+                            OpenFormats(0);return IntPtr.Zero;}
+                    }
+                }
+                if(id==Rail&&ready){
+                    int y=SY(l);
+                    if(msg==0x201){SetFocus(H(BodyText));if(RailThumb==0)return IntPtr.Zero;
+                        if(y>=RailTop&&y<RailTop+RailThumb){railDrag=y-RailTop;SetCapture(hwnd);}
+                        else ScrollText(y<RailTop?-RailPage:RailPage);Redraw(Rail);return IntPtr.Zero;}
+                    if(msg==0x200&&railDrag>=0){MoveRail(y);return IntPtr.Zero;}
+                    if(msg==0x202||msg==0x215){railDrag=-1;if(msg==0x202&&GetCapture()==hwnd)ReleaseCapture();Redraw(Rail);return IntPtr.Zero;}
+                    if(msg==0x20a){ScrollWheel(ref wheelRemainder,SY(w),ScrollText);return IntPtr.Zero;}
+                }
+                if(id==BodyText&&(msg==0x100||msg==0x101||msg==0x115||msg==0x201||msg==0x202)){
+                    IntPtr result=DefSubclassProc(hwnd,msg,w,l);RefreshRail();return result;
+                }
+                return DefSubclassProc(hwnd,msg,w,l);
+            }catch(Exception ex){
+                if(callbackError==null)callbackError=ex;
+                if(window!=IntPtr.Zero)PostMessageW(window,0x10,IntPtr.Zero,IntPtr.Zero);
+                return IntPtr.Zero;
+            }
+        }
+        private IntPtr Handle(IntPtr hwnd,uint msg,IntPtr w,IntPtr l)
+        {
+            if(msg==0x110){
+                window=hwnd;Layout(true);ready=true;FitShell();
+                foreach(Item slot in items)if(slot.Class==Push)Wire(slot.Handle,slot.Id);
+                foreach(int id in new[]{Chrome,Mark,NameFrame,Name,BodyText,Rail})
+                    if(H(id)!=IntPtr.Zero)Wire(H(id),id);
+                timer=SetTimer(hwnd,(UIntPtr)Tick,70,IntPtr.Zero);
+                SendMessageW(hwnd,0x127,(IntPtr)0x10001,IntPtr.Zero);
+                if(page==Page.Settings){
+                    SetWindowTextW(H(Name),name);UpdateMode();SetFocus(H(Name));SendMessageW(H(Name),0xb1,IntPtr.Zero,(IntPtr)(-1));}
+                else{
+                    if(report!=null){SendMessageW(H(BodyText),0xc5,(IntPtr)0x7ffffffe,IntPtr.Zero);
+                        SetWindowTextW(H(BodyText),report.Replace("\r\n","\n").Replace("\n","\r\n"));RefreshRail();}
+                    if(page==Page.Confirm)SendMessageW(hwnd,0x401,(IntPtr)2,IntPtr.Zero);
+                    SetFocus(H(page==Page.Confirm?2:1));}
+                RefreshHover();return IntPtr.Zero;
+            }
+            if(msg==0x02){ready=false;CloseFly(false,false);menuRim.Dispose();shell.Dispose();
+                if(timer!=UIntPtr.Zero)KillTimer(hwnd,timer);timer=UIntPtr.Zero;hovered=IntPtr.Zero;return IntPtr.Zero;}
+            if(!ready)return IntPtr.Zero;
+            if(msg==0x18){shell.Show(w!=IntPtr.Zero);return IntPtr.Zero;}
+            if(msg==0x03||msg==0x47){shell.Move(hwnd);return IntPtr.Zero;}
+            if(msg==0x2e0){CloseFly(false,false);PostMessageW(hwnd,ApplyDpi,IntPtr.Zero,IntPtr.Zero);return IntPtr.Zero;}
+            if(msg==ApplyDpi){Layout(false);RefreshRail();return (IntPtr)1;}
+            if(msg==0x05){FitShell();return IntPtr.Zero;}
+            if(msg==0x113&&w.ToInt64()==(long)Tick){
+                RefreshHover();if(H(BodyText)!=IntPtr.Zero)RefreshRail();return (IntPtr)1;}
+            if(msg==0x20||msg==0x200)RefreshHover();
+            if(msg==0x201&&SY(l)<(int)(32*dluY*dpi/96.0)){StartDrag();return (IntPtr)1;}
+            if(msg==0x136){SetBkColor(w,RGB(Bg));return Brush(Bg);}
+            if(msg==0x138||msg==0x133){
+                int id=GetDlgCtrlID(l);int bg=id==Chrome||id==Badge||id==Head||id==Sub?Bg:Paper;
+                SetBkColor(w,RGB(bg));SetTextColor(w,RGB(id==Badge?Accent:id==Chrome||id==Gloss||id==Hint||id==Sub?Muted:Ink));
+                return Brush(bg);
+            }
+            if(msg==0x2b){
+                DrawItem d=(DrawItem)Marshal.PtrToStructure(l,typeof(DrawItem));
+                Item a=I((int)d.id);if(a==null)return IntPtr.Zero;Paint(a,d);return (IntPtr)1;
+            }
+            if(msg==0x10){CloseFly(false,false);EndDialog(hwnd,(IntPtr)2);return (IntPtr)1;}
+            if(msg==0x111){
+                int param=unchecked((int)w.ToInt64()),id=param&0xffff,notification=(param>>16)&65535;
+                if(notification!=0)return IntPtr.Zero;
+                if(fly!=IntPtr.Zero){if(id==1||id==2){CloseFly(id==1,true);return (IntPtr)1;}CloseFly(false,false);}
+                if(id==CloseX){EndDialog(hwnd,(IntPtr)2);return (IntPtr)1;}
+                if(id==Year){OpenFormats(0);return (IntPtr)1;}
+                if(IsChoice(id)){mode=id==10?ExportMode.VisibleEdges:id==11?ExportMode.OuterContour:ExportMode.SelectedCurves;
+                    UpdateMode();return (IntPtr)1;}
+                if(id==4){SetFocus(H(BodyText));SendMessageW(H(BodyText),0xb1,IntPtr.Zero,(IntPtr)(-1));
+                    SendMessageW(H(BodyText),0x301,IntPtr.Zero,IntPtr.Zero);return (IntPtr)1;}
+                if(id>=1&&id<=3){
+                    if(page==Page.Settings&&id!=2){
+                        IntPtr edit=H(Name);var b=new StringBuilder(GetWindowTextLengthW(edit)+1);
+                        GetWindowTextW(edit,b,b.Capacity);name=b.ToString();}
+                    EndDialog(hwnd,(IntPtr)id);return (IntPtr)1;
+                }
+            }
+            return IntPtr.Zero;
+        }
         private static void PaintScanlines(IntPtr dc,Rect bounds,int[] pixels,int width,int height)
         {
             // Some display/remote DCs decline a DIB transfer. Use the same covered pixels,
@@ -580,129 +1040,215 @@ public class NX_Export_Current_View_To_DXF
             finally {SetDCBrushColor(dc,previous);}
         }
 
-        private void PaintButton(IntPtr window,Item item,DrawItem draw)
+        // The region clips the real HWND and its hit area; only the antialiased perimeter is layered.
+        private sealed class Frame : IDisposable
         {
-            Rect rc=draw.rect; int w=rc.right-rc.left, h=rc.bottom-rc.top;
-            if(w<=0||h<=0)return;
-            bool choice=item.Id>=10&&item.Id<=12, active=choice&&item.Id==ModeId(), hot=draw.hwnd==hovered;
-            if(item.Skin==null || item.Skin.Width!=w || item.Skin.Height!=h || item.Skin.Dpi!=dpi)
-                item.Skin=new ButtonSkin(w,h,dpi,choice);
-            int[] pixels=item.Skin.Render(hot,(draw.state&1)!=0,active);
-            BitmapHeader info=new BitmapHeader();info.Size=(uint)Marshal.SizeOf(typeof(BitmapHeader));
-            info.Width=w; info.Height=-h; info.Planes=1; info.Bits=32; // top-down 32bpp BGRX, BI_RGB
-            // A pinned buffer avoids unmanaged copies. The font is drawn at native resolution afterwards.
-            GCHandle pin=GCHandle.Alloc(pixels,GCHandleType.Pinned);
-            try
+            private IntPtr rim;
+            private int width,height,radius,edge=-1;
+            internal void Move(IntPtr owner)
             {
-                int written=SetDIBitsToDevice(draw.dc,rc.left,rc.top,(uint)w,(uint)h,0,0,0,(uint)h,
-                    pin.AddrOfPinnedObject(),ref info,0);
-                if(written==0)PaintScanlines(draw.dc,rc,pixels,w,h);
+                Rect b;
+                if (rim != IntPtr.Zero && GetWindowRect(owner, out b))
+                    SetWindowPos(rim, IntPtr.Zero, b.left, b.top, 0, 0, 0x215);
             }
-            finally{pin.Free();}
-            bool keyFocus=(draw.state&0x10)!=0 && (draw.state&0x200)==0
-                && (SendMessageW(window,0x129,IntPtr.Zero,IntPtr.Zero).ToInt64()&1)==0; // keyboard focus only
-            bool bold=item.Id==1;
-            IntPtr font=keyFocus?(bold?hKeyBold:hKey):(bold?hBold:hBody);
-            IntPtr old=font==IntPtr.Zero?IntPtr.Zero:SelectObject(draw.dc,font);
-            try
+            internal void Show(bool visible)
             {
-                SetBkMode(draw.dc,1); SetTextColor(draw.dc,RGB(hot?ButtonSkin.HoverInk:ButtonSkin.Ink));
-                if(choice)rc.left+=(int)Math.Round(31*dpi/96.0);
-                DrawTextW(draw.dc,item.Caption,-1,ref rc,(uint)((choice?0:1)|4|32|0x800));
+                if (rim != IntPtr.Zero)
+                    ShowWindow(rim, visible ? 8 : 0);
             }
-            finally {if(old!=IntPtr.Zero)SelectObject(draw.dc,old);}
+            public void Dispose()
+            {
+                if (rim != IntPtr.Zero)
+                {
+                    DestroyWindow(rim);
+                    rim = IntPtr.Zero;
+                }
+
+                width = height = radius = 0;
+                edge = -1;
+            }
+            internal void Fit(IntPtr owner, int w, int h, int r, int colour)
+            {
+                if (w < 2 * r || h < 2 * r || r < 1)
+                    return;
+                if (width == w && height == h && radius == r && colour == edge)
+                {
+                    Move(owner);
+                    return;
+                }
+
+                Rect b;
+                if (!GetWindowRect(owner, out b))
+                    return;
+                if (rim == IntPtr.Zero)
+                    rim = CreateWindowExW(0x080800a0u, "STATIC", "", 0x80000000u, b.left, b.top, w, h, owner, IntPtr.Zero, GetModuleHandleW(null), IntPtr.Zero);
+                IntPtr region = IntPtr.Zero;
+                bool smooth = rim != IntPtr.Zero && Rasterize(w, h, r, colour, b.left, b.top, out region);
+                if (!smooth)
+                {
+                    Dispose();
+                    region = CreateRoundRectRgn(0, 0, w + 1, h + 1, r * 2, r * 2);
+                }
+
+                if (region != IntPtr.Zero && SetWindowRgn(owner, region, true) == 0)
+                    DeleteObject(region);
+                width = w;
+                height = h;
+                radius = r;
+                edge = colour;
+                Show(IsWindowVisible(owner));
+            }
+            private static int Pixel(int colour, int coverage)
+            {
+                int a = (coverage * 255 + 32) / 64;
+                return unchecked(a << 24) | (((((colour >> 16) & 255) * a + 127) / 255) << 16)
+                    | (((((colour >> 8) & 255) * a + 127) / 255) << 8) | (((colour & 255) * a + 127) / 255);
+            }
+            private static int Corner(int x, int y, int r, int colour, bool backed)
+            {
+                int covered = 0;
+                for (int sy = 0; sy < 8; sy++)
+                    for (int sx = 0; sx < 8; sx++)
+                    {
+                        double xx = x + (sx + .5) / 8, yy = y + (sy + .5) / 8;
+                        double dx = r - xx, dy = r - yy, d = dx * dx + dy * dy;
+                        if (d <= r * r && (!backed || xx < 1 || yy < 1 || d > (r - 1) * (r - 1)))
+                            covered++;
+                    }
+
+                return Pixel(colour, covered);
+            }
+            private bool Rasterize(int w, int h, int r, int colour, int left, int top, out IntPtr shape)
+            {
+                shape = IntPtr.Zero;
+                BitmapHeader info = BitmapHeader.For(w, h);
+                IntPtr dc = CreateCompatibleDC(IntPtr.Zero), bits, bitmap = CreateDIBSection(dc, ref info, 0, out bits, IntPtr.Zero, 0);
+                IntPtr prev = IntPtr.Zero, clip = IntPtr.Zero, row = IntPtr.Zero;
+                try
+                {
+                    if (dc == IntPtr.Zero || bitmap == IntPtr.Zero || bits == IntPtr.Zero)
+                        return false;
+                    prev = SelectObject(dc, bitmap);
+                    clip = CreateRectRgn(0, r, w, h - r);
+                    row = CreateRectRgn(0, 0, 0, 0);
+                    if (clip == IntPtr.Zero || row == IntPtr.Zero)
+                        return false;
+                    int[] pixels = new int[checked(w * h)];
+                    int solid = Pixel(colour, 64);
+                    for (int x = r; x < w - r; x++)
+                    {
+                        pixels[x] = solid;
+                        pixels[(h - 1) * w + x] = solid;
+                    }
+
+                    for (int y = r; y < h - r; y++)
+                    {
+                        pixels[y * w] = solid;
+                        pixels[y * w + w - 1] = solid;
+                    }
+
+                    for (int y = 0; y < r; y++)
+                    {
+                        int inset = (int)Math.Ceiling(r - Math.Sqrt(r * (double)r - (r - y) * (double)(r - y)));
+                        if (!SetRectRgn(row, inset, y, w - inset, y + 1) || CombineRgn(clip, clip, row, 2) == 0 || !SetRectRgn(row, inset, h - 1 - y, w - inset, h - y) || CombineRgn(clip, clip, row, 2) == 0)
+                            return false;
+                        for (int x = 0; x < r; x++)
+                        {
+                            int pixel = Corner(x, y, r, colour, x >= inset);
+                            pixels[y * w + x] = pixels[y * w + w - 1 - x] = pixels[(h - 1 - y) * w + x] = pixels[(h - 1 - y) * w + w - 1 - x] = pixel;
+                        }
+                    }
+
+                    Marshal.Copy(pixels, 0, bits, pixels.Length);
+                    PixelPoint dst = new PixelPoint
+                    {
+                        X = left,
+                        Y = top
+                    }, size = new PixelPoint
+                    {
+                        X = w,
+                        Y = h
+                    }, src = new PixelPoint();
+                    Blend blend = new Blend
+                    {
+                        Alpha = 255,
+                        Format = 1
+                    };
+                    if (!UpdateLayeredWindow(rim, IntPtr.Zero, ref dst, ref size, dc, ref src, 0, ref blend, 2))
+                        return false;
+                    shape = clip;
+                    clip = IntPtr.Zero;
+                    return true;
+                }
+                finally
+                {
+                    if (row != IntPtr.Zero)
+                        DeleteObject(row);
+                    if (clip != IntPtr.Zero)
+                        DeleteObject(clip);
+                    if (prev != IntPtr.Zero)
+                        SelectObject(dc, prev);
+                    if (bitmap != IntPtr.Zero)
+                        DeleteObject(bitmap);
+                    if (dc != IntPtr.Zero)
+                        DeleteDC(dc);
+                }
+            }
         }
 
-        private IntPtr Handle(IntPtr window,uint msg,IntPtr w,IntPtr l)
-        {
-            if(msg==0x110)
-            {
-                ApplyFonts(window);
-                RefreshHover(window);
-                // Window-owned WM_TIMER: no subclass, hooks, worker thread or callback after dialog destruction.
-                hoverTimer=SetTimer(window,(UIntPtr)HoverTick,40,IntPtr.Zero);
-                SendMessageW(window,0x127,(IntPtr)0x10001,IntPtr.Zero); // hide initial focus underline
-                if(page==Page.Settings) {
-                    IntPtr combo=GetDlgItem(window,Year);
-                    foreach(DxfFormat f in formats)SendText(combo,0x143,IntPtr.Zero,f.Label);
-                    SendMessageW(combo,0x14e,(IntPtr)year,IntPtr.Zero);
-                    SetWindowTextW(GetDlgItem(window,Name),name);
-                    UpdateMode(window);
-                    SetFocus(GetDlgItem(window,Name));
-                    SendMessageW(GetDlgItem(window,Name),0xb1,IntPtr.Zero,(IntPtr)(-1));
-                    return IntPtr.Zero;
-                }
-                if(report!=null) {
-                    IntPtr edit=GetDlgItem(window,BodyText);
-                    SendMessageW(edit,0xc5,(IntPtr)0x7ffffffe,IntPtr.Zero);
-                    SetWindowTextW(edit,report.Replace("\r\n","\n").Replace("\n","\r\n"));
-                }
-                if(page==Page.Confirm)SendMessageW(window,0x401,(IntPtr)2,IntPtr.Zero); // Enter defaults to Back.
-                SetFocus(GetDlgItem(window,page==Page.Confirm?2:1));return IntPtr.Zero;
-            }
-            if(msg==0x113 && hoverTimer!=UIntPtr.Zero && w.ToInt64()==(long)HoverTick)
-            {RefreshHover(window);return (IntPtr)1;}
-            if(msg==0x20 || msg==0x200 || msg==0x4e)RefreshHover(window); // cursor, mouse move or hot-item notification
-            if(msg==0x02) // WM_DESTROY: stop hover tracking before returning control to NX.
-            {
-                if(hoverTimer!=UIntPtr.Zero)KillTimer(window,hoverTimer);
-                hoverTimer=UIntPtr.Zero; hovered=IntPtr.Zero; return IntPtr.Zero;
-            }
-            if(msg==0x2e0) // let the per-monitor dialog manager resize the template and controls first.
-            {PostMessageW(window,ApplyDpi,IntPtr.Zero,IntPtr.Zero);return IntPtr.Zero;}
-            if(msg==ApplyDpi){ApplyFonts(window);RefreshHover(window);return (IntPtr)1;}
-            if(msg==0x138 || msg==0x136 || msg==0x133) // static, dialog, edit
-            {
-                int id=msg==0x136 ? 0 : GetDlgCtrlID(l);
-                int bg=(id==BodyText||id==Name||msg==0x133)?White:Bg;
-                SetBkColor(w,RGB(bg)); SetTextColor(w,RGB(id==Badge?Accent:id==Sub||id==Hint||id==65?Muted:Ink));
-                return Brush(bg);
-            }
-            if(msg==0x2b) // WM_DRAWITEM
-            {
-                DrawItem draw=(DrawItem)Marshal.PtrToStructure(l,typeof(DrawItem));
-                Item item=items.Find(delegate(Item a){return a.Id==draw.id && a.Class==Push;});
-                if(item==null)return IntPtr.Zero;
-                PaintButton(window,item,draw);
-                return (IntPtr)1;
-            }
-            if(msg==0x10) {EndDialog(window,(IntPtr)2);return (IntPtr)1;}
-            if(msg==0x111) {
-                int param=unchecked((int)w.ToInt64()),id=param&0xffff, notification=(param>>16)&0xffff;
-                if(notification!=0)return IntPtr.Zero;
-                if(page==Page.Settings && id>=10&&id<=12) {
-                    mode=id==10?ExportMode.VisibleEdges:id==11?ExportMode.OuterContour:ExportMode.SelectedCurves;
-                    UpdateMode(window);return (IntPtr)1;
-                }
-                if(page==Page.Report && id==4) {
-                    IntPtr edit=GetDlgItem(window,BodyText);
-                    SetFocus(edit); SendMessageW(edit,0xb1,IntPtr.Zero,(IntPtr)(-1));SendMessageW(edit,0x301,IntPtr.Zero,IntPtr.Zero);
-                    return (IntPtr)1;
-                }
-                if(id>=1 && id<=3) {
-                    if(page==Page.Settings && id!=2) {
-                        IntPtr edit=GetDlgItem(window,Name); var b=new StringBuilder(GetWindowTextLengthW(edit)+1);
-                        GetWindowTextW(edit,b,b.Capacity);name=b.ToString();
-                        year=SendMessageW(GetDlgItem(window,Year),0x147,IntPtr.Zero,IntPtr.Zero).ToInt32();
-                        if(year<0||year>=formats.Count)throw new InvalidOperationException("Выберите редакцию DXF.");
-                    }
-                    EndDialog(window,(IntPtr)id);return (IntPtr)1;
-                }
-            }
-            return IntPtr.Zero;
-        }
-        private int ModeId(){return mode==ExportMode.OuterContour?11:mode==ExportMode.SelectedCurves?12:10;}
-        private void UpdateMode(IntPtr window)
-        {
-            SetWindowTextW(GetDlgItem(window,65),ModeHint(mode));
-            foreach(Item a in items)if(a.Id>=10&&a.Id<=12)InvalidateRect(GetDlgItem(window,a.Id),IntPtr.Zero,true);
-        }
+        [StructLayout(LayoutKind.Sequential)] private struct KeyMessage
+        {internal IntPtr hwnd;internal uint msg;internal IntPtr w,l;internal uint time;internal PixelPoint point;internal uint data;}
+        [StructLayout(LayoutKind.Sequential)] private struct PaintInfo
+        {internal IntPtr dc;internal int erase;internal Rect rect;internal int restore,update;internal uint a,b,c,d,e,f,g,h;}
+        [StructLayout(LayoutKind.Sequential)] private struct MonitorData
+        {internal int Size;internal Rect Monitor,Work;internal uint Flags;}
+        [StructLayout(LayoutKind.Sequential,Pack=1)] private struct Blend {internal byte Op,Flags,Alpha,Format;}
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern IntPtr BeginPaint(IntPtr window,out PaintInfo paint);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern bool EndPaint(IntPtr window,ref PaintInfo paint);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern bool IsWindow(IntPtr hwnd);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern IntPtr GetFocus();
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern IntPtr GetDC(IntPtr hwnd);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern int ReleaseDC(IntPtr hwnd,IntPtr dc);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern IntPtr GetCapture();
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern IntPtr SetCapture(IntPtr hwnd);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern bool ReleaseCapture();
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern short GetKeyState(int key);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern bool ClientToScreen(IntPtr hwnd,ref PixelPoint point);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern bool ScreenToClient(IntPtr hwnd,ref PixelPoint point);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern bool GetCaretPos(out PixelPoint point);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern bool IsClipboardFormatAvailable(uint format);
+        [DllImport("user32.dll",EntryPoint="SendMessageW",ExactSpelling=true)]private static extern IntPtr GetSelection(IntPtr hwnd,uint msg,out int start,out int end);
+        [DllImport("user32.dll",EntryPoint="SendMessageW",ExactSpelling=true)]private static extern IntPtr SendRect(IntPtr hwnd,uint msg,IntPtr w,out Rect rect);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern IntPtr GetWindow(IntPtr hwnd,uint cmd);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern IntPtr MonitorFromWindow(IntPtr hwnd,uint flags);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern bool GetMonitorInfoW(IntPtr monitor,ref MonitorData data);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern bool SystemParametersInfoW(uint action,uint param,out Rect rect,uint flags);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern bool GetClientRect(IntPtr hwnd,out Rect rect);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern bool GetWindowRect(IntPtr hwnd,out Rect rect);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern bool SetWindowPos(IntPtr hwnd,IntPtr after,int x,int y,int w,int h,uint flags);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern bool IsWindowVisible(IntPtr hwnd);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern bool ShowWindow(IntPtr hwnd,int cmd);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern bool DestroyWindow(IntPtr hwnd);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern int SetWindowRgn(IntPtr hwnd,IntPtr region,bool redraw);
+        [DllImport("gdi32.dll",ExactSpelling=true)]private static extern IntPtr CreateRoundRectRgn(int x,int y,int right,int bottom,int w,int h);
+        [DllImport("gdi32.dll",ExactSpelling=true)]private static extern IntPtr CreateRectRgn(int x,int y,int right,int bottom);
+        [DllImport("gdi32.dll",ExactSpelling=true)]private static extern bool SetRectRgn(IntPtr region,int left,int top,int right,int bottom);
+        [DllImport("gdi32.dll",ExactSpelling=true)]private static extern int CombineRgn(IntPtr dest,IntPtr a,IntPtr b,int op);
+        [DllImport("gdi32.dll",ExactSpelling=true)]private static extern IntPtr CreateCompatibleDC(IntPtr dc);
+        [DllImport("gdi32.dll",ExactSpelling=true)]private static extern bool DeleteDC(IntPtr dc);
+        [DllImport("gdi32.dll",ExactSpelling=true)]private static extern IntPtr CreateDIBSection(IntPtr dc,ref BitmapHeader info,uint usage,out IntPtr bits,IntPtr section,uint offset);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern bool UpdateLayeredWindow(IntPtr hwnd,IntPtr target,ref PixelPoint pos,ref PixelPoint size,IntPtr source,ref PixelPoint origin,uint key,ref Blend blend,uint flags);
+        [DllImport("kernel32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern IntPtr GetModuleHandleW(string module);
+        [DllImport("user32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern IntPtr CreateWindowExW(uint ex,string cls,string title,uint style,int x,int y,int w,int h,IntPtr owner,IntPtr id,IntPtr module,IntPtr param);
+        [DllImport("comctl32.dll",ExactSpelling=true)]private static extern bool SetWindowSubclass(IntPtr h,SubclassProc proc,UIntPtr id,UIntPtr data);
+        [DllImport("comctl32.dll",ExactSpelling=true)]private static extern bool RemoveWindowSubclass(IntPtr h,SubclassProc proc,UIntPtr id);
+        [DllImport("comctl32.dll",ExactSpelling=true)]private static extern IntPtr DefSubclassProc(IntPtr h,uint msg,IntPtr w,IntPtr l);
         private static void W(BinaryWriter w,string s){w.Write(Encoding.Unicode.GetBytes(s));w.Write((ushort)0);}
         private byte[] Template()
         {
             using(MemoryStream stream=new MemoryStream())
             using(BinaryWriter w=new BinaryWriter(stream,Encoding.Unicode)){
-                w.Write(0x80c808c0u);w.Write(0u);w.Write((ushort)items.Count);
+                w.Write(0x82000840u);w.Write(0u);w.Write((ushort)items.Count);
                 w.Write((short)0);w.Write((short)0);w.Write(width);w.Write(height);
                 w.Write((ushort)0);w.Write((ushort)0);W(w,caption);w.Write((ushort)9);W(w,"Segoe UI");
                 foreach(Item a in items) {
@@ -713,12 +1259,13 @@ public class NX_Export_Current_View_To_DXF
                 return stream.ToArray();
             }
         }
-        [StructLayout(LayoutKind.Sequential)] private struct Rect {internal int left,top,right,bottom;}
+        [StructLayout(LayoutKind.Sequential)] private struct Rect {internal int left,top,right,bottom; internal int W{get{return right-left;}} internal int H{get{return bottom-top;}}}
         [StructLayout(LayoutKind.Sequential)] private struct PixelPoint {internal int X,Y;}
         [StructLayout(LayoutKind.Sequential)] private struct BitmapHeader
         {
             internal uint Size; internal int Width,Height; internal ushort Planes,Bits;
             internal uint Compression,ImageBytes; internal int Xppm,Yppm; internal uint Colors,ImportantColors;
+            internal static BitmapHeader For(int w,int h){return new BitmapHeader{Size=40,Width=w,Height=-h,Planes=1,Bits=32};}
         }
         [DllImport("gdi32.dll",ExactSpelling=true)] private static extern int SetDIBitsToDevice(IntPtr dc,int x,int y,uint w,uint h,
             int srcX,int srcY,uint first,uint lines,IntPtr bits,ref BitmapHeader info,uint usage);

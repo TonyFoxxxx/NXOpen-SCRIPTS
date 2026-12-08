@@ -6,7 +6,7 @@ Script: [NX_Export_Current_View_To_DXF.cs](../../scripts/NX_Export_Current_View_
 
 ## Latest release
 
-**V1.10 · 2026-12-08.** Buttons in the direction, settings, confirmation and result dialogs now have antialiased corners and a thin neutral border. They are white at rest, light lavender on hover. A check mark stays visible on the selected mode after the pointer leaves. Buttons and fonts use the monitor DPI. The journal is still a single C# file; it does not require a browser or an HTML file.
+**V1.11 · 2026-12-08.** The direction, settings, overwrite, result and error dialogs now have rounded outer frames and a custom title bar. Drag the title bar to move a dialog. The filename field, open DXF revision list, text context menus and scrollbar use the same style. A check mark identifies the active revision: click another year, or use the arrow keys and press Enter. Escape closes only the open menu and preserves the previous choice. The face picker in the model remains a native NX dialog.
 
 ## Use
 

@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-08 — DXF export V1.11
+
+Export dialogs now have rounded SmartBook Neo frames, title bars and fields. Open DXF revision lists and text context menus have rounded corners and light lavender highlights. Geometry and background translation are unchanged. [Details](docs/en/export-dxf.md#latest-release).
+
 ## 2026-12-08 — DXF export V1.10
 
 Only the DXF dialogs changed. Buttons are white by default, light lavender under the pointer, and return to neutral on exit. Antialiased corners keep straight sides at different Windows scale factors; a check mark shows the selected mode. DXF geometry and file revisions are unchanged. [Guide](docs/en/export-dxf.md#latest-release).
