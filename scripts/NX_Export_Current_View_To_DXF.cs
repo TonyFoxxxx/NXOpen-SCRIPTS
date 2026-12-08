@@ -272,7 +272,7 @@ public class NX_Export_Current_View_To_DXF
         private readonly string key=Guid.NewGuid().ToString("N");
         private int year,selected,logicalHeight,answer=2;
         private ExportMode mode;private List<DxfFormat> formats;
-        private IntPtr window,container,controller,web;private bool closing,ready,leaving;private Exception problem;
+        private IntPtr window,container,environment,controller,web;private const string LocalPage="https://dxf.nx.invalid/panel";private string stage="создание окна";private bool closing,ready,leaving;private Exception problem;
         private readonly List<Hook> hooks=new List<Hook>();private WebCallbacks callbacks;
         private const uint Finish=0x8000+123,Drag=Finish+1,Fail=Finish+2,Resize=Finish+3,FocusWeb=Finish+4;
         private Neo(string id,string suffix,string section,string title,string description,int height)
@@ -334,7 +334,7 @@ public class NX_Export_Current_View_To_DXF
         }
         private void Message(IntPtr args)
         {
-            if(closing||leaving||ReadString(args,3)!="about:blank")return;
+            if(closing||leaving||ReadString(args,3)!=LocalPage)return;
             string t=ReadString(args,5);if(t==null||t.Length>1800000)return;
             string[] a=t.Split('|');if(a.Length<2||a[0]!=key)return;string cmd=a[1];
             if(a.Length==2&&cmd=="ready"){if(!ready){ready=true;KillTimer(window,(UIntPtr)23);PostMessageW(window,FocusWeb,IntPtr.Zero,IntPtr.Zero);}return;}
@@ -359,9 +359,9 @@ public class NX_Export_Current_View_To_DXF
         internal int Show(IntPtr owner)
         {
             html=Render();callbacks=new WebCallbacks(GotEnvironment,GotController,
-                delegate(IntPtr args){if(ReadString(args,3)!="about:blank")Check(Method<IntOp>(args,8)(args,1));},
+                delegate(IntPtr args){if(ReadString(args,3)!=LocalPage)Check(Method<IntOp>(args,8)(args,1));},
                 delegate(IntPtr args){Check(Method<IntOp>(args,6)(args,1));},
-                delegate(IntPtr args){Failed(new InvalidOperationException("Процесс отображения WebView2 остановился."));},Message,Failed);
+                delegate(IntPtr args){Failed(new InvalidOperationException("Процесс отображения WebView2 остановился."));},Message,Resource,Failed);
             int com=CoInitializeEx(IntPtr.Zero,2);if(com<0)throw new InvalidOperationException("Для WebView2 требуется основной поток интерфейса NX (STA).",Marshal.GetExceptionForHR(com));
             IntPtr awareness=IntPtr.Zero;GCHandle pin=new GCHandle();DialogProc handler=Handle;
             try{
@@ -403,7 +403,7 @@ public class NX_Export_Current_View_To_DXF
                 if(msg==3||msg==0x47){frame.Move(hwnd);if(controller!=IntPtr.Zero)Check(Method<NoArgs>(controller,23)(controller));return IntPtr.Zero;}
                 if(msg==5){SizeWeb();return IntPtr.Zero;}
                 if(msg==0x2e0){Fit(false,l);return (IntPtr)1;}
-                if(msg==0x113&&w.ToInt64()==23&&!ready){Failed(new TimeoutException("Панель не загрузилась за 45 секунд. Проверьте Microsoft Edge WebView2 Runtime."));return (IntPtr)1;}
+                if(msg==0x113&&w.ToInt64()==23&&!ready){Failed(new TimeoutException("Панель не загрузилась за 45 секунд. Этап: "+stage+". Проверьте Microsoft Edge WebView2 Runtime."));return (IntPtr)1;}
                 if(msg==Resize){Start();return (IntPtr)1;}
                 if(msg==FocusWeb){if(controller!=IntPtr.Zero)Check(Method<IntOp>(controller,12)(controller,0));return (IntPtr)1;}
                 if(msg==Drag){PixelPoint p;if(GetCursorPos(out p)){ReleaseCapture();SendMessageW(hwnd,0x00a1,(IntPtr)2,(IntPtr)((p.X&65535)|((p.Y&65535)<<16)));}return (IntPtr)1;}
@@ -414,7 +414,7 @@ public class NX_Export_Current_View_To_DXF
         private void Failed(Exception e){if(closing||window==IntPtr.Zero)return;if(problem==null){problem=e;Unavailable=e.Message;}PostMessageW(window,Fail,IntPtr.Zero,IntPtr.Zero);}
         private void Start()
         {
-            ShowWindow(window,5);Rect r;GetClientRect(window,out r);
+            stage="загрузка WebView2 Runtime";ShowWindow(window,5);Rect r;GetClientRect(window,out r);
             container=CreateWindowExW(0,"STATIC","",0x56000000u,0,0,r.W,r.H,window,IntPtr.Zero,GetModuleHandleW(null),IntPtr.Zero);
             if(container==IntPtr.Zero||!IsWindowVisible(container))throw new InvalidOperationException("Не удалось открыть дочернее окно WebView2.");
             string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"NXOpen-Scripts","DXF","WebView2");
@@ -424,6 +424,7 @@ public class NX_Export_Current_View_To_DXF
         private void GotEnvironment(int hr,IntPtr env)
         {
             if(closing||problem!=null)return;if(hr<0)throw new InvalidOperationException("Microsoft Edge WebView2 Runtime не запустился (0x"+hr.ToString("X8")+"). Проверьте, что установлен WebView2 Runtime x64 и доступна папка LocalAppData.",Marshal.GetExceptionForHR(hr));if(env==IntPtr.Zero)throw new InvalidOperationException("WebView2 Runtime не установлен.");
+            stage="подключение дочернего окна";Marshal.AddRef(env);environment=env;
             IntPtr cb=Marshal.GetComInterfaceForObject(callbacks,typeof(ICtrlDone));
             try{Check(Method<NewControl>(env,3)(env,container,cb));}finally{Marshal.Release(cb);}
         }
@@ -434,16 +435,33 @@ public class NX_Export_Current_View_To_DXF
             if(c==IntPtr.Zero)throw new InvalidOperationException("WebView2 не создал контроллер.");Marshal.AddRef(c);controller=c;
             Check(Method<GetPtr>(c,25)(c,out web));IntPtr settings;Check(Method<GetPtr>(web,3)(web,out settings));
             try{foreach(int i in new[]{8,10,12,14,16,18,20})Check(Method<IntOp>(settings,i)(settings,0));}finally{Marshal.Release(settings);}
+            stage="загрузка HTML из памяти";Attach(55,typeof(IResource));Check(Method<Filter>(web,57)(web,"*",0));
             Attach(7,typeof(INav));Attach(44,typeof(INewWindow));Attach(25,typeof(IProcess));Attach(34,typeof(IMessage));
-            SizeWeb();Check(Method<IntOp>(c,4)(c,1));Check(Method<StringOp>(web,6)(web,html));
+            SizeWeb();Check(Method<IntOp>(c,4)(c,1));Check(Method<StringOp>(web,5)(web,LocalPage));
         }
+        private void Resource(IntPtr args)
+        {
+            IntPtr request=IntPtr.Zero,response=IntPtr.Zero,stream=IntPtr.Zero;
+            try{
+                Check(Method<GetPtr>(args,3)(args,out request));bool allowed=ReadString(request,3)==LocalPage;
+                byte[] data=Encoding.UTF8.GetBytes(allowed?html:"");stream=SHCreateMemStream(data,(uint)data.Length);
+                if(stream==IntPtr.Zero&&data.Length>0)throw new OutOfMemoryException();
+                Check(Method<MakeResponse>(environment,4)(environment,stream,allowed?200:404,allowed?"OK":"Not Found",
+                    "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff",out response));
+                Check(Method<PutPtr>(args,5)(args,response));if(allowed)stage="запуск JavaScript на локальной странице";
+            }finally{if(request!=IntPtr.Zero)Marshal.Release(request);if(response!=IntPtr.Zero)Marshal.Release(response);if(stream!=IntPtr.Zero)Marshal.Release(stream);}
+        }
+        [DllImport("shlwapi.dll",ExactSpelling=true)]private static extern IntPtr SHCreateMemStream(byte[] data,uint count);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]private delegate int PutPtr(IntPtr obj,IntPtr value);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]private delegate int Filter(IntPtr obj,[MarshalAs(UnmanagedType.LPWStr)]string uri,int context);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]private delegate int MakeResponse(IntPtr env,IntPtr stream,int status,[MarshalAs(UnmanagedType.LPWStr)]string reason,[MarshalAs(UnmanagedType.LPWStr)]string headers,out IntPtr response);
         private struct Hook{internal int remove;internal long token;}
         private void Attach(int slot,Type type){IntPtr cb=Marshal.GetComInterfaceForObject(callbacks,type);try{long t;Check(Method<Subscribe>(web,slot)(web,cb,out t));hooks.Add(new Hook{remove=slot+1,token=t});}finally{Marshal.Release(cb);}}
         private void Shutdown()
         {
             if(web!=IntPtr.Zero){foreach(Hook h in hooks)Method<Unsubscribe>(web,h.remove)(web,h.token);hooks.Clear();}
             if(controller!=IntPtr.Zero)Method<NoArgs>(controller,24)(controller);
-            if(web!=IntPtr.Zero){Marshal.Release(web);web=IntPtr.Zero;}if(controller!=IntPtr.Zero){Marshal.Release(controller);controller=IntPtr.Zero;}
+            if(web!=IntPtr.Zero){Marshal.Release(web);web=IntPtr.Zero;}if(controller!=IntPtr.Zero){Marshal.Release(controller);controller=IntPtr.Zero;}if(environment!=IntPtr.Zero){Marshal.Release(environment);environment=IntPtr.Zero;}
         }
         private static void Check(int h){if(h<0)Marshal.ThrowExceptionForHR(h);}
         private static string ReadString(IntPtr obj,int slot){IntPtr p=IntPtr.Zero;try{if(Method<GetPtr>(obj,slot)(obj,out p)<0||p==IntPtr.Zero)return null;return Marshal.PtrToStringUni(p);}finally{if(p!=IntPtr.Zero)Marshal.FreeCoTaskMem(p);}}
@@ -1657,8 +1675,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
     public interface IProcess { [PreserveSig] int Invoke(IntPtr sender,IntPtr value); }
     [ComVisible(true), Guid("57213f19-00e6-49fa-8e07-898ea01ecbd2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     public interface IMessage { [PreserveSig] int Invoke(IntPtr sender,IntPtr value); }
+    [ComVisible(true), Guid("ab00b74c-15f1-4646-80e8-e76341d25d71"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IResource { [PreserveSig] int Invoke(IntPtr sender,IntPtr value); }
     [ComVisible(true), ClassInterface(ClassInterfaceType.None)]
-    public sealed class WebCallbacks : IEnvDone,ICtrlDone,INav,INewWindow,IProcess,IMessage
+    public sealed class WebCallbacks : IEnvDone,ICtrlDone,INav,INewWindow,IProcess,IMessage,IResource
     {
         readonly Action<int,IntPtr> env;
         readonly Action<int,IntPtr> ctrl;
@@ -1666,14 +1686,16 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         readonly Action<IntPtr> popup;
         readonly Action<IntPtr> process;
         readonly Action<IntPtr> message;
+        readonly Action<IntPtr> resource;
         readonly Action<Exception> fail;
-        internal WebCallbacks(Action<int,IntPtr> env,Action<int,IntPtr> ctrl,Action<IntPtr> nav,Action<IntPtr> popup,Action<IntPtr> process,Action<IntPtr> message,Action<Exception> fail){this.env=env;this.ctrl=ctrl;this.nav=nav;this.popup=popup;this.process=process;this.message=message;this.fail=fail;}
+        internal WebCallbacks(Action<int,IntPtr> env,Action<int,IntPtr> ctrl,Action<IntPtr> nav,Action<IntPtr> popup,Action<IntPtr> process,Action<IntPtr> message,Action<IntPtr> resource,Action<Exception> fail){this.env=env;this.ctrl=ctrl;this.nav=nav;this.popup=popup;this.process=process;this.message=message;this.resource=resource;this.fail=fail;}
         int IEnvDone.Invoke(int hr,IntPtr data){try{env(hr,data);}catch(Exception e){fail(e);}return 0;}
         int ICtrlDone.Invoke(int hr,IntPtr data){try{ctrl(hr,data);}catch(Exception e){fail(e);}return 0;}
         int INav.Invoke(IntPtr sender,IntPtr data){try{nav(data);}catch(Exception e){fail(e);}return 0;}
         int INewWindow.Invoke(IntPtr sender,IntPtr data){try{popup(data);}catch(Exception e){fail(e);}return 0;}
         int IProcess.Invoke(IntPtr sender,IntPtr data){try{process(data);}catch(Exception e){fail(e);}return 0;}
         int IMessage.Invoke(IntPtr sender,IntPtr data){try{message(data);}catch(Exception e){fail(e);}return 0;}
+        int IResource.Invoke(IntPtr sender,IntPtr data){try{resource(data);}catch(Exception e){fail(e);}return 0;}
     }
 
     private static string ModeLabel(ExportMode mode)
