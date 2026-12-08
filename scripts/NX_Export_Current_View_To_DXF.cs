@@ -1,34 +1,18 @@
-// Экспорт DXF из текущего вида
-// SCRIPT_VERSION: V1.08
+// Экспорт DXF
+// SCRIPT_VERSION: V1.09
 // Рабочий файл: NX_Export_Current_View_To_DXF.cs
-// Файл для выдачи: NX_Export_Current_View_To_DXF_V1.08.cs
-// Siemens NX / Designcenter: журнал C#.
-// Запуск: Tools > Journal > Play (Alt+F8).
-// Введите имя файла. Результат: <папка отображаемого проекта>\<имя>.dxf.
-// Текущая ориентация модели, ортогональная 2D-проекция, масштаб 1:1.
-// Не создаёт собственных отчётов, настроек, каталогов или временных файлов.
-// ВНИМАНИЕ: штатный переводчик NX использует внутренние служебные файлы.
-// Перевод DXF запускается штатным переводчиком NX в фоне.
-// Подготовка и очистка геометрии выполняются в основном потоке NX.
-// Проверка готового DXF и очистка двух штатных журналов — только файловые операции.
-// Резервные данные старых журналов находятся в памяти; дополнительных файлов нет.
-// Прежний DXF восстанавливается при ошибке ДО запуска фонового перевода.
-// После запуска результат перевода контролируется штатной фоновой задачей NX.
-// Проект не сохраняется. Служебные вид и лист существуют только в памяти.
-// Имя проекта выделено; масштаб 1:1; в конце Fully Shaded с прежним Face Edges.
-// при предварительном выделении рёбер/кривых доступен третий режим.
-// Сначала выбирается режим, затем имя файла; отмена доступна в окне имени.
-// StringList: только управляемые массивы C#.
-// ожидание переводчика отключено, пошаговая диагностика отключена.
-// Видимые объекты запоминаются ДО создания служебного вида и смены приложения.
-// Для единственной петли не создаётся область для проверки вложенности.
-// Чтобы вернуть пошаговую диагностику, добавьте #define DXF_TRACE первой строкой.
+// Siemens NX / Designcenter • Windows • Alt+F8
+// Ортогональная проекция по плоской грани или текущему виду; масштаб 1:1.
+// Подготовка в основном потоке NX, штатный перевод DXF в фоне.
+// Диалоги и диагностика в памяти. Модель не сохраняется.
+// Для контрольных точек в штатном syslog добавьте #define DXF_TRACE первой строкой.
 
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Runtime.InteropServices;
 using NXOpen;
 using NXOpen.Drawings;
 using NXOpen.UF;
@@ -36,8 +20,9 @@ using NXOpen.Preferences;
 
 public class NX_Export_Current_View_To_DXF
 {
-    private const string SCRIPT_VERSION = "V1.08";
-    private const string Title = "Экспорт DXF — " + SCRIPT_VERSION;
+    private const string SCRIPT_VERSION = "V1.09";
+    private static readonly string Title = "Экспорт DXF — " + SCRIPT_VERSION + " — "
+        + Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
     private enum ExportMode { Cancel, VisibleEdges, OuterContour, SelectedCurves }
     private static string diagnosticRun = "";
     private static int diagnosticSequence;
@@ -75,8 +60,7 @@ public class NX_Export_Current_View_To_DXF
             NXObject[] selectedCurves = GetPreselectedCurves(ui);
             string[] previousCleanupWarnings = BackgroundLogCleanup.TakeWarnings();
             if (previousCleanupWarnings.Length > 0)
-                ui.NXMessageBox.Show(Title, NXMessageBox.DialogType.Warning,
-                    String.Join("\n\n", previousCleanupWarnings));
+                ShowReport(ui, "Сообщение предыдущего экспорта", String.Join("\n\n", previousCleanupWarnings), false);
             if (diagnosticWriteFailed)
                 throw new InvalidOperationException("Не удалось записать контрольную точку "
                     + "в системный журнал NX. Диагностический экспорт не начат.");
@@ -106,27 +90,18 @@ public class NX_Export_Current_View_To_DXF
                 throw new InvalidOperationException(
                     "Перейдите к виду 3D-модели и запустите скрипт снова.");
 
-            ExportMode mode = AskExportMode(selectedCurves.Length);
-            TraceStep("MODE=" + mode.ToString());
-            if (mode == ExportMode.Cancel)
-                return;
-
-            // У штатного окна режимов три кнопки. При наличии выделения все три
-            // задают режим экспорта; гарантированная отмена остаётся здесь,
-            // до построения геометрии и запуска переводчика.
-            string outputPath = AskOutputPath(ui, projectDirectory,
-                Path.GetFileNameWithoutExtension(projectPath));
-            if (outputPath == null)
-                return;
-
+            ExportChoices choices = AskChoices(ui, projectDirectory,
+                Path.GetFileNameWithoutExtension(projectPath), selectedCurves.Length);
+            if (choices == null) return;
+            string outputPath = choices.Path;
             TraceStep("BEGIN FindSettingsFile");
             string settingsPath = FindSettingsFile(session);
             TraceStep("END FindSettingsFile");
             TraceStep("BEGIN ExportCurrentView");
-            BackgroundLogCleanup background = new BackgroundLogCleanup(outputPath);
+            BackgroundLogCleanup background = new BackgroundLogCleanup(outputPath, choices.Format.Acad);
             try
             {
-                ExportCurrentView(session, part, currentView, settingsPath, outputPath, mode, ui,
+                ExportCurrentView(session, part, currentView, settingsPath, outputPath, choices, ui,
                     background, selectedCurves);
             }
             finally { background.ScriptReturned(); }
@@ -136,56 +111,10 @@ public class NX_Export_Current_View_To_DXF
         {
             TraceStep("MANAGED EXCEPTION " + ex.ToString());
             TraceStep("BEGIN C004 ui.NXMessageBox.Show");
-            ui.NXMessageBox.Show(Title, NXMessageBox.DialogType.Error, ex.Message);
+            ShowReport(ui, "Не удалось запустить экспорт", ErrorText(ex), true);
             TraceStep("END C004 ui.NXMessageBox.Show");
         }
         finally { TraceStep("MAIN EXIT"); }
-    }
-
-    private static string AskOutputPath(UI ui, string directory, string projectName)
-    {
-        string enteredName = projectName;
-        while (true)
-        {
-            // имя проекта без .prt; NXInputBox выделяет весь начальный текст.
-            TraceStep("BEGIN NXInputBox.GetInputString");
-            enteredName = NXOpenUI.NXInputBox.GetInputString(
-                "Введите имя файла", Title, enteredName);
-            TraceStep("END NXInputBox.GetInputString");
-            // Отмена или пустая строка: закончить без экспорта.
-            if (String.IsNullOrEmpty(enteredName))
-                return null;
-
-            string error;
-            string filename = NormalizeFilename(enteredName, out error);
-            if (filename == null)
-            {
-                TraceStep("BEGIN C005 ui.NXMessageBox.Show");
-                ui.NXMessageBox.Show(Title, NXMessageBox.DialogType.Warning, error);
-                TraceStep("END C005 ui.NXMessageBox.Show");
-                continue;
-            }
-
-            string target = Path.Combine(directory, filename);
-            if (Directory.Exists(target))
-            {
-                TraceStep("BEGIN C006 ui.NXMessageBox.Show");
-                ui.NXMessageBox.Show(Title, NXMessageBox.DialogType.Warning,
-                    "Папка с таким именем уже существует. Введите другое имя файла.");
-                TraceStep("END C006 ui.NXMessageBox.Show");
-                continue;
-            }
-            if (File.Exists(target))
-            {
-                TraceStep("BEGIN C007 ui.NXMessageBox.Show");
-                int answer = ui.NXMessageBox.Show(Title, NXMessageBox.DialogType.Question,
-                    "Файл уже существует:\n" + target + "\n\nЗаменить его?");
-                TraceStep("END C007 ui.NXMessageBox.Show");
-                if (answer != 1)
-                    continue;
-            }
-            return target;
-        }
     }
 
     private static NXObject[] GetPreselectedCurves(UI ui)
@@ -203,42 +132,397 @@ public class NX_Export_Current_View_To_DXF
         return curves.ToArray();
     }
 
-    private static ExportMode AskExportMode(int selectedCurveCount)
+    private sealed class DxfFormat
     {
-        // Штатное модальное окно NX, без WinForms и дополнительных файлов интерфейса.
-        bool hasSelectedCurves = selectedCurveCount > 0;
-        UFUi.MessageButtons buttons = new UFUi.MessageButtons();
-        buttons.button1 = true;
-        buttons.label1 = "Все видимые рёбра";
-        buttons.response1 = 11;
-        buttons.button2 = true;
-        buttons.label2 = "Только внешний контур модели";
-        buttons.response2 = 22;
-        buttons.button3 = true;
-        buttons.label3 = hasSelectedCurves ? "Только выбранные кривые" : "Отмена";
-        buttons.response3 = hasSelectedCurves ? 33 : 99;
-        List<string> lines = new List<string> {
-            "Что вывести в DXF?",
-            "Все видимые рёбра — с видимыми отверстиями, уступами и карманами.",
-            "Только внешний контур модели — без отверстий и внутренних рёбер."
-        };
-        if (hasSelectedCurves)
+        internal string Key, Acad, Label;
+        internal DxfdwgCreator.AutoCADRevisionOptions Revision;
+        internal static List<DxfFormat> Available()
         {
-            lines.Add("Только выбранные кривые — предварительно выделенные рёбра/кривые: "
-                + selectedCurveCount.ToString(CultureInfo.InvariantCulture) + ".");
-            lines.Add("После выбора режима появится окно имени файла с кнопкой «Отмена».");
+            string[] keys = { "R12", "R13", "R14", "R2000", "R2004", "R2005", "R2007", "R2010", "R2013", "R2018" };
+            string[] codes = { "AC1009", "AC1012", "AC1014", "AC1015", "AC1018", "AC1018", "AC1021", "AC1024", "AC1027", "AC1032" };
+            List<DxfFormat> list = new List<DxfFormat>();
+            var seen = new HashSet<string>();
+            for (int i = 0; i < keys.Length; i++)
+            {
+                if (!Enum.IsDefined(typeof(DxfdwgCreator.AutoCADRevisionOptions), keys[i]) || !seen.Add(codes[i])) continue;
+                list.Add(new DxfFormat { Key = keys[i], Acad = codes[i],
+                    Label = (i < 3 ? keys[i] : codes[i] == "AC1018" ? "2004 / 2005" : keys[i].Substring(1))
+                        + "  ·  " + codes[i],
+                    Revision = (DxfdwgCreator.AutoCADRevisionOptions)Enum.Parse(typeof(DxfdwgCreator.AutoCADRevisionOptions), keys[i]) });
+            }
+            if (list.Count == 0) throw new InvalidOperationException("Переводчик NX не предлагает доступных редакций DXF.");
+            return list;
         }
-        int response;
-        TraceStep("BEGIN UFUi.MessageDialog");
-        UFSession.GetUFSession().Ui.MessageDialog(Title,
-            UiMessageDialogType.UiMessageQuestion, lines.ToArray(), lines.Count,
-            false, ref buttons, out response);
-        TraceStep("END UFUi.MessageDialog");
-        TraceStep("MODE RESPONSE=" + response.ToString(CultureInfo.InvariantCulture));
-        return response == 11 ? ExportMode.VisibleEdges
-            : response == 22 ? ExportMode.OuterContour
-            : hasSelectedCurves && response == 33 ? ExportMode.SelectedCurves
-            : ExportMode.Cancel;
+    }
+
+    private sealed class ExportChoices
+    {
+        internal ExportMode Mode = ExportMode.VisibleEdges;
+        internal Face PlaneFace;
+        internal DxfFormat Format;
+        internal string Path;
+    }
+
+    private static ExportChoices AskChoices(UI ui, string directory, string projectName, int selectedCount)
+    {
+        var choices = new ExportChoices();
+        var formats = DxfFormat.Available();
+        int formatIndex = formats.FindIndex(delegate(DxfFormat f) { return f.Key == "R2007"; });
+        if (formatIndex < 0) formatIndex = 0;
+        string name = projectName, hint = "";
+        bool onSurfacePage = true;
+        IntPtr owner = UFSession.GetUFSession().Ui.GetDefaultParent();
+        while (true)
+        {
+            if (onSurfacePage)
+            {
+                int action = Neo.Surface(owner, hint);
+                if (action == 2) return null;
+                if (action == 1)
+                {
+                    var masks = new Selection.MaskTriple[] { new Selection.MaskTriple(
+                        UFConstants.UF_solid_type, 0, UFConstants.UF_UI_SEL_FEATURE_PLANAR_FACE) };
+                    TaggedObject picked;
+                    Point3d cursor;
+                    Selection.Response pick = ui.SelectionManager.SelectTaggedObject(
+                        "Щёлкните плоскую грань детали, со стороны которой нужен вид DXF.",
+                        Title + " — Выберите плоскую грань", Selection.SelectionScope.AnyInAssembly,
+                        Selection.SelectionAction.ClearAndEnableSpecific, false, false, masks, out picked, out cursor);
+                    if (pick != Selection.Response.ObjectSelected && pick != Selection.Response.ObjectSelectedByName)
+                    { hint = "Грань не выбрана. Повторите выбор или используйте текущий вид."; continue; }
+                    Face face = picked as Face;
+                    if (face == null || face.SolidFaceType != Face.FaceType.Planar)
+                    { hint = "Нужна плоская грань. Выберите плоскость, а не скругление."; continue; }
+                    choices.PlaneFace = face; // Keep occurrence tag; do not substitute the prototype.
+                }
+                else choices.PlaneFace = null;
+                onSurfacePage = false;
+                hint = "";
+            }
+            string source = choices.PlaneFace == null ? "Текущий вид NX" : "По нормали к выбранной плоской грани";
+            int next = Neo.Settings(owner, source, selectedCount, formats, ref formatIndex, ref choices.Mode, ref name, hint);
+            if (next == 2) return null;
+            if (next == 3) { onSurfacePage = true; hint = ""; continue; }
+            string error;
+            string file = NormalizeFilename(name, out error);
+            if (file == null) { hint = error; continue; }
+            string target = Path.Combine(directory, file);
+            if (Directory.Exists(target)) { hint = "Папка с таким именем уже существует. Измените имя."; continue; }
+            if (File.Exists(target) && !Neo.Confirm(owner, target)) { hint = ""; continue; }
+            choices.Path = target; choices.Format = formats[formatIndex];
+            return choices;
+        }
+    }
+
+    private static string ErrorText(Exception ex)
+    {
+        NXException nx = ex as NXException;
+        return (nx == null ? "" : "Код NX: " + nx.ErrorCode.ToString(CultureInfo.InvariantCulture) + "\n") + ex.ToString();
+    }
+
+    private static void ShowReport(UI ui, string heading, string text, bool error)
+    {
+        try { Neo.Report(UFSession.GetUFSession().Ui.GetDefaultParent(), heading, text, error); }
+        catch (Exception detail)
+        {
+            ui.NXMessageBox.Show(Title, error ? NXMessageBox.DialogType.Error : NXMessageBox.DialogType.Warning,
+                heading + "\n\n" + text + "\n\nНе удалось открыть окно отчёта: " + detail.Message);
+        }
+    }
+
+    private static double Dot(double[] a, double[] b) { return a[0]*b[0] + a[1]*b[1] + a[2]*b[2]; }
+    private static double[] Cross(double[] a, double[] b)
+    { return new double[] { a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0] }; }
+    private static double[] Unit(double[] v)
+    {
+        double length = Math.Sqrt(Dot(v,v));
+        if (!(length > 1e-12) || Double.IsInfinity(length)) throw new InvalidOperationException("Не удалось определить направление выбранной грани.");
+        return new double[] { v[0]/length, v[1]/length, v[2]/length };
+    }
+
+    private static Matrix3x3 FaceView(UFSession uf, Face face, Matrix3x3 previous)
+    {
+        // AskFaceProps returns the oriented unit face normal, including reversed solid faces;
+        // the occurrence is queried in the displayed assembly's coordinates.
+        double[] uv = new double[4], p = new double[3], normal = new double[3];
+        uf.Modl.AskFaceUvMinmax(face.Tag, uv);
+        uf.Modl.AskFaceProps(face.Tag, new double[] { 0.5*(uv[0]+uv[1]), 0.5*(uv[2]+uv[3]) },
+            p, new double[3], new double[3], new double[3], new double[3], normal, new double[2]);
+        return Frame(previous, normal);
+    }
+
+    private static Matrix3x3 Frame(Matrix3x3 previous, double[] normal)
+    {
+        double[] z = Unit(normal), oldX = { previous.Xx, previous.Xy, previous.Xz },
+            oldY = { previous.Yx, previous.Yy, previous.Yz };
+        // Preserve screen horizontal; near an end-on horizontal axis preserve screen vertical.
+        double[] x = Math.Abs(Dot(oldX,z)) < 0.97 ? Unit(Cross(Cross(z,oldX),z)) : Unit(Cross(oldY,z));
+        double[] y = Unit(Cross(z,x));
+        Matrix3x3 m = new Matrix3x3();
+        m.Xx=x[0]; m.Xy=x[1]; m.Xz=x[2]; m.Yx=y[0]; m.Yy=y[1]; m.Yz=y[2]; m.Zx=z[0]; m.Zy=z[1]; m.Zz=z[2];
+        return m;
+    }
+
+    // Modal Win32 dialogs: standard keyboard, combo/edit and NX owner. Templates and
+    // GDI objects live only for the dialog; no WinForms/WPF runtime or resource files.
+    private sealed class Neo
+    {
+        private const uint Static=0x50000000, Button=0x5001000b, Edit=0x50810080, Combo=0x50210003;
+        private const ushort Label=0x82, Push=0x80, Field=0x81, List=0x85;
+        private const int Badge=50, Head=51, Sub=52, Hint=53, Name=60, Year=61, BodyText=62;
+        private enum Page { Surface, Settings, Confirm, Report }
+        private sealed class Item
+        {
+            internal uint Style; internal ushort Class, Id; internal string Caption;
+            internal short X,Y,W,H; internal uint Ex;
+        }
+        private readonly List<Item> items=new List<Item>();
+        private readonly Page page;
+        private readonly string caption;
+        private short width=336, height;
+        private ExportMode mode;
+        private int year;
+        private string name, report;
+        private List<DxfFormat> formats;
+        private readonly Dictionary<int,IntPtr> brushes=new Dictionary<int,IntPtr>();
+        private readonly List<IntPtr> fonts=new List<IntPtr>();
+        private IntPtr hTitle,hBody,hSmall,hBold;
+        private const int Bg=0xF7F6FA, Ink=0x26232C, Muted=0x625B70, Lavender=0xEBE7F5,
+            Accent=0x635080, Dark=0x44345D, Line=0xD7D1E2, White=0xFFFFFF;
+        private Neo(Page p,string suffix){page=p;caption=Title+" — "+suffix;}
+        private void Add(ushort cls,int id,uint style,int x,int y,int w,int h,string text,uint ex)
+        {
+            items.Add(new Item {Class=cls,Id=(ushort)id,Style=style,X=(short)x,Y=(short)y,W=(short)w,H=(short)h,Caption=text,Ex=ex});
+        }
+        private void L(int id,int x,int y,int w,int h,string text)
+        { Add(Label,id,Static|0x80u,x,y,w,h,text,0); } // SS_NOPREFIX: '&' in part names is literal.
+        private void B(int id,int x,int y,int w,int h,string text)
+        { Add(Push,id,Button,x,y,w,h,text,0); }
+        private void Header(string badge,string head,string sub)
+        { L(Badge,14,9,width-28,11,badge); L(Head,13,22,width-26,20,head); L(Sub,14,47,width-28,24,sub); }
+
+        internal static int Surface(IntPtr owner,string note)
+        {
+            Neo d=new Neo(Page.Surface,"Поверхность"); d.height=167;
+            d.Header("ПРОЕКЦИЯ     /     01 ИЗ 02", "С какой стороны вывести деталь?",
+                "Нажмите «Выбрать плоскую грань в NX», затем щёлкните по поверхности на модели. DXF будет построен при взгляде прямо на неё.");
+            d.B(1,14,77,197,23,"Выбрать плоскую грань в NX");
+            d.B(3,216,77,106,23,"Текущий вид");
+            d.L(Hint,14,109,308,24,String.IsNullOrEmpty(note) ?
+                "Грань задаёт только направление. Чтобы сохранить ракурс на экране, выберите «Текущий вид»." : note);
+            d.B(2,249,138,73,19,"Отмена");
+            return d.Show(owner);
+        }
+
+        internal static int Settings(IntPtr owner,string source,int selected,List<DxfFormat> fs,ref int idx,
+            ref ExportMode chosen,ref string filename,string note)
+        {
+            Neo d=new Neo(Page.Settings,"Параметры");
+            d.formats=fs; d.year=idx; d.name=filename; d.mode=chosen;
+            d.Header("ПАРАМЕТРЫ     /     02 ИЗ 02","Что вывести в DXF?",source+"  ·  Ортогональная проекция 1:1");
+            d.B(10,14,66,308,20,ModeLabel(ExportMode.VisibleEdges));
+            d.B(11,14,89,308,20,ModeLabel(ExportMode.OuterContour));
+            int y=112;
+            if (selected>0) {d.B(12,14,y,308,20,ModeLabel(ExportMode.SelectedCurves)+"  ("+selected+")"); y+=23;}
+            d.L(65,14,y+1,308,14,ModeHint(d.mode)); y+=20;
+            d.L(70,14,y,169,11,"Введите имя файла"); d.L(71,195,y,127,11,"Редакция DXF");
+            d.Add(Field,Name,Edit,14,y+13,174,17,"",0x200);
+            d.Add(List,Year,Combo,195,y+13,127,122,"",0);
+            d.L(Hint,14,y+37,308,26,String.IsNullOrEmpty(note)
+                ? "Для старой стойки попробуйте R12: сплайны будут преобразованы в 2D-полилинии. Расширение .dxf добавится автоматически." : note);
+            d.B(3,14,y+68,101,21,"Сменить вид"); d.B(2,151,y+68,66,21,"Отмена");
+            d.B(1,222,y+68,100,21,"Вывести DXF"); d.height=(short)(y+100);
+            int result=d.Show(owner); idx=d.year; filename=d.name; chosen=d.mode; return result;
+        }
+        private static string ModeHint(ExportMode m)
+        {return m==ExportMode.OuterContour ? "Наружные границы всех видимых тел. Без отверстий и внутренних линий."
+            : m==ExportMode.SelectedCurves ? "В DXF попадут только рёбра и кривые, выделенные до запуска."
+            : "С видимыми отверстиями, уступами и карманами. Скрытые рёбра исключены.";}
+
+        internal static bool Confirm(IntPtr owner,string path)
+        {
+            Neo d=new Neo(Page.Confirm,"Замена файла"); d.height=158;
+            d.Header("ФАЙЛ    /    ПОДТВЕРЖДЕНИЕ","Заменить существующий DXF?","Файл с таким именем уже есть. Можно вернуться и ввести другое имя.");
+            d.report=path; d.Add(Field,BodyText,0x50A10844u,14,70,308,40,"",0x200);
+            d.B(2,112,124,96,21,"Назад"); d.B(1,214,124,108,21,"Заменить"); return d.Show(owner)==1;
+        }
+        internal static void Report(IntPtr owner,string title,string message,bool error)
+        {
+            Neo d=new Neo(Page.Report,error ? "Ошибка" : "Результат"); d.height=212; d.width=366;
+            d.Header("ЭКСПОРТ    /    "+(error?"ДИАГНОСТИКА":"РЕЗУЛЬТАТ"),title,
+                error ? "Подробности ниже можно скопировать целиком." : "Сведения о задании и состоянии NX.");
+            d.report=Title+"\r\n"+title+"\r\n\r\n"+message;
+            d.Add(Field,BodyText,0x50A10844u,14,67,338,102,"",0x200); // read-only, multiline, vertical scroll
+            d.B(4,14,180,109,21,"Копировать всё"); d.B(1,267,180,85,21,"Закрыть"); d.Show(owner);
+        }
+
+        private delegate IntPtr DialogProc(IntPtr hwnd,uint msg,IntPtr w,IntPtr l);
+        private int Show(IntPtr owner)
+        {
+            byte[] data=Template(); Exception failure=null;
+            DialogProc callback=delegate(IntPtr hwnd,uint msg,IntPtr w,IntPtr l) {
+                try { return Handle(hwnd,msg,w,l); }
+                catch(Exception ex) { failure=ex; EndDialog(hwnd,(IntPtr)2); return (IntPtr)1; }
+            };
+            GCHandle pin=GCHandle.Alloc(data,GCHandleType.Pinned);
+            try
+            {
+                long result=DialogBoxIndirectParamW(IntPtr.Zero,pin.AddrOfPinnedObject(),owner,callback,IntPtr.Zero).ToInt64();
+                int code=Marshal.GetLastWin32Error();
+                if(failure!=null)throw new InvalidOperationException("Ошибка окна: "+failure.Message,failure);
+                if(result<1 || result>3)throw new InvalidOperationException("Не удалось открыть окно Windows (код "+code+").");
+                return (int)result;
+            }
+            finally { GC.KeepAlive(callback); pin.Free(); foreach(IntPtr f in fonts)DeleteObject(f);
+                foreach(IntPtr b in brushes.Values)DeleteObject(b); }
+        }
+        private static uint RGB(int v) {return (uint)(((v&255)<<16)|(v&0xff00)|((v>>16)&255));}
+        private IntPtr Brush(int color)
+        {
+            IntPtr b;
+            if(!brushes.TryGetValue(color,out b)) {b=CreateSolidBrush(RGB(color)); if(b==IntPtr.Zero)throw new InvalidOperationException("Не удалось создать кисть окна."); brushes[color]=b;}
+            return b;
+        }
+        private IntPtr Font(int dpi,int size,int weight)
+        {
+            IntPtr f=CreateFontW(-(int)Math.Round(size*dpi/72.0),0,0,0,weight,0,0,0,1,0,0,5,0,"Segoe UI");
+            if(f!=IntPtr.Zero)fonts.Add(f); return f;
+        }
+        private IntPtr Handle(IntPtr window,uint msg,IntPtr w,IntPtr l)
+        {
+            if(msg==0x110)
+            {
+                int dpi=96; try {uint v=GetDpiForWindow(window); if(v!=0)dpi=(int)v;}catch(EntryPointNotFoundException){}
+                hTitle=Font(dpi,15,600); hBody=Font(dpi,9,400); hSmall=Font(dpi,8,600); hBold=Font(dpi,9,600);
+                foreach(Item a in items) {
+                    IntPtr h=GetDlgItem(window,a.Id), f=a.Id==Head?hTitle:a.Id==Badge?hSmall:(a.Id==70||a.Id==71)?hBold:hBody;
+                    if(f!=IntPtr.Zero)SendMessageW(h,0x30,f,(IntPtr)1);
+                }
+                if(page==Page.Settings) {
+                    IntPtr combo=GetDlgItem(window,Year);
+                    foreach(DxfFormat f in formats)SendText(combo,0x143,IntPtr.Zero,f.Label);
+                    SendMessageW(combo,0x14e,(IntPtr)year,IntPtr.Zero);
+                    SetWindowTextW(GetDlgItem(window,Name),name);
+                    UpdateMode(window);
+                    SetFocus(GetDlgItem(window,Name));
+                    SendMessageW(GetDlgItem(window,Name),0xb1,IntPtr.Zero,(IntPtr)(-1));
+                    return IntPtr.Zero;
+                }
+                if(report!=null) {
+                    IntPtr edit=GetDlgItem(window,BodyText);
+                    SendMessageW(edit,0xc5,(IntPtr)0x7ffffffe,IntPtr.Zero);
+                    SetWindowTextW(edit,report.Replace("\r\n","\n").Replace("\n","\r\n"));
+                }
+                if(page==Page.Confirm)SendMessageW(window,0x401,(IntPtr)2,IntPtr.Zero); // Enter defaults to Back.
+                SetFocus(GetDlgItem(window,page==Page.Confirm?2:1));return IntPtr.Zero;
+            }
+            if(msg==0x138 || msg==0x136 || msg==0x133) // static, dialog, edit
+            {
+                int id=msg==0x136 ? 0 : GetDlgCtrlID(l);
+                int bg=(id==BodyText||id==Name||msg==0x133)?White:Bg;
+                SetBkColor(w,RGB(bg)); SetTextColor(w,RGB(id==Badge?Accent:id==Sub||id==Hint||id==65?Muted:Ink));
+                return Brush(bg);
+            }
+            if(msg==0x2b) // WM_DRAWITEM
+            {
+                DrawItem draw=(DrawItem)Marshal.PtrToStructure(l,typeof(DrawItem));
+                Item item=items.Find(delegate(Item a){return a.Id==draw.id && a.Class==Push;});
+                if(item==null)return IntPtr.Zero;
+                bool choice=item.Id>=10&&item.Id<=12, active=choice && item.Id==ModeId(), primary=item.Id==1;
+                bool down=(draw.state&1)!=0, focused=(draw.state&0x10)!=0 && (draw.state&0x200)==0;
+                int fill=primary?(down?Dark:Accent):active?(down?0xC9C1E2:Lavender):(down?Lavender:White);
+                Rect rc=draw.rect; FillRect(draw.dc,ref rc,Brush(Bg));
+                IntPtr pen=CreatePen(0,focused?2:1,RGB(focused?Accent:primary?fill:active?0xB5A5CA:Line));
+                IntPtr oldPen=SelectObject(draw.dc,pen),oldBrush=SelectObject(draw.dc,Brush(fill));
+                int radius=choice?Math.Max(8,(rc.bottom-rc.top)/2):(rc.bottom-rc.top);
+                RoundRect(draw.dc,rc.left+1,rc.top+1,rc.right-1,rc.bottom-1,radius,radius);
+                SelectObject(draw.dc,oldBrush); SelectObject(draw.dc,oldPen); DeleteObject(pen);
+                IntPtr f=primary||active?hBold:hBody, old=f==IntPtr.Zero?IntPtr.Zero:SelectObject(draw.dc,f);
+                SetBkMode(draw.dc,1);SetTextColor(draw.dc,RGB(primary?White:active?Dark:Ink));
+                string label=choice?(active?"●    ":"○    ")+item.Caption:item.Caption;
+                if(choice)rc.left+=(rc.bottom-rc.top)/2;
+                DrawTextW(draw.dc,label,-1,ref rc,(uint)((choice?0:1)|4|32|0x800));
+                if(old!=IntPtr.Zero)SelectObject(draw.dc,old);
+                return (IntPtr)1;
+            }
+            if(msg==0x10) {EndDialog(window,(IntPtr)2);return (IntPtr)1;}
+            if(msg==0x111) {
+                int param=unchecked((int)w.ToInt64()),id=param&0xffff, notification=(param>>16)&0xffff;
+                if(notification!=0)return IntPtr.Zero;
+                if(page==Page.Settings && id>=10&&id<=12) {
+                    mode=id==10?ExportMode.VisibleEdges:id==11?ExportMode.OuterContour:ExportMode.SelectedCurves;
+                    UpdateMode(window);return (IntPtr)1;
+                }
+                if(page==Page.Report && id==4) {
+                    IntPtr edit=GetDlgItem(window,BodyText);
+                    SetFocus(edit); SendMessageW(edit,0xb1,IntPtr.Zero,(IntPtr)(-1));SendMessageW(edit,0x301,IntPtr.Zero,IntPtr.Zero);
+                    return (IntPtr)1;
+                }
+                if(id>=1 && id<=3) {
+                    if(page==Page.Settings && id!=2) {
+                        IntPtr edit=GetDlgItem(window,Name); var b=new StringBuilder(GetWindowTextLengthW(edit)+1);
+                        GetWindowTextW(edit,b,b.Capacity);name=b.ToString();
+                        year=SendMessageW(GetDlgItem(window,Year),0x147,IntPtr.Zero,IntPtr.Zero).ToInt32();
+                        if(year<0||year>=formats.Count)throw new InvalidOperationException("Выберите редакцию DXF.");
+                    }
+                    EndDialog(window,(IntPtr)id);return (IntPtr)1;
+                }
+            }
+            return IntPtr.Zero;
+        }
+        private int ModeId(){return mode==ExportMode.OuterContour?11:mode==ExportMode.SelectedCurves?12:10;}
+        private void UpdateMode(IntPtr window)
+        {
+            SetWindowTextW(GetDlgItem(window,65),ModeHint(mode));
+            foreach(Item a in items)if(a.Id>=10&&a.Id<=12)InvalidateRect(GetDlgItem(window,a.Id),IntPtr.Zero,true);
+        }
+        private static void W(BinaryWriter w,string s){w.Write(Encoding.Unicode.GetBytes(s));w.Write((ushort)0);}
+        private byte[] Template()
+        {
+            using(MemoryStream stream=new MemoryStream())
+            using(BinaryWriter w=new BinaryWriter(stream,Encoding.Unicode)){
+                w.Write(0x80c808c0u);w.Write(0u);w.Write((ushort)items.Count);
+                w.Write((short)0);w.Write((short)0);w.Write(width);w.Write(height);
+                w.Write((ushort)0);w.Write((ushort)0);W(w,caption);w.Write((ushort)9);W(w,"Segoe UI");
+                foreach(Item a in items) {
+                    while((stream.Position&3)!=0)w.Write((byte)0);
+                    w.Write(a.Style);w.Write(a.Ex);w.Write(a.X);w.Write(a.Y);w.Write(a.W);w.Write(a.H);
+                    w.Write(a.Id);w.Write((ushort)0xffff);w.Write(a.Class);W(w,a.Caption);w.Write((ushort)0);
+                }
+                return stream.ToArray();
+            }
+        }
+        [StructLayout(LayoutKind.Sequential)] private struct Rect {internal int left,top,right,bottom;}
+        [StructLayout(LayoutKind.Sequential)] private struct DrawItem {internal uint type,id,index,action,state;internal IntPtr hwnd,dc;internal Rect rect;internal UIntPtr data;}
+        [DllImport("user32.dll",ExactSpelling=true,SetLastError=true)]private static extern IntPtr DialogBoxIndirectParamW(IntPtr module,IntPtr data,IntPtr owner,DialogProc cb,IntPtr arg);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern bool EndDialog(IntPtr hwnd,IntPtr result);
+        [DllImport("user32.dll")]private static extern uint GetDpiForWindow(IntPtr hwnd);
+        [DllImport("user32.dll")]private static extern IntPtr SetFocus(IntPtr hwnd);
+        [DllImport("user32.dll")]private static extern int GetDlgCtrlID(IntPtr hwnd);
+        [DllImport("user32.dll")]private static extern IntPtr GetDlgItem(IntPtr hwnd,int id);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern IntPtr SendMessageW(IntPtr hwnd,uint msg,IntPtr w,IntPtr l);
+        [DllImport("user32.dll",EntryPoint="SendMessageW",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern IntPtr SendText(IntPtr hwnd,uint msg,IntPtr w,string l);
+        [DllImport("user32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern bool SetWindowTextW(IntPtr hwnd,string s);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern int GetWindowTextLengthW(IntPtr hwnd);
+        [DllImport("user32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern int GetWindowTextW(IntPtr hwnd,StringBuilder s,int max);
+        [DllImport("user32.dll")]private static extern bool InvalidateRect(IntPtr hwnd,IntPtr rect,bool erase);
+        [DllImport("user32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern int DrawTextW(IntPtr dc,string s,int count,ref Rect r,uint flags);
+        [DllImport("user32.dll")]private static extern int FillRect(IntPtr dc,ref Rect rect,IntPtr brush);
+        [DllImport("gdi32.dll")]private static extern IntPtr CreateSolidBrush(uint rgb);
+        [DllImport("gdi32.dll")]private static extern bool DeleteObject(IntPtr obj);
+        [DllImport("gdi32.dll")]private static extern IntPtr CreatePen(int style,int width,uint rgb);
+        [DllImport("gdi32.dll")]private static extern IntPtr SelectObject(IntPtr dc,IntPtr obj);
+        [DllImport("gdi32.dll")]private static extern bool RoundRect(IntPtr dc,int x,int y,int r,int b,int w,int h);
+        [DllImport("gdi32.dll")]private static extern uint SetTextColor(IntPtr dc,uint rgb);
+        [DllImport("gdi32.dll")]private static extern uint SetBkColor(IntPtr dc,uint rgb);
+        [DllImport("gdi32.dll")]private static extern int SetBkMode(IntPtr dc,int mode);
+        [DllImport("gdi32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern IntPtr CreateFontW(int h,int w,int esc,int orient,int weight,uint italic,uint underline,uint strike,uint charset,uint prec,uint clip,uint quality,uint pitch,string face);
+    }
+
+    private static string ModeLabel(ExportMode mode)
+    {
+        return mode == ExportMode.OuterContour ? "Только внешний контур модели"
+            : mode == ExportMode.SelectedCurves ? "Только выбранные кривые" : "Все видимые рёбра";
     }
 
     private static string NormalizeFilename(string input, out string error)
@@ -311,9 +595,10 @@ public class NX_Export_Current_View_To_DXF
     }
 
     private static void ExportCurrentView(Session session, Part part, ModelingView currentView,
-        string settingsPath, string outputPath, ExportMode mode, UI ui,
+        string settingsPath, string outputPath, ExportChoices choices, UI ui,
         BackgroundLogCleanup background, NXObject[] selectedCurves)
     {
+        ExportMode mode = choices.Mode;
         // Резервные данные существуют только в оперативной памяти.
         FileSnapshot previousOutput = new FileSnapshot(outputPath);
         List<FileSnapshot> translatorLogs = new List<FileSnapshot>();
@@ -370,22 +655,6 @@ public class NX_Export_Current_View_To_DXF
             TraceStep("END C019 uf.Draw.AskBorderDisplay");
         }
 
-        // Запрашиваем видимость ровно один раз, пока исходный вид отображается.
-        // После SaveAs/перехода в черчение этот же объект View может уже не быть
-        // отображаемым; повторный AskVisibleObjects тогда вызывает ошибку NX.
-        TraceStep("BEGIN currentView.AskVisibleObjects snapshot");
-        DisplayableObject[] visibleObjects = mode == ExportMode.SelectedCurves
-            ? new DisplayableObject[0] : currentView.AskVisibleObjects();
-        TraceStep("END currentView.AskVisibleObjects snapshot");
-        // Размер листа зависит от габарита модели, а масштаб проекции всегда 1:1.
-        TraceStep("BEGIN GetVisibleBodies");
-        Body[] visibleBodies = mode == ExportMode.SelectedCurves
-            ? new Body[0] : GetVisibleBodies(visibleObjects);
-        TraceStep("END GetVisibleBodies; bodies=" + visibleBodies.Length.ToString(CultureInfo.InvariantCulture));
-        TraceStep("BEGIN GetSheetSize");
-        double sheetSize = mode == ExportMode.VisibleEdges
-            ? GetSheetSize(uf, part, visibleBodies) : 0.0;
-        TraceStep("END GetSheetSize");
         TraceStep("BEGIN VisibleLayers");
         string layerMask = VisibleLayers(part);
         TraceStep("END VisibleLayers");
@@ -401,7 +670,6 @@ public class NX_Export_Current_View_To_DXF
         List<string> cleanupErrors = new List<string>();
         List<DisplayableObject> temporarilyBlanked = new List<DisplayableObject>();
         List<Tag> temporaryCurves = new List<Tag>();
-        List<Tag> temporaryRegions = new List<Tag>();
         List<Tag> temporaryAuxiliaries = new List<Tag>();
         Dictionary<int, NXOpen.Layer.State> changedLayers =
             new Dictionary<int, NXOpen.Layer.State>();
@@ -414,6 +682,25 @@ public class NX_Export_Current_View_To_DXF
                     session.Parts.SetWork(part);
                     TraceStep("END C020 session.Parts.SetWork");
                 }
+
+            if (choices.PlaneFace != null)
+                currentView.SetRotationTranslationScale(FaceView(uf, choices.PlaneFace, originalMatrix), originalOrigin, originalScale);
+            // Запрашиваем видимость ровно один раз, пока исходный вид отображается.
+            // После SaveAs/перехода в черчение этот же объект View может уже не быть
+            // отображаемым; повторный AskVisibleObjects тогда вызывает ошибку NX.
+            TraceStep("BEGIN currentView.AskVisibleObjects snapshot");
+            DisplayableObject[] visibleObjects = mode == ExportMode.SelectedCurves
+                ? new DisplayableObject[0] : currentView.AskVisibleObjects();
+            TraceStep("END currentView.AskVisibleObjects snapshot");
+            // Размер листа зависит от габарита модели, а масштаб проекции всегда 1:1.
+            TraceStep("BEGIN GetVisibleBodies");
+            Body[] visibleBodies = mode == ExportMode.SelectedCurves
+                ? new Body[0] : GetVisibleBodies(visibleObjects);
+            TraceStep("END GetVisibleBodies; bodies=" + visibleBodies.Length.ToString(CultureInfo.InvariantCulture));
+            TraceStep("BEGIN GetSheetSize");
+            double sheetSize = mode == ExportMode.VisibleEdges
+                ? GetSheetSize(uf, part, visibleBodies) : 0.0;
+            TraceStep("END GetSheetSize");
 
             // Снимок фактического ракурса, в том числе после поворота мышью.
             string suffix = Guid.NewGuid().ToString("N").Substring(0, 12).ToUpperInvariant();
@@ -493,7 +780,7 @@ public class NX_Export_Current_View_To_DXF
             {
                 stage = "Построение внешнего контура";
                 outline = CreateOuterContour(uf, part, exportView, visibleBodies,
-                    temporaryCurves, temporaryRegions, temporaryAuxiliaries, changedLayers);
+                    temporaryCurves, temporaryAuxiliaries, changedLayers);
             }
 
             stage = "Настройка экспорта DXF";
@@ -519,7 +806,7 @@ public class NX_Export_Current_View_To_DXF
             exporter.OutputFileType = DxfdwgCreator.OutputFileTypeOption.Dxf;
             TraceStep("END C036 exporter.OutputFileType");
             TraceStep("BEGIN C037 exporter.AutoCADRevision");
-            exporter.AutoCADRevision = DxfdwgCreator.AutoCADRevisionOptions.R2007;
+            exporter.AutoCADRevision = choices.Format.Revision;
             TraceStep("END C037 exporter.AutoCADRevision");
             // Все видимые рёбра: чертёжный вид. Остальные режимы: заданные кривые.
             TraceStep("BEGIN C038 exporter.ExportData");
@@ -540,7 +827,8 @@ public class NX_Export_Current_View_To_DXF
             exporter.ExportScaleValue = 1.0;
             TraceStep("END C042 exporter.ExportScaleValue");
             TraceStep("BEGIN C043 exporter.ExportSplinesAs");
-            exporter.ExportSplinesAs = DxfdwgCreator.ExportSplinesAsOptions.Spline;
+            exporter.ExportSplinesAs = choices.Format.Key == "R12" ? DxfdwgCreator.ExportSplinesAsOptions.Polyline2D
+                : DxfdwgCreator.ExportSplinesAsOptions.Spline;
             TraceStep("END C043 exporter.ExportSplinesAs");
             TraceStep("BEGIN C044 exporter.DrawingList");
             exporter.DrawingList = exportSheet == null ? "" : exportSheet.Name;
@@ -602,7 +890,7 @@ public class NX_Export_Current_View_To_DXF
         catch (Exception ex)
         {
             TraceStep("MANAGED EXCEPTION " + ex.ToString());
-            failure = stage + ": " + ex.Message;
+            failure = stage + ": " + ErrorText(ex);
         }
         finally
         {
@@ -684,7 +972,6 @@ public class NX_Export_Current_View_To_DXF
                             new Tag[] { exportSheet.Tag }, cleanupErrors);
 
                     List<Tag> geometry = new List<Tag>();
-                    geometry.AddRange(temporaryRegions);
                     geometry.AddRange(temporaryCurves);
                     geometry.AddRange(temporaryAuxiliaries);
                     DeleteOwnedObjects(session, uf, part, geometry.ToArray(), cleanupErrors);
@@ -798,12 +1085,11 @@ public class NX_Export_Current_View_To_DXF
         if (cleanupErrors.Count > 0)
             message += "\n\n" + String.Join("\n", cleanupErrors.ToArray());
         TraceStep("BEGIN C068 ui.NXMessageBox.Show");
-        ui.NXMessageBox.Show(Title,
-            !complete ? NXMessageBox.DialogType.Error
-                : cleanupErrors.Count > 0 ? NXMessageBox.DialogType.Warning
-                : NXMessageBox.DialogType.Information,
-            message);
-        TraceStep("END C068 ui.NXMessageBox.Show");
+        message += "\n\nФормат DXF: " + choices.Format.Label
+            + "\nПроекция: " + (choices.PlaneFace == null ? "текущий вид" : "по выбранной грани")
+            + "\nРежим: " + ModeLabel(mode) + "\nФайл: " + outputPath;
+        ShowReport(ui, !complete ? "Экспорт не запущен" : cleanupErrors.Count != 0 ? "Запущено с предупреждением" : "Передано в фоновый перевод NX", message, !complete);
+
     }
 
     private static View.RenderingStyleType ShadedStyleWithOriginalEdges(
@@ -982,7 +1268,7 @@ public class NX_Export_Current_View_To_DXF
     }
 
     private static NXObject[] CreateOuterContour(UFSession uf, Part part, View view,
-        Body[] bodies, List<Tag> temporaryCurves, List<Tag> temporaryRegions,
+        Body[] bodies, List<Tag> temporaryCurves,
         List<Tag> temporaryAuxiliaries, Dictionary<int, NXOpen.Layer.State> changedLayers)
     {
         TraceStep("ENTER CreateOuterContour");
@@ -1059,78 +1345,26 @@ public class NX_Export_Current_View_To_DXF
             TraceStep("END C084 uf.Modl.CreatePlane");
         }
         finally { if (plane != Tag.Null) temporaryAuxiliaries.Add(plane); }
+        if (!(distanceTolerance > 0.0)) throw new InvalidOperationException("NX не вернул допуск расстояния модели.");
+        PlanarRing[] rings = new PlanarRing[loopCount];
         for (int i = 0; i < loopCount; i++)
         {
             if (loops[i] == null || loops[i].Length == 0 || loops[i].Length != counts[i])
                 throw new InvalidOperationException("NX вернул неполный контур модели.");
-            loops[i] = ProjectLoop(uf, loops[i], plane, distanceTolerance,
-                temporaryCurves, temporaryAuxiliaries);
-            counts[i] = loops[i].Length;
+            loops[i] = ProjectCurves(uf, loops[i], plane, temporaryCurves, temporaryAuxiliaries);
+            rings[i] = SampleRing(uf, loops[i], matrix, distanceTolerance);
         }
-
-        // Каждую петлю временно заполняем точной плоской гранью. Это позволяет
-        // проверять вложенность ядром NX без аппроксимации экспортируемых кривых.
-        Tag[] regions = new Tag[loopCount];
-        // При одной петле проверять вложенность не во что; область не требуется.
-        for (int i = 0; loopCount > 1 && i < loopCount; i++)
-        {
-            if (loops[i] == null || loops[i].Length == 0 || loops[i].Length != counts[i])
-                throw new InvalidOperationException("NX вернул неполный контур модели.");
-            // UF_STRING: один замкнутый профиль, не более 402 сегментов.
-            // Проверяем документированный предел до передачи массива в ядро NX.
-            if (loops[i].Length > 402)
-                throw new InvalidOperationException(
-                    "В одном контуре больше 402 сегментов. Этот способ выделения "
-                    + "внешней границы не поддерживает такой контур.\n"
-                    + "Используйте режим «Все видимые рёбра».");
-
-            // это управляемые массивы .NET, а не буферы, выделенные UF.
-            // Не вызываем для них InitStringList/CreateStringList/FreeStringList.
-            // Массив тегов копируем, чтобы вызов с ref не затронул список петель.
-            StringList section = new StringList();
-            section.num = 1;
-            section._string = new int[] { loops[i].Length };
-            section.dir = new int[] { 1 }; // UF_MODL_CURVE_START_FROM_BEGIN.
-            section.id = (Tag[])loops[i].Clone();
-            TraceStep("MANAGED StringList ready; loop="
-                + (i + 1).ToString(CultureInfo.InvariantCulture) + "/"
-                + loopCount.ToString(CultureInfo.InvariantCulture) + "; segments="
-                + section.id.Length.ToString(CultureInfo.InvariantCulture));
-            try
-            {
-                TraceStep("BEGIN C087 uf.Modl.CreateBplane");
-                uf.Modl.CreateBplane(ref section,
-                    new double[] { distanceTolerance, angleTolerance, 0.0 }, out regions[i]);
-                TraceStep("END C087 uf.Modl.CreateBplane");
-            }
-            finally
-            {
-                // Геометрию NX удаляет прежняя штатная очистка через UpdateManager.
-                // За массивы section отвечает .NET; нативное освобождение не нужно.
-                if (regions[i] != Tag.Null) temporaryRegions.Add(regions[i]);
-            }
-            if (regions[i] == Tag.Null)
-                throw new InvalidOperationException("NX не создал область контура.");
-            TraceStep("REGION READY; loop="
-                + (i + 1).ToString(CultureInfo.InvariantCulture));
-        }
-
+        bool[] keep = PlanarRing.Outside(rings, distanceTolerance);
         List<NXObject> outer = new List<NXObject>();
         for (int i = 0; i < loopCount; i++)
         {
-            bool nested = false;
-            for (int j = 0; j < loopCount && !nested; j++)
-            {
-                if (i == j) continue;
-                nested = IsLoopInsideRegion(uf, loops[i], regions[j]);
-            }
-            if (nested) continue;
+            if (!keep[i]) continue;
             foreach (Tag tag in loops[i])
             {
                 DisplayableObject curve = NXOpen.Utilities.NXObjectManager.Get(tag) as DisplayableObject;
                 if (curve == null)
                     throw new InvalidOperationException("NX создал неподдерживаемый объект контура.");
-                // Служебная плоская область могла скрыть свои родительские кривые.
+                // Экспортируем исходную точную проекцию NX, а не точки классификатора.
                 TraceStep("BEGIN C089 curve.Unblank");
                 curve.Unblank();
                 TraceStep("END C089 curve.Unblank");
@@ -1146,15 +1380,6 @@ public class NX_Export_Current_View_To_DXF
         if (outer.Count == 0)
             throw new InvalidOperationException("Не удалось отделить наружный контур от внутренних петель.");
         return outer.ToArray();
-    }
-
-    private static Tag[] ProjectLoop(UFSession uf, Tag[] loop, Tag plane,
-        double tolerance, List<Tag> temporaryCurves, List<Tag> temporaryAuxiliaries)
-    {
-        TraceStep("ENTER ProjectLoop");
-        Tag[] projected = ProjectCurves(uf, loop, plane, temporaryCurves, temporaryAuxiliaries);
-        // У внешнего контура нужна замкнутая цепочка для проверки вложенности.
-        return OrderClosedLoop(uf, projected, tolerance);
     }
 
     private static Tag[] ProjectCurves(UFSession uf, Tag[] curves, Tag plane,
@@ -1189,122 +1414,188 @@ public class NX_Export_Current_View_To_DXF
         return projected;
     }
 
-    private static Tag[] OrderClosedLoop(UFSession uf, Tag[] curves, double tolerance)
+    // NX returns exact curves; these points are used only for deciding which loops to keep.
+    private static PlanarRing SampleRing(UFSession uf, Tag[] segments, Matrix3x3 m, double tolerance)
     {
-        TraceStep("ENTER OrderClosedLoop");
-        double[][] starts = new double[curves.Length][];
-        double[][] ends = new double[curves.Length][];
-        for (int i = 0; i < curves.Length; i++)
+        List<Vertex2[]> pieces = new List<Vertex2[]>();
+        foreach (Tag segment in segments)
         {
-            starts[i] = CurvePoint(uf, curves[i], 0.0);
-            ends[i] = CurvePoint(uf, curves[i], 1.0);
-        }
-        Tag[] ordered = new Tag[curves.Length];
-        bool[] used = new bool[curves.Length];
-        ordered[0] = curves[0];
-        used[0] = true;
-        double[] end = ends[0];
-        double squaredTolerance = tolerance * tolerance;
-        for (int position = 1; position < curves.Length; position++)
-        {
-            int next = -1;
-            bool reverse = false;
-            for (int i = 1; i < curves.Length; i++)
+            int count; double[] xyz;
+            uf.Modl.AskCurvePoints(segment, tolerance * 0.125, 0.0, 0.0, out count, out xyz);
+            if (count < 2 || xyz == null || xyz.Length != 3L * count)
+                throw new InvalidOperationException("NX не вернул точки кривой внешнего контура.");
+            Vertex2[] piece = new Vertex2[count];
+            for (int j = 0; j < count; j++)
             {
-                if (used[i]) continue;
-                if (SquaredDistance(end, starts[i]) <= squaredTolerance)
-                { next = i; break; }
-                if (SquaredDistance(end, ends[i]) <= squaredTolerance)
-                { next = i; reverse = true; break; }
+                double a = xyz[3*j], b = xyz[3*j+1], c = xyz[3*j+2];
+                piece[j] = new Vertex2(a*m.Xx + b*m.Xy + c*m.Xz, a*m.Yx + b*m.Yy + c*m.Yz);
             }
-            if (next < 0)
-                throw new InvalidOperationException("В проекции контура есть разрыв больше допуска модели.");
-            ordered[position] = curves[next];
-            used[next] = true;
-            end = reverse ? starts[next] : ends[next];
-        }
-        if (SquaredDistance(end, starts[0]) > squaredTolerance)
-            throw new InvalidOperationException("Проекция внешнего контура не замкнулась.");
-        return ordered;
-    }
-
-    private static double[] CurvePoint(UFSession uf, Tag curve, double fraction)
-    {
-        TraceStep("ENTER CurvePoint");
-        IntPtr evaluator = IntPtr.Zero;
-        try
-        {
-            TraceStep("BEGIN C094 uf.Eval.Initialize2");
-            uf.Eval.Initialize2(curve, out evaluator);
-            TraceStep("END C094 uf.Eval.Initialize2");
-            double[] limits = new double[2];
-            TraceStep("BEGIN C095 uf.Eval.AskLimits");
-            uf.Eval.AskLimits(evaluator, limits);
-            TraceStep("END C095 uf.Eval.AskLimits");
-            double[] point = new double[3];
-            TraceStep("BEGIN C096 uf.Eval.Evaluate");
-            uf.Eval.Evaluate(evaluator, 0,
-                limits[0] + (limits[1] - limits[0]) * fraction, point, new double[3]);
-            TraceStep("END C096 uf.Eval.Evaluate");
-            return point;
-        }
-        finally { if (evaluator != IntPtr.Zero) {
-                                                    TraceStep("BEGIN C097 uf.Eval.Free");
-                                                    uf.Eval.Free(evaluator);
-                                                    TraceStep("END C097 uf.Eval.Free");
-                                                } }
-    }
-
-    private static double SquaredDistance(double[] a, double[] b)
-    {
-        double dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
-        return dx * dx + dy * dy + dz * dz;
-    }
-
-    private static bool IsLoopInsideRegion(UFSession uf, Tag[] loop, Tag region)
-    {
-        TraceStep("ENTER IsLoopInsideRegion");
-        // Для непересекающихся петель принадлежность одной точки определяет вложенность.
-        // Если точка попала в касание, проверяем другие точки, не удаляя петлю наугад.
-        double[] fractions = { 0.5, 0.25, 0.75, 0.125, 0.875 };
-        foreach (Tag curve in loop)
-        {
-            IntPtr evaluator = IntPtr.Zero;
-            try
+            // A closed periodic curve may be sampled without repeating its seam.
+            if (segments.Length == 1 && Vertex2.Dist2(piece[0],piece[count-1]) > tolerance*tolerance)
             {
-                TraceStep("BEGIN C098 uf.Eval.Initialize2");
-                uf.Eval.Initialize2(curve, out evaluator);
-                TraceStep("END C098 uf.Eval.Initialize2");
-                double[] limits = new double[2];
-                TraceStep("BEGIN C099 uf.Eval.AskLimits");
-                uf.Eval.AskLimits(evaluator, limits);
-                TraceStep("END C099 uf.Eval.AskLimits");
-                foreach (double fraction in fractions)
+                int periodicity;
+                uf.Modl.AskCurvePeriodicity(segment, out periodicity);
+                if (periodicity == UFConstants.UF_MODL_CLOSED_PERIODIC_CURVE || periodicity == UFConstants.UF_MODL_CLOSED_NON_PERIODIC_CURVE)
+                { Array.Resize(ref piece, count+1); piece[count]=piece[0]; }
+            }
+            pieces.Add(piece);
+        }
+        return PlanarRing.Join(pieces, tolerance);
+    }
+
+    internal struct Vertex2
+    {
+        internal readonly double X, Y;
+        internal Vertex2(double x, double y)
+        {
+            if (Double.IsNaN(x) || Double.IsNaN(y) || Double.IsInfinity(x) || Double.IsInfinity(y))
+                throw new InvalidOperationException("NX вернул некорректные координаты контура.");
+            X=x; Y=y;
+        }
+        internal static double Dist2(Vertex2 a, Vertex2 b)
+        { double x=a.X-b.X, y=a.Y-b.Y; return x*x+y*y; }
+        internal static Vertex2 Mid(Vertex2 a, Vertex2 b)
+        { return new Vertex2(a.X+(b.X-a.X)*0.5, a.Y+(b.Y-a.Y)*0.5); }
+    }
+
+    internal sealed class PlanarRing
+    {
+        internal readonly Vertex2[] P;
+        private readonly double left, right, bottom, top, area;
+        private List<int>[] rows;
+        private int Row(double y,int n)
+        { return (int)Math.Max(0, Math.Min(n-1, Math.Floor((y-bottom)/(top-bottom)*n))); }
+        private void Index(double t)
+        {
+            if (P.Length < 96 || top<=bottom) return;
+            int n=Math.Min(128,(int)Math.Sqrt(P.Length));
+            var buckets=new List<int>[n]; int entries=0;
+            for(int i=0,j=P.Length-1;i<P.Length;j=i++)
+            {
+                int lo=Row(Math.Min(P[j].Y,P[i].Y)-t,n), hi=Row(Math.Max(P[j].Y,P[i].Y)+t,n);
+                entries+=hi-lo+1; if(entries>8L*P.Length) return;
+                for(int k=lo;k<=hi;k++) { if(buckets[k]==null)buckets[k]=new List<int>(); buckets[k].Add(i); }
+            }
+            rows=buckets;
+        }
+        private PlanarRing(List<Vertex2> points)
+        {
+            P=points.ToArray();
+            if (P.Length < 3) throw new InvalidOperationException("В проекции осталось меньше трёх различных точек.");
+            double loX=P[0].X, hiX=loX, loY=P[0].Y, hiY=loY, sum=0;
+            for (int i=0, j=P.Length-1; i<P.Length; j=i++)
+            {
+                Vertex2 a=P[j], b=P[i];
+                loX=Math.Min(loX,b.X); hiX=Math.Max(hiX,b.X); loY=Math.Min(loY,b.Y); hiY=Math.Max(hiY,b.Y);
+                sum+=(a.X-P[0].X)*(b.Y-P[0].Y)-(a.Y-P[0].Y)*(b.X-P[0].X);
+            }
+            left=loX; right=hiX; bottom=loY; top=hiY; area=Math.Abs(sum)*0.5;
+            if (!(area>0)) throw new InvalidOperationException("Проекция контура имеет нулевую площадь.");
+        }
+
+        internal static PlanarRing Join(List<Vertex2[]> pieces, double tol)
+        {
+            if (pieces.Count==0 || !(tol>0)) throw new InvalidOperationException("Пустой контур или некорректный допуск.");
+            bool[] used=new bool[pieces.Count]; List<Vertex2> path=new List<Vertex2>();
+            double tol2=tol*tol; int next=0; bool reverse=false;
+            for (int step=0; step<pieces.Count; step++)
+            {
+                if (step!=0)
                 {
-                    double[] point = new double[3];
-                    TraceStep("BEGIN C100 uf.Eval.Evaluate");
-                    uf.Eval.Evaluate(evaluator, 0,
-                        limits[0] + (limits[1] - limits[0]) * fraction, point, new double[3]);
-                    TraceStep("END C100 uf.Eval.Evaluate");
-                    int status;
-                    TraceStep("BEGIN C101 uf.Modl.AskPointContainment");
-                    uf.Modl.AskPointContainment(point, region, out status);
-                    TraceStep("END C101 uf.Modl.AskPointContainment");
-                    if (status == 1) return true;
-                    if (status == 2) return false;
-                    if (status != 3)
-                        throw new InvalidOperationException("NX не определил вложенность контуров.");
+                    Vertex2 end=path[path.Count-1]; double best=Double.PositiveInfinity; next=-1;
+                    for (int i=1; i<pieces.Count; i++) if (!used[i])
+                    {
+                        Vertex2[] v=pieces[i];
+                        double f=Vertex2.Dist2(end,v[0]), r=Vertex2.Dist2(end,v[v.Length-1]);
+                        double d=Math.Min(f,r);
+                        if (d<best) {best=d; next=i; reverse=r<f;}
+                    }
+                    if (next<0 || best>tol2) throw new InvalidOperationException("В проекции есть разрыв больше допуска модели.");
+                }
+                Vertex2[] segment=pieces[next]; used[next]=true;
+                for (int j=(step==0 ? 0 : 1); j<segment.Length; j++)
+                {
+                    Vertex2 v=segment[reverse ? segment.Length-1-j : j];
+                    if (path.Count==0 || Vertex2.Dist2(path[path.Count-1],v)>0) path.Add(v);
                 }
             }
-            finally { if (evaluator != IntPtr.Zero) {
-                                                        TraceStep("BEGIN C102 uf.Eval.Free");
-                                                        uf.Eval.Free(evaluator);
-                                                        TraceStep("END C102 uf.Eval.Free");
-                                                    } }
+            if (path.Count<2 || Vertex2.Dist2(path[path.Count-1],path[0])>tol2)
+                throw new InvalidOperationException("Проекция внешнего контура не замкнулась в допуске модели.");
+            path.RemoveAt(path.Count-1);
+            return new PlanarRing(path);
         }
-        throw new InvalidOperationException(
-            "Контуры совпадают или касаются в пределах допуска модели.\n"
-            + "Не удалось однозначно выделить внешний контур.");
+
+        private bool Fits(PlanarRing b, double t)
+        { return left>=b.left-t && right<=b.right+t && bottom>=b.bottom-t && top<=b.top+t; }
+
+        // -1 outside, 0 on boundary (within tolerance), 1 strictly inside.
+        private int Locate(Vertex2 p, double t)
+        {
+            if (p.X<left-t || p.X>right+t || p.Y<bottom-t || p.Y>top+t) return -1;
+            List<int> candidates=rows==null?null:rows[Row(p.Y,rows.Length)];
+            int count=rows==null?P.Length:candidates==null?0:candidates.Count;
+            bool inside=false;
+            for (int k=0; k<count; k++)
+            {
+                int i=rows==null?k:candidates[k], j=i==0?P.Length-1:i-1;
+                Vertex2 a=P[j], b=P[i]; double dx=b.X-a.X, dy=b.Y-a.Y;
+                if (p.Y>=Math.Min(a.Y,b.Y)-t && p.Y<=Math.Max(a.Y,b.Y)+t &&
+                    p.X>=Math.Min(a.X,b.X)-t && p.X<=Math.Max(a.X,b.X)+t)
+                {
+                    double n=dx*dx+dy*dy;
+                    double f=n==0 ? 0 : Math.Max(0,Math.Min(1,((p.X-a.X)*dx+(p.Y-a.Y)*dy)/n));
+                    double ex=p.X-a.X-f*dx, ey=p.Y-a.Y-f*dy;
+                    if (ex*ex+ey*ey<=t*t) return 0;
+                }
+                if ((a.Y>p.Y)!=(b.Y>p.Y) && p.X-a.X<(p.Y-a.Y)*dx/dy) inside=!inside;
+            }
+            return inside ? 1 : -1;
+        }
+
+        // For simple silhouette loops from one kernel outline: tangency isn't containment.
+        // Inspect vertices AND edge interiors (a square's corners may all touch a circle).
+        private int ClassifyAgainst(PlanarRing b,double t)
+        {
+            bool inside=false;
+            for (int i=0,j=P.Length-1; i<P.Length; j=i++)
+            {
+                int c=b.Locate(P[i],t); if (c<0) return -1; if (c>0) inside=true;
+                c=b.Locate(Vertex2.Mid(P[i],P[j]),t); if (c<0) return -1; if (c>0) inside=true;
+            }
+            return inside ? 1 : 0;
+        }
+
+        internal static bool[] Outside(PlanarRing[] rings, double tol)
+        {
+            // Largest first solely for traversal; keep every disconnected external ring.
+            // Two chord samples may differ by up to 2*chord tolerance.
+            double t=tol+2*(tol*0.125);
+            int[] order=new int[rings.Length];
+            for (int i=0;i<order.Length;i++) { order[i]=i; if(order.Length>1)rings[i].Index(t); }
+            Array.Sort(order,delegate(int a,int b){int c=rings[b].area.CompareTo(rings[a].area);return c!=0 ? c : a.CompareTo(b);});
+            bool[] keep=new bool[rings.Length];
+            for (int k=0;k<order.Length;k++)
+            {
+                int i=order[k]; PlanarRing a=rings[i]; keep[i]=true;
+                for (int q=0;q<k && keep[i];q++)
+                {
+                    int j=order[q]; PlanarRing b=rings[j];
+                    if (!keep[j] || !a.Fits(b,t)) continue;
+                    int relation=a.ClassifyAgainst(b,t);
+                    if (relation>0) keep[i]=false;
+                    else if (relation==0)
+                    {
+                        // Boundary-only in both directions: same silhouette, even if split,
+                        // wound backwards or returned on another level of the solid.
+                        if (b.Fits(a,t) && b.ClassifyAgainst(a,t)==0) keep[i]=false;
+                        // A tangent loop can be narrower than t; without the tolerance band
+                        // an inscribed but distinct loop must still be classified as inside.
+                        else if (a.ClassifyAgainst(b,0)>=0) keep[i]=false;
+                    }
+                }
+            }
+            return keep;
+        }
     }
 
     private static void EnsureUpdateAvailable(Session session)
@@ -1463,7 +1754,7 @@ public class NX_Export_Current_View_To_DXF
         return String.Join(",", layers.ToArray());
     }
 
-    private static void CheckDxf(string path)
+    internal static void CheckDxf(string path, string expectedAcad)
     {
         if (!File.Exists(path) || new FileInfo(path).Length == 0)
             throw new IOException("Штатный экспортер NX не создал DXF.");
@@ -1476,27 +1767,14 @@ public class NX_Export_Current_View_To_DXF
             string first = reader.ReadLine();
             if (first != null && first.StartsWith("AutoCAD Binary DXF", StringComparison.Ordinal))
             {
-                // Экспорт настроен на R2007: бинарный код группы занимает 2 байта.
-                // Одного заголовка недостаточно, нужен конечный маркер (0, "EOF").
-                if (stream.Length < 28)
-                    throw new IOException("NX ещё не завершил бинарный DXF.");
-                stream.Seek(-6, SeekOrigin.End);
-                byte[] tail = new byte[6];
-                int read = 0;
-                while (read < tail.Length)
-                {
-                    int count = stream.Read(tail, read, tail.Length - read);
-                    if (count == 0) break;
-                    read += count;
-                }
-                if (read != 6 || tail[0] != 0 || tail[1] != 0 || tail[2] != 69
-                    || tail[3] != 79 || tail[4] != 70 || tail[5] != 0)
-                    throw new IOException("NX ещё не завершил бинарный DXF.");
+                stream.Position = 0;
+                ReadBinaryDxf(stream, expectedAcad);
                 return;
             }
 
             string codeLine = first;
-            string section = "";
+            string section = "", acad = null;
+            bool versionFollows = false;
             bool sectionNameFollows = false;
             bool hasGeometry = false;
             bool hasEnd = false;
@@ -1507,6 +1785,8 @@ public class NX_Export_Current_View_To_DXF
                 if (value == null || !Int32.TryParse(codeLine.Trim(), out code))
                     throw new IOException("NX создал неполный или некорректный файл DXF.");
                 value = value.Trim();
+                if (versionFollows && code == 1) acad = value;
+                versionFollows = section == "HEADER" && code == 9 && value == "$ACADVER";
                 if (sectionNameFollows && code == 2)
                 {
                     section = value;
@@ -1517,17 +1797,80 @@ public class NX_Export_Current_View_To_DXF
                     if (value == "SECTION") sectionNameFollows = true;
                     else if (value == "ENDSEC") section = "";
                     else if (value == "EOF") { hasEnd = true; break; }
-                    else if (section == "ENTITIES"
-                        && (value == "LINE" || value == "ARC" || value == "CIRCLE"
-                            || value == "ELLIPSE" || value == "SPLINE"
-                            || value == "LWPOLYLINE" || value == "POLYLINE" || value == "INSERT"))
+                    else if (section == "ENTITIES" && CurveEntity(value))
                         hasGeometry = true;
                 }
                 codeLine = reader.ReadLine();
             }
             if (!hasEnd || !hasGeometry)
                 throw new IOException("NX не вывел контур в DXF. Проверьте видимость геометрии модели.");
+            VerifyAcad(acad, expectedAcad);
         }
+    }
+
+    private static bool Range(int c,int lo,int hi) { return c>=lo && c<=hi; }
+    private static void ReadBinaryDxf(FileStream stream, string requested)
+    {
+        byte[] signature=Encoding.ASCII.GetBytes("AutoCAD Binary DXF\r\n\u001a\0");
+        using(BinaryReader r=new BinaryReader(stream,Encoding.ASCII,true))
+        {
+            foreach(byte b in signature) if(r.ReadByte()!=b) throw new IOException("Некорректный заголовок бинарного DXF.");
+            if(r.ReadByte()!=0)throw new IOException("Нет начала секции бинарного DXF.");
+            bool wide=r.ReadByte()==0; // (0, "SECTION"): 1-byte codes in R12, 2 in R13+
+            stream.Position=signature.Length;
+            string section="", actual=null; bool sectionNext=false,versionNext=false,geometry=false,end=false;
+            while(stream.Position<stream.Length)
+            {
+                int c=BinCode(r,wide); string value=null;
+                if(c==0 || (c==2 && sectionNext) || (c==9 && section=="HEADER") || (c==1 && versionNext)) value=BinString(r);
+                else SkipBinaryValue(r,c);
+                if(versionNext && c==1) actual=value;
+                versionNext=c==9 && section=="HEADER" && value=="$ACADVER";
+                if(sectionNext && c==2)section=value;
+                sectionNext=c==0 && value=="SECTION";
+                if(c==0)
+                {
+                    if(value=="ENDSEC")section="";
+                    else if(value=="EOF"){end=true;break;}
+                    else if(section=="ENTITIES" && CurveEntity(value))geometry=true;
+                }
+            }
+            if(!end || !geometry)throw new IOException("Бинарный DXF не завершён или не содержит кривых.");
+            VerifyAcad(actual,requested);
+        }
+    }
+
+    private static bool CurveEntity(string s)
+    { return s=="LINE"||s=="ARC"||s=="CIRCLE"||s=="ELLIPSE"||s=="SPLINE"||s=="LWPOLYLINE"||s=="POLYLINE"||s=="INSERT"; }
+
+    private static void SkipBinaryValue(BinaryReader r,int c)
+    {
+        int n;
+        if(Range(c,310,319)||c==1004)n=r.ReadByte();
+        else if(Range(c,290,299))n=1;
+        else if(Range(c,60,79)||Range(c,170,179)||Range(c,270,289)||Range(c,370,389)||Range(c,400,409)||Range(c,1060,1070))n=2;
+        else if(Range(c,90,99)||Range(c,420,429)||Range(c,440,459)||c==1071)n=4;
+        else if(Range(c,10,59)||Range(c,110,149)||Range(c,160,169)||Range(c,210,239)||Range(c,460,469)||Range(c,1010,1059))n=8;
+        else {while(r.ReadByte()!=0){} return;} // text / symbol / handle; no decoding needed
+        if(r.BaseStream.Position>r.BaseStream.Length-n)throw new EndOfStreamException("Обрезанная группа бинарного DXF.");
+        // BinaryReader uses the FileStream buffer; avoid a file seek for small scalar tags.
+        for(int i=0;i<n;i++)r.ReadByte();
+    }
+
+    private static int BinCode(BinaryReader r, bool wide)
+    { if (wide) return r.ReadUInt16(); int c=r.ReadByte(); return c==255 ? r.ReadUInt16() : c; }
+    private static string BinString(BinaryReader r)
+    {
+        var s=new StringBuilder(); int v;
+        while ((v=r.ReadByte())!=0) { if(s.Length>255)throw new IOException("Некорректное поле заголовка DXF."); s.Append((char)v); }
+        return s.ToString();
+    }
+    private sealed class DxfRevisionError : IOException
+    { internal DxfRevisionError(string message) : base(message) { } }
+    private static void VerifyAcad(string actual,string expected)
+    {
+        if (!String.Equals(actual,expected,StringComparison.Ordinal))
+            throw new DxfRevisionError("Запрошенная редакция DXF: "+expected+"; в файле: "+(actual??"не определена")+".");
     }
 
     // Этот помощник не хранит объекты NX и не вызывает NXOpen/UF, даже для сообщений.
@@ -1536,7 +1879,7 @@ public class NX_Export_Current_View_To_DXF
     {
         private const string RegistryKey = "NX.CurrentViewDxf.BackgroundFiles.v1";
         private const string WarningsKey = RegistryKey + ".Warnings";
-        private readonly string outputPath;
+        private readonly string outputPath, expectedAcad;
         private readonly string jobId = Guid.NewGuid().ToString("N");
         private readonly string[] reservedPaths;
         private FileSnapshot[] logs = new FileSnapshot[0];
@@ -1587,8 +1930,9 @@ public class NX_Export_Current_View_To_DXF
             }
         }
 
-        public BackgroundLogCleanup(string filename)
+        public BackgroundLogCleanup(string filename, string requestedAcad)
         {
+            expectedAcad = requestedAcad;
             outputPath = Path.GetFullPath(filename);
             reservedPaths = new string[] { outputPath,
                 Path.ChangeExtension(outputPath, ".log"), outputPath + ".log" };
@@ -1674,7 +2018,7 @@ public class NX_Export_Current_View_To_DXF
                         if (quietPolls < 4) continue;
                         if (verifiedOutputStamp != outputStamp)
                         {
-                            CheckDxf(outputPath);
+                            CheckDxf(outputPath, expectedAcad);
                             verifiedOutputStamp = outputStamp;
                         }
                         for (int i = 0; i < logs.Length; i++)
@@ -1688,6 +2032,7 @@ public class NX_Export_Current_View_To_DXF
                         }
                         return;
                     }
+                    catch (DxfRevisionError ex) { RememberWarning(outputPath + "\n" + ex.Message); return; }
                     catch (IOException ex) { lastProblem = ex.Message; }
                     catch (UnauthorizedAccessException ex) { lastProblem = ex.Message; }
                 }

@@ -2,6 +2,12 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-08 — DXF export V1.09
+
+A planar face can now set the projection direction for the entire model. The current view and preselected-curve export remain available. The SmartBook Neo dialogs include a copyable result or diagnostic.
+
+Coincident projected boundaries no longer stop outline export. Loop classification no longer requires filled sheet regions: it keeps one copy of duplicate outlines, removes interior loops and keeps separate exterior ones. The native translator receives the selected DXF revision; R12 requests 2D polylines for splines. The file revision is checked after translation. [Guide](docs/en/export-dxf.md#latest-release).
+
 ## 2026-12-07 — Engraving centerlines for PLANAR_MILL V1.25
 
 At a widened bend such as the foot of a 2, the journal measures the diagonal and base widths separately before they enter the bend. It offsets each straight inner wall by half its local stroke width. The two axis lines meet at the same angle as the walls.

@@ -1,32 +1,39 @@
-# Export the current view to DXF
+# DXF export
 
 [Русский](../export-dxf.md) | **English**
 
 Script: [NX_Export_Current_View_To_DXF.cs](../../scripts/NX_Export_Current_View_To_DXF.cs). [All scripts](../../README.en.md#scripts).
 
-Exports an orthographic 2D projection of the current view at 1:1 scale.
+## Latest release
 
-## Modes
-
-- **Visible edges:** includes visible holes, steps and pockets.
-- **Outer outline only:** exports the external contour.
-- **Selected curves and edges:** available when appropriate objects were selected before opening the dialog.
-
-The script captures selection before showing the dialog and uses the current view and visibility.
+**V1.09 · 2026-12-08.** The first dialog offers a planar face or the current view. Coincident projections no longer abort outer-outline export: duplicate boundaries are emitted once, holes are excluded, and separate exterior loops are retained. The DXF revision is selectable for machine import. The direction, settings, confirmation and result dialogs use the SmartBook Neo style.
 
 ## Use
 
-1. Save the displayed PRT and set the required view and visible geometry.
-2. Preselect curves or edges if using selection mode.
-3. Run the journal, choose the mode and enter a filename; the default is the project name.
-4. Start export and check the DXF in the PRT folder after the NX export job finishes.
+1. Open a saved PRT. To export specific curves or edges, select them **before** starting the journal.
+2. Run the journal (Alt+F8). Choose **Select a planar face in NX**, then click the flat face on the side from which you want to view the part. This sets the direction for the whole visible model; the perimeter of the face itself may differ from the silhouette. Choose **Current view** to keep the on-screen orientation. The journal UI is in Russian.
+3. Select an export mode and DXF revision. The **file name** initially contains the selected PRT name without its extension. Choose **Change view** to pick another face. Picking geometry itself uses the native NX selection UI.
+4. Choose **Export DXF** to create `<displayed PRT folder>\<name>.dxf`. Replacing an existing file requires confirmation. Cancelling before submitting the job creates no DXF.
+5. The submission message means that NX has accepted the job. Wait for the native background task to finish before opening the DXF. **Copy all** copies the entire result or error report.
 
-The native NX DXF translator and `dxfdwg.def` are required. Export runs as an NX background job, so control can return before it finishes.
+## Export modes
 
-## Files and limitations
+| Mode | Included geometry |
+| --- | --- |
+| All visible edges | An NX drafting projection with hidden lines removed; visible holes, steps and pockets are retained. |
+| Outer model outline only | Exterior boundaries of the visible solids in projection. Holes and enclosed loops are excluded. Separate exterior outlines remain. |
+| Selected curves only | Projections of preselected edges and curves, including open ones. The third button appears only when such objects were selected. |
 
-Temporary geometry, views and sheets are cleaned up. Fully Shaded and the previous Face Edges setting are restored. The script checks the result and two native translator logs; cleanup problems may also be reported on the next launch.
+All modes use orthographic projection at 1:1 in part units. Nesting is classified on a common plane within model tolerance; the translator receives NX curves. No temporary bounded-plane fill or 402-segment limit is involved. A chain that does not close within tolerance is rejected.
 
-It writes `<filename>.dxf` beside the saved displayed PRT. There is no script INI or separate report folder, although the native translator can create auxiliary files. The PRT is not saved automatically.
+## Choosing a DXF revision
 
-The script can restore a previous DXF only before the background export begins; NX controls the write afterwards. Ambiguous or unsupported geometry is reported rather than guessed. Each outline is limited to 402 segments.
+The list is built from the installed NX revisions: **R12, R13, R14, 2000, 2004/2005, 2007, 2010, 2013 and 2018**. The default remains **2007** when available. Each entry shows its file revision code; 2004 and 2005 share AC1018.
+
+If the control does not read 2007, try **R12** first. In R12, the translator outputs splines as 2D polylines, which approximate their shape. The other revisions request native splines. After translation, a background file check compares the actual revision in the header to the requested one. Import also depends on which entity types the particular controller supports.
+
+## Settings and restoration
+
+The journal uses the installed `DXFDWG/dxfdwg.def`; there is no personal INI. Geometry preparation and restoration run on the NX main thread; translation is submitted to the background. The journal restores the camera and zoom, then enables Fully Shaded with the previous Face Edges setting. It does not save the PRT. Temporary NX views, sheets and curves exist in the session and are removed after submission.
+
+The journal does not write diagnostic files of its own. The native NX translator uses its own service files. If replacement has started and submission fails, the journal tries to restore the previous DXF; once translation is launched the file worker does not overwrite its output. A background verification or cleanup warning may be shown on the next run in the same NX session.
