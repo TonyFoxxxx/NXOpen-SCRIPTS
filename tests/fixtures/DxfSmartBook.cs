@@ -17,6 +17,25 @@ public partial class Journal
     [DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);
     static bool PrivateFixtureDesktop(){var b=new StringBuilder(256);int n;return ObjectName(GetThreadDesktop(GetCurrentThreadId()),2,b,512,out n)&&b.ToString().StartsWith("NXOpenTests_",StringComparison.Ordinal);}
     static IntPtr Window(string suffix){IntPtr h=FindWindowW("#32770",Title+" — "+suffix);Need(h!=IntPtr.Zero,"missing host "+suffix);return h;}
+    [DllImport("user32.dll")]static extern IntPtr GetDlgItem(IntPtr window,int id);
+    [DllImport("user32.dll")]static extern bool PostMessageW(IntPtr window,uint msg,IntPtr w,IntPtr l);
+    static void ColdButton(){
+        Exception failed=null;bool usable=false;
+        var observer=new System.Threading.Thread(delegate(){
+            try{
+                var clock=System.Diagnostics.Stopwatch.StartNew();
+                while(clock.ElapsedMilliseconds<10000){
+                    IntPtr h=FindWindowW("#32770",Title+" — Поверхность"),c=h==IntPtr.Zero?IntPtr.Zero:GetDlgItem(h,6103);
+                    if(c!=IntPtr.Zero&&IsWindowVisible(c)){
+                        usable=PostMessageW(c,0x00f5,IntPtr.Zero,IntPtr.Zero);return; // BM_CLICK: real early Curves button
+                    }
+                    System.Threading.Thread.Sleep(10);
+                }
+            }catch(Exception e){failed=e;}
+        });observer.IsBackground=true;observer.Start();
+        using(Neo.BeginRun())Need(Neo.Surface(IntPtr.Zero,"cold-probe")==4,"curves usable before Edge starts");
+        Need(observer.Join(1200)&&failed==null&&usable,"early button completion");
+    }
     static int Run()
     {
         var formats=DxfFormat.Available();int index=0;var mode=ExportMode.VisibleEdges;
@@ -26,7 +45,7 @@ public partial class Journal
         Need(settings.Contains("&lt;img src=x onerror=alert(1)&gt;")&&!settings.Contains("<img src=x")&&settings.Contains(">@TITLE@</p>"),"literal user/model data");
         Need(settings.Contains("AC1009")&&settings.Contains("AC1032")&&settings.Contains("data-mode-id='selection'"),"all formats and selection without preselection");
         if(Environment.OSVersion.Platform==PlatformID.Win32NT){
-            Bounds changed;IntPtr host;
+            ColdButton();Bounds changed;IntPtr host;
             using(Neo.BeginRun()){
                 try{Need(Neo.Surface(IntPtr.Zero,"")==1,"HTML face action");}
                 catch(InvalidOperationException e){

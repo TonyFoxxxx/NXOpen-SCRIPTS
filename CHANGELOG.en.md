@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-08 — DXF export V1.15
+
+“По кривым…” now opens the native NX curve-rule menu. The first screen accepts clicks while WebView2 starts; no button is selected on entry. The close button is circular. Use the Selection Bar to switch from a single curve to a chain, tangent curves, face or body edges, or a region boundary. Confirm with OK to export the unique edges and curves evaluated by NX. Tab still shows keyboard focus. The saved window size and the selected filename are preserved. [Details](docs/en/export-dxf.md#latest-release).
+
 ## 2026-12-08 — DXF export V1.14
 
 One WebView2 window stays open across steps. It appears after the first page is ready and remembers manual resizing on this PC. Pick individual curves or edges in NX without preselecting them. The larger window fits both steps at the default size. Drag any edge or corner to resize it. The keyboard focus border is 1 px and sits flush with the button. “По кривым…” starts a multi-selection in the current view. To project normal to a face, select the face first and choose “Только выбранные кривые” in Settings. Canceling a new pick keeps the previous set. [Details](docs/en/export-dxf.md#latest-release).
