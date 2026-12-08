@@ -8,6 +8,10 @@ window.addEventListener('nx-dxf-ready',()=>setTimeout(()=>{try{
   const main=q('main');expect(main.scrollHeight<=main.clientHeight+1,'first page fits');
   if(q('.note')){expect(visits===2,'same document after face selection');q('[data-act=curves]').click();return}
   expect(visits===1,'cold page');
+  expect(!d.activeElement.closest('button')&&!d.documentElement.classList.contains('keynav'),'no initial button focus');
+  const x=q('.x'),r=x.getBoundingClientRect(),style=getComputedStyle(x);
+  expect(Math.abs(r.width-r.height)<1&&style.borderRadius==='50%'&&x.getAttribute('aria-label'),'round close control');
+  press('Tab');expect(d.documentElement.classList.contains('keynav'),'keyboard indication still available');
   expect(q('.steps').textContent.includes('щёлкните плоскую поверхность'),'visible model pick instructions');
   q('[data-act=face]').click();
  }else if(b.dataset.page==='settings'){

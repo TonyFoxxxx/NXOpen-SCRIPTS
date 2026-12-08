@@ -42,6 +42,28 @@ class DxfDialogTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(data).hexdigest(),
                          '462b36fd1be6ca9f7563466a89e57c41ef4a4def3e0a84fa885d203aea4a3aaf')
 
+    def test_native_curve_rule_contract(self):
+        src=(ROOT/'scripts/NX_Export_Current_View_To_DXF.cs').read_text(encoding='utf-8-sig')
+        body=src[src.index('    [Flags] private enum CurveRuleMask'):src.index('    private static string ErrorText')]
+        body=body.replace('NXOpen.BlockStyler.CurveCollector','CurveBlock').replace('NXOpen.BlockStyler.BlockDialog','RuleDialog')
+        with tempfile.TemporaryDirectory(prefix='nx-dxf-rules-') as temp:
+            wd=Path(temp)
+            (wd/'Rules.cs').write_text('using System;using System.Collections.Generic;partial class Journal{'+body+'}',encoding='utf-8')
+            for f in ('DxfCurveRules.cs','ManagedTestHost.cs'):
+                shutil.copyfile(ROOT/'tests/fixtures'/f,wd/f)
+            if os.name=='nt':
+                csc=Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+                commands=[[str(csc),'/nologo','/codepage:65001','/out:rules.exe','Rules.cs','DxfCurveRules.cs','ManagedTestHost.cs'],[str(wd/'rules.exe')]]
+            else:
+                dotnet=shutil.which('dotnet')
+                if not dotnet:self.skipTest('.NET SDK required')
+                (wd/'rules.csproj').write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework><OutputType>Exe</OutputType><UseSharedCompilation>false</UseSharedCompilation></PropertyGroup></Project>')
+                commands=[[dotnet,'run','--project','rules.csproj']]
+            for cmd in commands:
+                proc=subprocess.run(cmd,cwd=wd,text=True,capture_output=True,timeout=120)
+                self.assertEqual(proc.returncode,0,proc.stdout+proc.stderr)
+            self.assertIn('native curve rule contract passed',proc.stdout)
+
     def test_html_controls_and_webview_messages(self):
         source = (ROOT / 'scripts/NX_Export_Current_View_To_DXF.cs').read_text(encoding='utf-8-sig')
         def section(start, end):
@@ -76,6 +98,24 @@ class DxfDialogTests(unittest.TestCase):
             # Do not read or alter a real NX user's window preference or browser profile.
             core = core.replace('Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)',
                                 'Environment.CurrentDirectory')
+            import uuid
+            reg_key = r'Software\NXOpen-Scripts-DXF-Fixture-' + uuid.uuid4().hex
+            core = core.replace(r'Software\NXOpen-Scripts\DXF', reg_key)
+            if os.name == 'nt':
+                import winreg
+                def remove_own_test_key():
+                    try:
+                        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, reg_key)
+                    except FileNotFoundError:
+                        pass
+                self.addCleanup(remove_own_test_key)
+            # Hold only the fixture's native startup message; the production early button remains live.
+            core = core.replace('PostMessageW(window,StartBrowser,IntPtr.Zero,IntPtr.Zero);',
+                'if(current.hint=="cold-probe")SetTimer(window,(UIntPtr)73,15000,IntPtr.Zero);'
+                'else PostMessageW(window,StartBrowser,IntPtr.Zero,IntPtr.Zero);')
+            core = core.replace('if(msg==StartBrowser){Start();',
+                'if(msg==0x113&&w.ToInt64()==73){KillTimer(hwnd,(UIntPtr)73);throw new Exception("Cold first page did not accept input");}'
+                'if(msg==StartBrowser){Start();')
             core = core.replace('</script></body></html>', probe.replace(chr(34), chr(34)*2) + '\n</script></body></html>')
             (wd / 'Core.cs').write_text(core, encoding='utf-8')
             for cmd in (build, run):

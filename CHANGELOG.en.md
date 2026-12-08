@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-08 — DXF export V1.15
+
+“По кривым…” now opens the native NX curve-rule menu. The first screen accepts clicks while WebView2 starts; no button is selected on entry. The close button is circular. Use the Selection Bar to switch from a single curve to a chain, tangent curves, face or body edges, or a region boundary. Confirm with OK to export the unique edges and curves evaluated by NX. Tab still shows keyboard focus. The saved window size and the selected filename are preserved. [Details](docs/en/export-dxf.md#latest-release).
+
 ## 2026-12-08 — PATTERN_CURVE V1
 
 Pattern curves from three points into Part Boundaries, Blank Boundaries or both. Use one panel to pick curves, a common origin and two independent steps. The counts include the original position. Both boundary sets can share the same copies. [Details](docs/en/pattern-curve.md#latest-release).
