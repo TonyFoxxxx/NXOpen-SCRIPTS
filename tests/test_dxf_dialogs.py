@@ -24,8 +24,9 @@ def fixture_directory():
             try:
                 directory.cleanup()
                 break
-            except PermissionError as err:
-                if getattr(err, 'winerror', None) not in (5, 32, 33) or time.monotonic() >= deadline:
+            except OSError as err:
+                # The renderer can recreate an entry between listing and rmdir (ERROR_DIR_NOT_EMPTY).
+                if getattr(err, 'winerror', None) not in (5, 32, 33, 145) or time.monotonic() >= deadline:
                     raise
                 time.sleep(.15)
 
