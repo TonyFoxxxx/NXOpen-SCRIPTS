@@ -1,4 +1,4 @@
-"""Exercise the production SmartBook DXF dialogs, with real HWNDs on a private Windows desktop."""
+"""Exercise the real SmartBook HTML and the WebView2 bridge on a private Windows desktop."""
 import os
 from pathlib import Path
 import shutil
@@ -10,16 +10,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class DxfDialogTests(unittest.TestCase):
-    def test_corners_menu_placement_and_modal_controls(self):
+    def test_html_controls_and_webview_messages(self):
         source = (ROOT / 'scripts/NX_Export_Current_View_To_DXF.cs').read_text(encoding='utf-8-sig')
         def section(start, end):
             return source[source.index(start):source.index(end)]
-        core = (section('using System;', 'using NXOpen;') + 'internal partial class Journal {\n'
+        core = (section('using System;', 'using NXOpen;') + 'public partial class Journal {\n'
                 + section('    private const string SCRIPT_VERSION', '    private static string diagnosticRun')
                 + 'class DxfdwgCreator { public enum AutoCADRevisionOptions '
                   '{R12,R13,R14,R2000,R2004,R2005,R2007,R2010,R2013,R2018} }\n'
                 + section('    private sealed class DxfFormat', '    private sealed class ExportChoices')
-                + section('    // Managed pixel coverage', '    private static string NormalizeFilename') + '}\n')
+                + section('    // SmartBook Neo: each dialog', '    private static string NormalizeFilename') + '}\n')
         with tempfile.TemporaryDirectory(prefix='nx-dxf-dialog-') as tmp:
             wd = Path(tmp)
             (wd / 'Core.cs').write_text(core, encoding='utf-8')
@@ -40,12 +40,18 @@ class DxfDialogTests(unittest.TestCase):
                     '</PropertyGroup></Project>', encoding='ascii')
                 build = [dotnet, 'build', 'Check.csproj', '--nologo', '-v:q']
                 run = [dotnet, str(wd / 'bin/Debug/net8.0/Check.dll')]
+            # Test-only DOM actions execute AFTER the production page starts. They cannot enter the shipped journal.
+            probe = (ROOT / 'tests/fixtures/DxfSmartBookProbe.js').read_text(encoding='utf-8')
+            core = core.replace('</script></body></html>', probe.replace(chr(34), chr(34)*2) + '\n</script></body></html>')
+            (wd / 'Core.cs').write_text(core, encoding='utf-8')
             for cmd in (build, run):
-                p = subprocess.run(cmd, cwd=wd, capture_output=True, text=True, timeout=85)
+                p = subprocess.run(cmd, cwd=wd, capture_output=True, text=True, timeout=150)
+                if p.returncode == 77 and not os.environ.get('NX_DXF_HOSTED_WEBVIEW'):
+                    self.skipTest(p.stdout.strip())
                 self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertIn('dialog checks passed', p.stdout)
             if os.name == 'nt':
-                self.assertIn('Win32 modal and popup checks passed', p.stdout)
+                self.assertIn('WebView2 host and HTML bridge checks passed', p.stdout)
 
 if __name__ == '__main__':
     unittest.main()

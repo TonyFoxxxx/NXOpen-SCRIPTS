@@ -64,15 +64,20 @@ def checked(value):
     return value
 
 
-def run(command, log, seconds):
+def run(command, log, seconds, hosted_webview=False):
     application = shutil.which(command[0])
     if not application:
         raise FileNotFoundError(command[0])
     name = "NXOpenTests_" + uuid.uuid4().hex
     with contextlib.ExitStack() as stack:
         # This desktop is never switched to the input desktop.
-        desktop = checked(create_desktop(name, None, None, 0, 0x01FF, None))
-        stack.callback(close_desktop, desktop)
+        if hosted_webview:
+            # Edge's broker can target only the inherited desktop on some Windows builds.
+            # This path is restricted by run_tests.py to this one fixture on a disposable hosted VM.
+            name = None
+        else:
+            desktop = checked(create_desktop(name, None, None, 0, 0x01FF, None))
+            stack.callback(close_desktop, desktop)
         job = checked(create_job(None, None))
         stack.callback(close, job)
         limits = ExtendedLimits()
@@ -89,7 +94,7 @@ def run(command, log, seconds):
         startup.hStdOutput = startup.hStdError = msvcrt.get_osfhandle(log.fileno())
         process = Process()
         cmdline = C.create_unicode_buffer(subprocess.list2cmdline(command))
-        log.write(("Desktop " + name + "\n").encode())
+        log.write(("Desktop " + (name or "disposable hosted VM (WebView2)") + "\n").encode())
         log.flush()
         with contextlib.ExitStack() as inheritable:
             for handle in (startup.hStdInput, startup.hStdOutput):

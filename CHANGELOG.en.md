@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-08 — DXF export V1.12
+
+The NX export dialogs now render real HTML/CSS in WebView2. The first page gives two instructions for picking a face; the native NX prompt repeats the instruction during selection. Buttons, the revision list, filename field, overwrite confirmation and reports share the SmartBook Neo theme. Click a year or use arrows and Enter; Escape dismisses the list without changing it. Face picking remains native to NX. [Details](docs/en/export-dxf.md#latest-release).
+
 ## 2026-12-08 — DXF export V1.11
 
 Export dialogs now have rounded SmartBook Neo frames, title bars and fields. Open DXF revision lists and text context menus have rounded corners and light lavender highlights. Geometry and background translation are unchanged. [Details](docs/en/export-dxf.md#latest-release).
