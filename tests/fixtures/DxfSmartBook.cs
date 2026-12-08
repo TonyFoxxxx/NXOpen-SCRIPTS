@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -10,26 +9,51 @@ public partial class Journal
     [DllImport("user32.dll",EntryPoint="GetUserObjectInformationW",CharSet=CharSet.Unicode)]static extern bool ObjectName(IntPtr h,int index,StringBuilder b,int size,out int needed);
     [DllImport("user32.dll")]static extern IntPtr GetThreadDesktop(uint tid);
     [DllImport("kernel32.dll")]static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern IntPtr FindWindowW(string cls,string title);
+    [StructLayout(LayoutKind.Sequential)]struct Bounds{public int left,top,right,bottom;public int W{get{return right-left;}}public int H{get{return bottom-top;}}}
+    [DllImport("user32.dll")]static extern bool GetWindowRect(IntPtr h,out Bounds b);
+    [DllImport("user32.dll")]static extern bool SetWindowPos(IntPtr h,IntPtr z,int x,int y,int w,int height,uint flags);
+    [DllImport("user32.dll")]static extern IntPtr SendMessageW(IntPtr h,uint msg,IntPtr w,IntPtr l);
+    [DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);
     static bool PrivateFixtureDesktop(){var b=new StringBuilder(256);int n;return ObjectName(GetThreadDesktop(GetCurrentThreadId()),2,b,512,out n)&&b.ToString().StartsWith("NXOpenTests_",StringComparison.Ordinal);}
+    static IntPtr Window(string suffix){IntPtr h=FindWindowW("#32770",Title+" — "+suffix);Need(h!=IntPtr.Zero,"missing host "+suffix);return h;}
     static int Run()
     {
         var formats=DxfFormat.Available();int index=0;var mode=ExportMode.VisibleEdges;
         string name="Деталь & №5";string surface=Neo.SurfacePage("").Render();
-        string settings=Neo.SettingsPage("Текущий вид",2,formats,index,mode,"<img src=x onerror=alert(1)>","@TITLE@").Render();
-        Need(surface.Contains("щёлкните плоскую поверхность")&&surface.Contains("Выбрать грань в NX"),"action instructions");
+        string settings=Neo.SettingsPage("Текущий вид",0,formats,index,mode,"<img src=x onerror=alert(1)>","@TITLE@").Render();
+        Need(surface.Contains("щёлкните плоскую поверхность")&&surface.Contains("По кривым…"),"directions and curve shortcut");
         Need(settings.Contains("&lt;img src=x onerror=alert(1)&gt;")&&!settings.Contains("<img src=x")&&settings.Contains(">@TITLE@</p>"),"literal user/model data");
-        Need(settings.Contains("AC1009")&&settings.Contains("AC1032")&&settings.Contains("data-mode-id='selection'"),"all formats and optional selection");
-        Need(!Neo.SettingsPage("Вид",0,formats,0,mode,name,"").Render().Contains("data-mode-id='selection'"),"no unselected curve mode");
+        Need(settings.Contains("AC1009")&&settings.Contains("AC1032")&&settings.Contains("data-mode-id='selection'"),"all formats and selection without preselection");
         if(Environment.OSVersion.Platform==PlatformID.Win32NT){
-            try{Need(Neo.Surface(IntPtr.Zero,"")==1,"HTML face action");}
-            catch(InvalidOperationException e){
-                if(e.ToString().Contains("Контроллер WebView2")&&e.GetBaseException().HResult==unchecked((int)0x80070578)&&PrivateFixtureDesktop())
-                {Console.WriteLine("WebView2 controller cannot attach to an alternate Win32 desktop; the hosted WebView2 fixture runs separately.");return 77;}
-                throw;}
-            Need(Neo.Settings(IntPtr.Zero,"Текущий вид",2,formats,ref index,ref mode,ref name,"")==1,"HTML settings and popup");
-            Need(index==formats.Count-1&&name=="Фреза %2F + Б | A || 🔩"&&mode==ExportMode.SelectedCurves,"committed browser message");
-            Need(!Neo.Confirm(IntPtr.Zero,"C:\\Контроль.dxf"),"cancel never overwrites");
-            Neo.Report(IntPtr.Zero,"Диагностика","Проверка HTML",true);
+            Bounds changed;IntPtr host;
+            using(Neo.BeginRun()){
+                try{Need(Neo.Surface(IntPtr.Zero,"")==1,"HTML face action");}
+                catch(InvalidOperationException e){
+                    if(e.ToString().Contains("Контроллер WebView2")&&e.GetBaseException().HResult==unchecked((int)0x80070578)&&PrivateFixtureDesktop())
+                    {Console.WriteLine("WebView2 controller cannot attach to an alternate Win32 desktop; the hosted WebView2 fixture runs separately.");return 77;}
+                    throw;}
+                host=Window("Поверхность");Bounds b;Need(GetWindowRect(host,out b)&&b.W>450&&b.H>320,"read enlarged bounds");
+                int w=b.W-37,h=b.H-31;
+                SendMessageW(host,0x231,IntPtr.Zero,IntPtr.Zero);
+                Need(SetWindowPos(host,IntPtr.Zero,0,0,w,h,0x16),"manual resize");
+                SendMessageW(host,0x232,IntPtr.Zero,IntPtr.Zero);Need(GetWindowRect(host,out changed)&&changed.W==w&&changed.H==h,"user size");
+                Neo.Suspend();Need(!IsWindowVisible(host),"hide for native selection");
+                Need(Neo.Surface(IntPtr.Zero,"Повторный выбор")==4,"curve shortcut");
+                Need(Neo.Settings(IntPtr.Zero,"Текущий вид",0,formats,ref index,ref mode,ref name,"")==4,"open NX curve picker without preselection");
+                Need(name=="Набор 1"&&mode==ExportMode.SelectedCurves,"settings kept across pick");
+                Neo.Suspend();
+                Need(Neo.Settings(IntPtr.Zero,"Текущий вид",2,formats,ref index,ref mode,ref name,"")==1,"HTML settings and popup");
+                Need(host==Window("Параметры"),"same native host across all actions");
+                Need(index==formats.Count-1&&name=="Фреза %2F + Б | A || 🔩"&&mode==ExportMode.SelectedCurves,"committed browser message");
+                Need(!Neo.Confirm(IntPtr.Zero,"C:\\Контроль.dxf"),"cancel never overwrites");
+                Neo.Suspend();Neo.Report(IntPtr.Zero,"Диагностика","Проверка HTML",true);
+            }
+            Need(!IsWindowVisible(host),"run disposes host");
+            using(Neo.BeginRun()){
+                Need(Neo.Surface(IntPtr.Zero,"Проверка размера")==3,"fresh run");
+                Bounds again;Need(GetWindowRect(Window("Поверхность"),out again)&&Math.Abs(again.W-changed.W)<=1&&Math.Abs(again.H-changed.H)<=1,"saved size restored on a fresh controller");
+            }
             Console.WriteLine("WebView2 host and HTML bridge checks passed");
         }
         Console.WriteLine("DXF dialog checks passed");return 0;

@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-08 — DXF export V1.14
+
+One WebView2 window stays open across steps. It appears after the first page is ready and remembers manual resizing on this PC. Pick individual curves or edges in NX without preselecting them. The larger window fits both steps at the default size. Drag any edge or corner to resize it. The keyboard focus border is 1 px and sits flush with the button. “По кривым…” starts a multi-selection in the current view. To project normal to a face, select the face first and choose “Только выбранные кривые” in Settings. Canceling a new pick keeps the previous set. [Details](docs/en/export-dxf.md#latest-release).
+
 ## 2026-12-08 — DXF export V1.13
 
 Fixed the “Journal syntax error” reported when starting V1.12 in Designcenter 2606. The HTML dialog no longer requires extra .NET assembly references or preview C# features. The HTML dialog passes filenames and text directly as Unicode. The journal uses the same WebView2 loader and verifies its SHA-256 with Windows. The interface, supported DXF revisions, output paths and background translation are unchanged. [Details](docs/en/export-dxf.md#latest-release).
