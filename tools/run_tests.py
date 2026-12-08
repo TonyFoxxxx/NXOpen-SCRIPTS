@@ -26,6 +26,7 @@ def run_posix(command, log, seconds):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--hosted-webview", action="store_true", help="run the WebView2 fixture on a disposable GitHub-hosted Windows VM")
     parser.add_argument("--timeout", type=int, default=480, metavar="SECONDS")
     parser.add_argument("--log", type=Path, help="Diagnostic log file (default: a unique file in the temp directory)")
     parser.add_argument("command", nargs=argparse.REMAINDER, help="Optional executable and arguments after --")
@@ -36,6 +37,12 @@ def main():
     if not command:
         tests = Path(__file__).resolve().parents[1] / "tests"
         command = [sys.executable, "-X", "faulthandler", "-m", "unittest", "discover", "-s", str(tests), "-v", "-f"]
+    if args.hosted_webview:
+        if (os.name != "nt" or os.environ.get("GITHUB_ACTIONS") != "true"
+                or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
+                or len(command) != 2 or command[0] != sys.executable
+                or Path(command[1]).resolve() != Path(__file__).resolve().parents[1] / "tests/test_dxf_dialogs.py"):
+            parser.error("--hosted-webview is limited to the DXF fixture on an isolated GitHub-hosted Windows VM")
     now = datetime.now(timezone.utc)
     path = args.log or (Path(tempfile.gettempdir()) / "NXOpen-SCRIPTS" / "test-logs" /
                         (now.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:12] + ".log"))
@@ -51,7 +58,9 @@ def main():
             os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
             os.environ["NXOPEN_TEST_LOG_DIR"] = str(path.parent)
             if os.name == "nt":
-                from _windows_test_process import run
+                from _windows_test_process import run as run_windows
+                def run(cmd, stream, seconds):
+                    return run_windows(cmd, stream, seconds, hosted_webview=args.hosted_webview)
             else:
                 run = run_posix
             code = run(command, log, args.timeout)

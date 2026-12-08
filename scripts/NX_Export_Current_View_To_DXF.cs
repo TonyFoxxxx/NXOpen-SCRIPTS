@@ -272,7 +272,7 @@ public class NX_Export_Current_View_To_DXF
         private readonly string key=Guid.NewGuid().ToString("N");
         private int year,selected,logicalHeight,answer=2;
         private ExportMode mode;private List<DxfFormat> formats;
-        private IntPtr window,controller,web;private bool closing,ready,leaving;private Exception problem;
+        private IntPtr window,container,controller,web;private bool closing,ready,leaving;private Exception problem;
         private readonly List<Hook> hooks=new List<Hook>();private WebCallbacks callbacks;
         private const uint Finish=0x8000+123,Drag=Finish+1,Fail=Finish+2,Resize=Finish+3,FocusWeb=Finish+4;
         private Neo(string id,string suffix,string section,string title,string description,int height)
@@ -390,7 +390,9 @@ public class NX_Export_Current_View_To_DXF
             int y=Math.Max(work.top,Math.Min(work.bottom-h,first?anchor.top+(anchor.H-h)/2:b.top));
             SetWindowPos(window,IntPtr.Zero,x,y,w,h,0x14);frame.Fit(window,w,h,Math.Max(2,22*dpi/96),0xCFCAD8);SizeWeb();
         }
-        private void SizeWeb(){if(controller!=IntPtr.Zero){Rect r;GetClientRect(window,out r);Check(Method<BoundsOp>(controller,6)(controller,r));}}
+        private void SizeWeb(){Rect r;GetClientRect(window,out r);
+            if(container!=IntPtr.Zero)SetWindowPos(container,IntPtr.Zero,0,0,r.W,r.H,0x14);
+            if(controller!=IntPtr.Zero)Check(Method<BoundsOp>(controller,6)(controller,r));}
         private IntPtr Handle(IntPtr hwnd,uint msg,IntPtr w,IntPtr l)
         {
             try{
@@ -412,6 +414,9 @@ public class NX_Export_Current_View_To_DXF
         private void Failed(Exception e){if(closing||window==IntPtr.Zero)return;if(problem==null){problem=e;Unavailable=e.Message;}PostMessageW(window,Fail,IntPtr.Zero,IntPtr.Zero);}
         private void Start()
         {
+            ShowWindow(window,5);Rect r;GetClientRect(window,out r);
+            container=CreateWindowExW(0,"STATIC","",0x56000000u,0,0,r.W,r.H,window,IntPtr.Zero,GetModuleHandleW(null),IntPtr.Zero);
+            if(container==IntPtr.Zero||!IsWindowVisible(container))throw new InvalidOperationException("Не удалось открыть дочернее окно WebView2.");
             string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"NXOpen-Scripts","DXF","WebView2");
             IntPtr cb=Marshal.GetComInterfaceForObject(callbacks,typeof(IEnvDone));
             try{Check(Loader.Create(null,folder,IntPtr.Zero,cb));}finally{Marshal.Release(cb);}
@@ -420,12 +425,13 @@ public class NX_Export_Current_View_To_DXF
         {
             if(closing||problem!=null)return;if(hr<0)throw new InvalidOperationException("Microsoft Edge WebView2 Runtime не запустился (0x"+hr.ToString("X8")+"). Проверьте, что установлен WebView2 Runtime x64 и доступна папка LocalAppData.",Marshal.GetExceptionForHR(hr));if(env==IntPtr.Zero)throw new InvalidOperationException("WebView2 Runtime не установлен.");
             IntPtr cb=Marshal.GetComInterfaceForObject(callbacks,typeof(ICtrlDone));
-            try{Check(Method<NewControl>(env,3)(env,window,cb));}finally{Marshal.Release(cb);}
+            try{Check(Method<NewControl>(env,3)(env,container,cb));}finally{Marshal.Release(cb);}
         }
         private void GotController(int hr,IntPtr c)
         {
             if(closing||problem!=null){if(hr>=0&&c!=IntPtr.Zero)Method<NoArgs>(c,24)(c);return;}
-            Check(hr);if(c==IntPtr.Zero)throw new InvalidOperationException("WebView2 не создал контроллер.");Marshal.AddRef(c);controller=c;
+            if(hr<0)throw new InvalidOperationException("Контроллер WebView2 не подключился к окну NX (0x"+hr.ToString("X8")+").",Marshal.GetExceptionForHR(hr));
+            if(c==IntPtr.Zero)throw new InvalidOperationException("WebView2 не создал контроллер.");Marshal.AddRef(c);controller=c;
             Check(Method<GetPtr>(c,25)(c,out web));IntPtr settings;Check(Method<GetPtr>(web,3)(web,out settings));
             try{foreach(int i in new[]{8,10,12,14,16,18,20})Check(Method<IntOp>(settings,i)(settings,0));}finally{Marshal.Release(settings);}
             Attach(7,typeof(INav));Attach(44,typeof(INewWindow));Attach(25,typeof(IProcess));Attach(34,typeof(IMessage));

@@ -46,6 +46,8 @@ class DxfDialogTests(unittest.TestCase):
             (wd / 'Core.cs').write_text(core, encoding='utf-8')
             for cmd in (build, run):
                 p = subprocess.run(cmd, cwd=wd, capture_output=True, text=True, timeout=150)
+                if p.returncode == 77 and not os.environ.get('NX_DXF_HOSTED_WEBVIEW'):
+                    self.skipTest(p.stdout.strip())
                 self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertIn('dialog checks passed', p.stdout)
             if os.name == 'nt':

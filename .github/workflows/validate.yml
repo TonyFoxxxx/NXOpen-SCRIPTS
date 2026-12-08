@@ -27,5 +27,11 @@ jobs:
           python-version: '3.11'
       - name: Validate manifest and public files
         run: python tools/manifest.py --check
+      - name: Exercise actual WebView2 on the isolated Windows runner
+        if: runner.os == 'Windows'
+        env:
+          NX_DXF_HOSTED_WEBVIEW: '1'
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: python -c "import subprocess,sys; sys.exit(subprocess.call([sys.executable,'tools/run_tests.py','--hosted-webview','--timeout','145','--',sys.executable,'tests/test_dxf_dialogs.py']))"
       - name: Run project tests in the background
         run: python tools/run_tests.py
