@@ -173,9 +173,9 @@
       "id": "NX_Export_Current_View_To_DXF",
       "name": "Экспорт текущего вида DXF",
       "file": "NX_Export_Current_View_To_DXF.cs",
-      "version": "V1.11",
+      "version": "V1.12",
       "path": "scripts/NX_Export_Current_View_To_DXF.cs",
-      "sha256": "0006744228ca6caa141f2607946da0120f77ae245f96aabdd54b29e402a8dc88",
+      "sha256": "4761fb3ebf9b5323f0ed2a70c1f3984053a4a68413e1032967f0dc9b9420156f",
       "description": "Проекция по грани или текущему виду: видимые рёбра, внешний контур или выбранные кривые; редакции DXF от R12 до 2018."
     },
     {

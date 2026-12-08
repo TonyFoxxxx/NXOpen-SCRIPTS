@@ -22,3 +22,7 @@ The project owner confirmed the right to publicly distribute the exact GOST type
 ## Siemens NX / NXOpen
 
 NXOpen is provided with Siemens software. This repository does not distribute Siemens software, production postprocessors, models or corporate data. Product names identify the intended software environment.
+
+## Microsoft WebView2
+
+The V1.12 DXF journal includes the unmodified Microsoft x64 WebView2 loader from the official [Microsoft.Web.WebView2 1.0.2903.40](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.2903.40). The delivered source file includes the original Microsoft copyright and license. The WebView2 Runtime is installed separately.

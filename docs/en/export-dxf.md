@@ -6,12 +6,14 @@ Script: [NX_Export_Current_View_To_DXF.cs](../../scripts/NX_Export_Current_View_
 
 ## Latest release
 
-**V1.11 · 2026-12-08.** The direction, settings, overwrite, result and error dialogs now have rounded outer frames and a custom title bar. Drag the title bar to move a dialog. The filename field, open DXF revision list, text context menus and scrollbar use the same style. A check mark identifies the active revision: click another year, or use the arrow keys and press Enter. Escape closes only the open menu and preserves the previous choice. The face picker in the model remains a native NX dialog.
+**V1.12 · 2026-12-08.** The NX export dialogs now render real HTML/CSS in WebView2. The first page gives two instructions for picking a face; the native NX prompt repeats the instruction during selection. Buttons, the revision list, filename field, overwrite confirmation and reports share the SmartBook Neo theme. Click a year or use arrows and Enter; Escape dismisses the list without changing it. Face picking remains native to NX.
+
+Requires the **Microsoft Edge WebView2 Runtime for x64** ([Microsoft installer](https://developer.microsoft.com/microsoft-edge/webview2/)). The journal works offline. HTML and styles are embedded in C#; it creates no HTML file and opens no external browser. On first use it installs the bundled Microsoft loader in a permanent per-user directory; WebView2 maintains its own profile. Both are under `%LOCALAPPDATA%\NXOpen-Scripts\DXF`. Only the export result belongs in the project directory. If the Runtime is unavailable, NX reports the cause without starting the export.
 
 ## Use
 
 1. Open a saved PRT. To export specific curves or edges, select them **before** starting the journal.
-2. Run the journal (Alt+F8). Choose **Select a planar face in NX**, then click the flat face on the side from which you want to view the part. This sets the direction for the whole visible model; the perimeter of the face itself may differ from the silhouette. Choose **Current view** to keep the on-screen orientation. The journal UI is in Russian.
+2. Run the journal (Alt+F8). Choose **«Выбрать грань в NX» (Select face in NX)**, then click the flat face on the side from which you want to view the part. This sets the direction for the whole visible model; the perimeter of the face itself may differ from the silhouette. Choose **Current view** to keep the on-screen orientation. The journal UI is in Russian.
 3. Select an export mode and DXF revision. The **file name** initially contains the selected PRT name without its extension. Choose **Change view** to pick another face. Picking geometry itself uses the native NX selection UI.
 4. Choose **Export DXF** to create `<displayed PRT folder>\<name>.dxf`. Replacing an existing file requires confirmation. Cancelling before submitting the job creates no DXF.
 5. The submission message means that NX has accepted the job. Wait for the native background task to finish before opening the DXF. **Copy all** copies the entire result or error report.
