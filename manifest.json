@@ -78,6 +78,15 @@
       "description": "Отдельные кривые для Part и Blank Boundaries. ON/TANTO, плоскость со смещением, сохранение выбора и темы с произвольным цветом подсветки."
     },
     {
+      "id": "PATTERN_CURVE",
+      "name": "PATTERN_CURVE",
+      "file": "PATTERN_CURVE.cs",
+      "version": "V1",
+      "path": "scripts/PATTERN_CURVE.cs",
+      "sha256": "dc86fff584fa6fd631b7466e9ac7271f45e333af79687d5e2ce1d9d286d40705",
+      "description": "Массив по трём точкам с добавлением кривых в Part Boundaries, Blank Boundaries или оба набора."
+    },
+    {
       "id": "NX_PlanarMill_Select_Curves",
       "name": "Оси гравировки для PLANAR_MILL",
       "file": "NX_PlanarMill_Select_Curves.cs",

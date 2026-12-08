@@ -21,6 +21,7 @@
 | [NX_Clean_Operation_Names.cs](scripts/NX_Clean_Operation_Names.cs) | V1 | Очистка служебных хвостов и нумерации в именах всех операций с сохранением Z. | [Все функции](docs/clean-operation-names.md) |
 | [PlanarCHIK.cs](scripts/PlanarCHIK.cs) | V1.01 | Tool Position On для границ выбранных PLANAR_MILL и единый припуск Stock по запросу. | [Все функции](docs/planarchik.md) |
 | [NX_Planar_Add_Curves.cs](scripts/NX_Planar_Add_Curves.cs) | V1.12 | По одной границе на кривую в Part и/или Blank, ON/TANTO, плоскость со смещением и живая палитра подсветки. | [Все функции](docs/planar-add-curves.md) |
+| [PATTERN_CURVE.cs](scripts/PATTERN_CURVE.cs) | V1 | Массив по трём точкам с добавлением кривых в Part Boundaries, Blank Boundaries или оба набора. | [Все функции](docs/pattern-curve.md) |
 | [NX_PlanarMill_Select_Curves.cs](scripts/NX_PlanarMill_Select_Curves.cs) | V1.25 | Оси гравировки и точки D/2 для выбранной или новой PLANAR_MILL. | [Все функции](docs/planar-mill-curves.md) |
 | [NX_Engraving_Operation_Diagnostic.cs](scripts/NX_Engraving_Operation_Diagnostic.cs) | V1.01 | Снимок параметров операции гравировки, отчёт и JSON для диагностики. | [Все функции](docs/engraving-operation-diagnostic.md) |
 | [NX_GOST_Smooth_Text.cs](scripts/NX_GOST_Smooth_Text.cs) | V1.01 | Создание однолинейного текста ГОСТ А из линий и гладких сплайнов по внешнему FON. | [Все функции](docs/gost-smooth-text.md) |
@@ -39,7 +40,11 @@
 
 По ссылке **«Все функции»** доступны возможности скрипта, порядок запуска, настройки, создаваемые файлы и ограничения. Изменения между версиями перечислены в [CHANGELOG.md](CHANGELOG.md).
 
-### Последнее обновление — Экспорт DXF V1.14 · 08.12.2026
+### Последнее обновление — PATTERN_CURVE V1 · 08.12.2026
+
+В одном окне выбираются кривые, общая начальная точка и два независимых шага. Количества включают исходную позицию. Обеим группам границ можно назначить одни и те же копии. [Подробнее](docs/pattern-curve.md#изменения-последней-версии).
+
+### Также опубликовано — Экспорт DXF V1.14 · 08.12.2026
 
 Шаги открываются в одном WebView2: окно появляется после подготовки первой страницы и запоминает заданный вручную размер на этом ПК. Отдельные кривые и рёбра можно выбрать в NX уже после запуска. [Подробнее](docs/export-dxf.md#изменения-последней-версии).
 

@@ -23,4 +23,4 @@ NXOpen предоставляется установленной Siemens NX / De
 
 ## Microsoft WebView2
 
-Журнал DXF V1.12 включает неизменённый загрузчик Microsoft WebView2 для x64 из официального пакета [Microsoft.Web.WebView2 1.0.2903.40](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.2903.40). Уведомление Microsoft и полный текст лицензии сохранены в выдаваемом исходном файле. Сам WebView2 Runtime устанавливается отдельно.
+Журналы DXF и PATTERN_CURVE включают неизменённый загрузчик Microsoft WebView2 для x64 из официального пакета [Microsoft.Web.WebView2 1.0.2903.40](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.2903.40). Уведомление Microsoft и полный текст лицензии сохранены в выдаваемом исходном файле. Сам WebView2 Runtime устанавливается отдельно.

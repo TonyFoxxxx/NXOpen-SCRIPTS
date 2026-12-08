@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-08 — PATTERN_CURVE V1
+
+Pattern curves from three points into Part Boundaries, Blank Boundaries or both. Use one panel to pick curves, a common origin and two independent steps. The counts include the original position. Both boundary sets can share the same copies. [Details](docs/en/pattern-curve.md#latest-release).
+
 ## 2026-12-08 — DXF export V1.14
 
 One WebView2 window stays open across steps. It appears after the first page is ready and remembers manual resizing on this PC. Pick individual curves or edges in NX without preselecting them. The larger window fits both steps at the default size. Drag any edge or corner to resize it. The keyboard focus border is 1 px and sits flush with the button. “По кривым…” starts a multi-selection in the current view. To project normal to a face, select the face first and choose “Только выбранные кривые” in Settings. Canceling a new pick keeps the previous set. [Details](docs/en/export-dxf.md#latest-release).
