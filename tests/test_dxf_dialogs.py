@@ -117,6 +117,12 @@ class DxfDialogTests(unittest.TestCase):
                 'if(msg==0x113&&w.ToInt64()==73){KillTimer(hwnd,(UIntPtr)73);throw new Exception("Cold first page did not accept input");}'
                 'if(msg==StartBrowser){Start();')
             core = core.replace('</script></body></html>', probe.replace(chr(34), chr(34)*2) + '\n</script></body></html>')
+            # This separate hook is injected into the live document only in the isolated test process.
+            live_probe = """setInterval(function(){const b=document.querySelector('[data-method=view]');if(!b)return;
+              if(!document.getElementById('legend').textContent.includes('Модель в текущем виде'))return;
+              b.click();document.querySelector('[data-mode=visible]').click();document.getElementById('go').click();},150);"""
+            core = core.replace('setTimeout(boot,80);',
+                                'setTimeout(boot,80);' + live_probe)
             (wd / 'Core.cs').write_text(core, encoding='utf-8')
             for cmd in (build, run):
                 p = subprocess.run(cmd, cwd=wd, capture_output=True, text=True, timeout=150)
