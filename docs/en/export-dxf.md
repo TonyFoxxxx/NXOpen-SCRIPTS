@@ -6,7 +6,7 @@ Script: [NX_Export_Current_View_To_DXF.cs](../../scripts/NX_Export_Current_View_
 
 ## Latest release
 
-**V1.09 · 2026-12-08.** The first dialog offers a planar face or the current view. Coincident projections no longer abort outer-outline export: duplicate boundaries are emitted once, holes are excluded, and separate exterior loops are retained. The DXF revision is selectable for machine import. The direction, settings, confirmation and result dialogs use the SmartBook Neo style.
+**V1.10 · 2026-12-08.** Buttons in the direction, settings, confirmation and result dialogs now have antialiased corners and a thin neutral border. They are white at rest, light lavender on hover. A check mark stays visible on the selected mode after the pointer leaves. Buttons and fonts use the monitor DPI. The journal is still a single C# file; it does not require a browser or an HTML file.
 
 ## Use
 

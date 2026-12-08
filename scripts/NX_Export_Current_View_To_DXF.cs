@@ -1,5 +1,5 @@
 // Экспорт DXF
-// SCRIPT_VERSION: V1.09
+// SCRIPT_VERSION: V1.10
 // Рабочий файл: NX_Export_Current_View_To_DXF.cs
 // Siemens NX / Designcenter • Windows • Alt+F8
 // Ортогональная проекция по плоской грани или текущему виду; масштаб 1:1.
@@ -20,7 +20,7 @@ using NXOpen.Preferences;
 
 public class NX_Export_Current_View_To_DXF
 {
-    private const string SCRIPT_VERSION = "V1.09";
+    private const string SCRIPT_VERSION = "V1.10";
     private static readonly string Title = "Экспорт DXF — " + SCRIPT_VERSION + " — "
         + Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
     private enum ExportMode { Cancel, VisibleEdges, OuterContour, SelectedCurves }
@@ -263,6 +263,124 @@ public class NX_Export_Current_View_To_DXF
         return m;
     }
 
+    // Managed pixel coverage; no native callbacks or browser resources are needed for painting.
+    // Rasterized at the destination DPI and copied 1:1 into the button's device context.
+    internal sealed class ButtonSkin
+    {
+        internal const int Canvas = 0xF7F6FA, Ink = 0x262626, HoverInk = 0x44345D;
+        private const int RestFill = 0xFFFFFF, RestBorder = 0xD4D4D7;
+        private const int HotFill = 0xEBE7F5, HotBorder = 0xBCAED1;
+        private const int PressFill = 0xDCD3EA, PressBorder = 0xA995C2;
+        private const int Samples = 16, Full = Samples * Samples;
+        internal readonly int Width, Height, Dpi;
+        private readonly double scale;
+        private readonly int[] pixels, xMap, rows, tile;
+        private readonly ushort[] outer, inner;
+        private readonly bool choice;
+        private List<MarkPixel> mark;
+        private int lastState = -1;
+        private struct MarkPixel { internal int Index, Weight; }
+
+        internal ButtonSkin(int width, int height, int dpi, bool isChoice)
+        {
+            if (width <= 0 || height <= 0 || dpi <= 0) throw new ArgumentOutOfRangeException("button size");
+            Width = width; Height = height; Dpi = dpi; choice = isChoice; scale = dpi / 96.0;
+            // 12 logical pixels at most, also capped at 30%: both ends keep a straight vertical side.
+            double radius = Math.Min(12 * scale, Math.Min(width,height) * 0.30);
+            double border = Math.Min(scale, Math.Min(width,height) * 0.25);
+            int size = (int)Math.Ceiling(Math.Max(radius,border)) + 1;
+            int tw = Math.Min((width+1)/2,size), th = Math.Min((height+1)/2,size);
+            tile = new int[tw*th]; outer = new ushort[tile.Length]; inner = new ushort[tile.Length];
+            for (int y=0; y<th; y++)
+                for (int x=0; x<tw; x++)
+                {
+                    int j=y*tw+x;
+                    outer[j]=Coverage(x,y,0,radius);
+                    inner[j]=Coverage(x,y,border,Math.Max(0,radius-border));
+                }
+            xMap = new int[width]; rows = new int[height]; pixels = new int[checked(width*height)];
+            for(int x=0;x<width;x++) xMap[x]=Math.Min(Math.Min(x,width-1-x),tw-1);
+            for(int y=0;y<height;y++) rows[y]=tw*Math.Min(Math.Min(y,height-1-y),th-1);
+        }
+
+        private static bool Inside(double x, double y, double inset, double r)
+        {
+            if(x<inset || y<inset)return false;
+            double dx=Math.Max(0,inset+r-x), dy=Math.Max(0,inset+r-y);
+            return dx*dx+dy*dy<=r*r;
+        }
+
+        private static ushort Coverage(int x,int y,double inset,double r)
+        {
+            // In this reflected corner quadrant coverage increases in both coordinates.
+            if(Inside(x,y,inset,r))return Full;
+            if(!Inside(x+1,y+1,inset,r))return 0;
+            int n=0;
+            for(int j=0;j<Samples;j++)for(int i=0;i<Samples;i++)
+                if(Inside(x+(i+0.5)/Samples,y+(j+0.5)/Samples,inset,r))n++;
+            return (ushort)n;
+        }
+
+        private static int Mix(int a,int b,int c,int wa,int wb,int wc)
+        {
+            int r=((a>>16)*wa+(b>>16)*wb+(c>>16)*wc+Full/2)/Full;
+            int g=(((a>>8)&255)*wa+((b>>8)&255)*wb+((c>>8)&255)*wc+Full/2)/Full;
+            int bl=((a&255)*wa+(b&255)*wb+(c&255)*wc+Full/2)/Full;
+            return (r<<16)|(g<<8)|bl;
+        }
+
+        private static double SegmentDistance2(double x,double y,double ax,double ay,double bx,double by)
+        {
+            double vx=bx-ax,vy=by-ay;
+            double f=Math.Max(0,Math.Min(1,((x-ax)*vx+(y-ay)*vy)/(vx*vx+vy*vy)));
+            double dx=x-ax-f*vx,dy=y-ay-f*vy;return dx*dx+dy*dy;
+        }
+
+        private List<MarkPixel> MakeMark()
+        {
+            // Unselected rows reserve the same label inset; toggling cannot shift text.
+            var result=new List<MarkPixel>(); double cy=Height*0.5;
+            double ax=12*scale,ay=cy, bx=15.3*scale,by=cy+3*scale, cx=21.5*scale,ey=cy-4*scale;
+            double r=1.05*scale,r2=r*r;
+            for(int y=Math.Max(0,(int)Math.Floor(ey-r));y<Math.Min(Height,(int)Math.Ceiling(by+r));y++)
+                for(int x=Math.Max(0,(int)Math.Floor(ax-r));x<Math.Min(Width,(int)Math.Ceiling(cx+r));x++)
+                {
+                    int n=0;
+                    for(int j=0;j<Samples;j++)for(int i=0;i<Samples;i++)
+                    {
+                        double px=x+(i+0.5)/Samples,py=y+(j+0.5)/Samples;
+                        if(SegmentDistance2(px,py,ax,ay,bx,by)<=r2 || SegmentDistance2(px,py,bx,by,cx,ey)<=r2)n++;
+                    }
+                    if(n!=0)result.Add(new MarkPixel {Index=y*Width+x,Weight=n});
+                }
+            return result;
+        }
+
+        internal int[] Render(bool hot, bool down, bool selected)
+        {
+            selected=choice&&selected;
+            int state=(hot?1:0)|(down?2:0)|(selected?4:0);
+            if(state==lastState)return pixels;
+            int fill=hot?(down?PressFill:HotFill):(down?0xEEEEEF:RestFill);
+            int border=hot?(down?PressBorder:HotBorder):RestBorder;
+            for(int i=0;i<tile.Length;i++)
+                tile[i]=Mix(Canvas,border,fill,Full-outer[i],outer[i]-inner[i],inner[i]);
+            for(int y=0,p=0;y<Height;y++)
+            {
+                int row=rows[y];
+                for(int x=0;x<Width;x++)pixels[p++]=tile[row+xMap[x]];
+            }
+            if(selected)
+            {
+                if(mark==null)mark=MakeMark();
+                int text=hot?HoverInk:Ink;
+                foreach(MarkPixel m in mark)pixels[m.Index]=Mix(pixels[m.Index],text,0,Full-m.Weight,m.Weight,0);
+            }
+            lastState=state;
+            return pixels;
+        }
+    }
+
     // Modal Win32 dialogs: standard keyboard, combo/edit and NX owner. Templates and
     // GDI objects live only for the dialog; no WinForms/WPF runtime or resource files.
     private sealed class Neo
@@ -275,6 +393,7 @@ public class NX_Export_Current_View_To_DXF
         {
             internal uint Style; internal ushort Class, Id; internal string Caption;
             internal short X,Y,W,H; internal uint Ex;
+            internal IntPtr Handle; internal ButtonSkin Skin;
         }
         private readonly List<Item> items=new List<Item>();
         private readonly Page page;
@@ -285,10 +404,13 @@ public class NX_Export_Current_View_To_DXF
         private string name, report;
         private List<DxfFormat> formats;
         private readonly Dictionary<int,IntPtr> brushes=new Dictionary<int,IntPtr>();
-        private readonly List<IntPtr> fonts=new List<IntPtr>();
-        private IntPtr hTitle,hBody,hSmall,hBold;
-        private const int Bg=0xF7F6FA, Ink=0x26232C, Muted=0x625B70, Lavender=0xEBE7F5,
-            Accent=0x635080, Dark=0x44345D, Line=0xD7D1E2, White=0xFFFFFF;
+        private List<IntPtr> fonts=new List<IntPtr>();
+        private IntPtr hTitle,hBody,hSmall,hBold,hKey,hKeyBold,hovered;
+        private UIntPtr hoverTimer;
+        private int dpi=96;
+        private const int Bg=ButtonSkin.Canvas, Ink=ButtonSkin.Ink, Muted=0x625B70, Accent=0x635080, White=0xFFFFFF;
+        // Private messages of this dialog; never posted to the NX owner or its controls.
+        private const uint ApplyDpi=0x8000+14, HoverTick=17;
         private Neo(Page p,string suffix){page=p;caption=Title+" — "+suffix;}
         private void Add(ushort cls,int id,uint style,int x,int y,int w,int h,string text,uint ex)
         {
@@ -365,16 +487,25 @@ public class NX_Export_Current_View_To_DXF
                 catch(Exception ex) { failure=ex; EndDialog(hwnd,(IntPtr)2); return (IntPtr)1; }
             };
             GCHandle pin=GCHandle.Alloc(data,GCHandleType.Pinned);
+            IntPtr previousDpi=IntPtr.Zero;
             try
             {
+                // Scope DPI awareness to this dialog. Restore the NX thread before picking or export.
+                try { previousDpi=SetThreadDpiAwarenessContext((IntPtr)(-4)); } // Per-monitor V2
+                catch(EntryPointNotFoundException) { }
                 long result=DialogBoxIndirectParamW(IntPtr.Zero,pin.AddrOfPinnedObject(),owner,callback,IntPtr.Zero).ToInt64();
                 int code=Marshal.GetLastWin32Error();
                 if(failure!=null)throw new InvalidOperationException("Ошибка окна: "+failure.Message,failure);
                 if(result<1 || result>3)throw new InvalidOperationException("Не удалось открыть окно Windows (код "+code+").");
                 return (int)result;
             }
-            finally { GC.KeepAlive(callback); pin.Free(); foreach(IntPtr f in fonts)DeleteObject(f);
-                foreach(IntPtr b in brushes.Values)DeleteObject(b); }
+            finally
+            {
+                if(previousDpi!=IntPtr.Zero)SetThreadDpiAwarenessContext(previousDpi);
+                GC.KeepAlive(callback); pin.Free();
+                foreach(IntPtr f in fonts)DeleteObject(f);
+                foreach(IntPtr b in brushes.Values)DeleteObject(b);
+            }
         }
         private static uint RGB(int v) {return (uint)(((v&255)<<16)|(v&0xff00)|((v>>16)&255));}
         private IntPtr Brush(int color)
@@ -383,21 +514,114 @@ public class NX_Export_Current_View_To_DXF
             if(!brushes.TryGetValue(color,out b)) {b=CreateSolidBrush(RGB(color)); if(b==IntPtr.Zero)throw new InvalidOperationException("Не удалось создать кисть окна."); brushes[color]=b;}
             return b;
         }
-        private IntPtr Font(int dpi,int size,int weight)
+        private IntPtr Font(int size,int weight,bool underline)
         {
-            IntPtr f=CreateFontW(-(int)Math.Round(size*dpi/72.0),0,0,0,weight,0,0,0,1,0,0,5,0,"Segoe UI");
+            IntPtr f=CreateFontW(-(int)Math.Round(size*dpi/72.0),0,0,0,weight,0,underline?1u:0u,0,1,0,0,5,0,"Segoe UI");
             if(f!=IntPtr.Zero)fonts.Add(f); return f;
         }
+        private void ApplyFonts(IntPtr window)
+        {
+            int next=96;
+            try {uint value=GetDpiForWindow(window);if(value>0)next=(int)value;} catch(EntryPointNotFoundException) { }
+            if(next==dpi && fonts.Count!=0)return;
+            List<IntPtr> previous=fonts; fonts=new List<IntPtr>(); dpi=next;
+            hTitle=Font(15,600,false); hBody=Font(9,400,false); hSmall=Font(8,600,false);
+            hBold=Font(9,600,false); hKey=Font(9,400,true); hKeyBold=Font(9,600,true);
+            foreach(Item a in items)
+            {
+                a.Handle=GetDlgItem(window,a.Id); a.Skin=null;
+                IntPtr f=a.Id==Head?hTitle:a.Id==Badge?hSmall:(a.Id==70||a.Id==71)?hBold:hBody;
+                // On allocation failure keep the original font alive until all child windows are gone.
+                if(f!=IntPtr.Zero)SendMessageW(a.Handle,0x30,f,IntPtr.Zero);
+                InvalidateRect(a.Handle,IntPtr.Zero,false);
+            }
+            if(hTitle==IntPtr.Zero || hBody==IntPtr.Zero || hSmall==IntPtr.Zero || hBold==IntPtr.Zero)
+                fonts.AddRange(previous);
+            else foreach(IntPtr f in previous)DeleteObject(f);
+        }
+
+        private void RefreshHover(IntPtr window)
+        {
+            PixelPoint point; IntPtr next=IntPtr.Zero;
+            if(GetCursorPos(out point))
+            {
+                IntPtr under=WindowFromPoint(point);
+                foreach(Item item in items)
+                    if(item.Class==Push && item.Handle!=IntPtr.Zero && item.Handle==under)
+                    {next=under;break;}
+            }
+            if(hovered==next)return;
+            IntPtr old=hovered; hovered=next;
+            if(old!=IntPtr.Zero)InvalidateRect(old,IntPtr.Zero,false);
+            if(next!=IntPtr.Zero)InvalidateRect(next,IntPtr.Zero,false);
+        }
+
+        private static void PaintScanlines(IntPtr dc,Rect bounds,int[] pixels,int width,int height)
+        {
+            // Some display/remote DCs decline a DIB transfer. Use the same covered pixels,
+            // grouped into solid spans; never fall back to an aliased outline or square box.
+            IntPtr brush=GetStockObject(18); // DC_BRUSH, owned by Windows.
+            uint previous=SetDCBrushColor(dc,0);
+            try
+            {
+                for(int y=0;y<height;y++)
+                {
+                    int row=y*width;
+                    for(int x=0;x<width;)
+                    {
+                        int start=x,color=pixels[row+x++];
+                        while(x<width && pixels[row+x]==color)x++;
+                        Rect span=new Rect(); span.left=bounds.left+start;span.right=bounds.left+x;
+                        span.top=bounds.top+y;span.bottom=span.top+1;
+                        SetDCBrushColor(dc,RGB(color));FillRect(dc,ref span,brush);
+                    }
+                }
+            }
+            finally {SetDCBrushColor(dc,previous);}
+        }
+
+        private void PaintButton(IntPtr window,Item item,DrawItem draw)
+        {
+            Rect rc=draw.rect; int w=rc.right-rc.left, h=rc.bottom-rc.top;
+            if(w<=0||h<=0)return;
+            bool choice=item.Id>=10&&item.Id<=12, active=choice&&item.Id==ModeId(), hot=draw.hwnd==hovered;
+            if(item.Skin==null || item.Skin.Width!=w || item.Skin.Height!=h || item.Skin.Dpi!=dpi)
+                item.Skin=new ButtonSkin(w,h,dpi,choice);
+            int[] pixels=item.Skin.Render(hot,(draw.state&1)!=0,active);
+            BitmapHeader info=new BitmapHeader();info.Size=(uint)Marshal.SizeOf(typeof(BitmapHeader));
+            info.Width=w; info.Height=-h; info.Planes=1; info.Bits=32; // top-down 32bpp BGRX, BI_RGB
+            // A pinned buffer avoids unmanaged copies. The font is drawn at native resolution afterwards.
+            GCHandle pin=GCHandle.Alloc(pixels,GCHandleType.Pinned);
+            try
+            {
+                int written=SetDIBitsToDevice(draw.dc,rc.left,rc.top,(uint)w,(uint)h,0,0,0,(uint)h,
+                    pin.AddrOfPinnedObject(),ref info,0);
+                if(written==0)PaintScanlines(draw.dc,rc,pixels,w,h);
+            }
+            finally{pin.Free();}
+            bool keyFocus=(draw.state&0x10)!=0 && (draw.state&0x200)==0
+                && (SendMessageW(window,0x129,IntPtr.Zero,IntPtr.Zero).ToInt64()&1)==0; // keyboard focus only
+            bool bold=item.Id==1;
+            IntPtr font=keyFocus?(bold?hKeyBold:hKey):(bold?hBold:hBody);
+            IntPtr old=font==IntPtr.Zero?IntPtr.Zero:SelectObject(draw.dc,font);
+            try
+            {
+                SetBkMode(draw.dc,1); SetTextColor(draw.dc,RGB(hot?ButtonSkin.HoverInk:ButtonSkin.Ink));
+                if(choice)rc.left+=(int)Math.Round(31*dpi/96.0);
+                DrawTextW(draw.dc,item.Caption,-1,ref rc,(uint)((choice?0:1)|4|32|0x800));
+            }
+            finally {if(old!=IntPtr.Zero)SelectObject(draw.dc,old);}
+        }
+
         private IntPtr Handle(IntPtr window,uint msg,IntPtr w,IntPtr l)
         {
             if(msg==0x110)
             {
-                int dpi=96; try {uint v=GetDpiForWindow(window); if(v!=0)dpi=(int)v;}catch(EntryPointNotFoundException){}
-                hTitle=Font(dpi,15,600); hBody=Font(dpi,9,400); hSmall=Font(dpi,8,600); hBold=Font(dpi,9,600);
-                foreach(Item a in items) {
-                    IntPtr h=GetDlgItem(window,a.Id), f=a.Id==Head?hTitle:a.Id==Badge?hSmall:(a.Id==70||a.Id==71)?hBold:hBody;
-                    if(f!=IntPtr.Zero)SendMessageW(h,0x30,f,(IntPtr)1);
-                }
+                ApplyFonts(window);
+                RefreshHover(window);
+                // Window-owned WM_TIMER: no subclass, hooks, worker thread or callback after dialog destruction.
+                hoverTimer=SetTimer(window,(UIntPtr)HoverTick,40,IntPtr.Zero);
+                SendMessageW(window,0x127,(IntPtr)0x10001,IntPtr.Zero); // hide initial focus underline
                 if(page==Page.Settings) {
                     IntPtr combo=GetDlgItem(window,Year);
                     foreach(DxfFormat f in formats)SendText(combo,0x143,IntPtr.Zero,f.Label);
@@ -416,6 +640,17 @@ public class NX_Export_Current_View_To_DXF
                 if(page==Page.Confirm)SendMessageW(window,0x401,(IntPtr)2,IntPtr.Zero); // Enter defaults to Back.
                 SetFocus(GetDlgItem(window,page==Page.Confirm?2:1));return IntPtr.Zero;
             }
+            if(msg==0x113 && hoverTimer!=UIntPtr.Zero && w.ToInt64()==(long)HoverTick)
+            {RefreshHover(window);return (IntPtr)1;}
+            if(msg==0x20 || msg==0x200 || msg==0x4e)RefreshHover(window); // cursor, mouse move or hot-item notification
+            if(msg==0x02) // WM_DESTROY: stop hover tracking before returning control to NX.
+            {
+                if(hoverTimer!=UIntPtr.Zero)KillTimer(window,hoverTimer);
+                hoverTimer=UIntPtr.Zero; hovered=IntPtr.Zero; return IntPtr.Zero;
+            }
+            if(msg==0x2e0) // let the per-monitor dialog manager resize the template and controls first.
+            {PostMessageW(window,ApplyDpi,IntPtr.Zero,IntPtr.Zero);return IntPtr.Zero;}
+            if(msg==ApplyDpi){ApplyFonts(window);RefreshHover(window);return (IntPtr)1;}
             if(msg==0x138 || msg==0x136 || msg==0x133) // static, dialog, edit
             {
                 int id=msg==0x136 ? 0 : GetDlgCtrlID(l);
@@ -428,21 +663,7 @@ public class NX_Export_Current_View_To_DXF
                 DrawItem draw=(DrawItem)Marshal.PtrToStructure(l,typeof(DrawItem));
                 Item item=items.Find(delegate(Item a){return a.Id==draw.id && a.Class==Push;});
                 if(item==null)return IntPtr.Zero;
-                bool choice=item.Id>=10&&item.Id<=12, active=choice && item.Id==ModeId(), primary=item.Id==1;
-                bool down=(draw.state&1)!=0, focused=(draw.state&0x10)!=0 && (draw.state&0x200)==0;
-                int fill=primary?(down?Dark:Accent):active?(down?0xC9C1E2:Lavender):(down?Lavender:White);
-                Rect rc=draw.rect; FillRect(draw.dc,ref rc,Brush(Bg));
-                IntPtr pen=CreatePen(0,focused?2:1,RGB(focused?Accent:primary?fill:active?0xB5A5CA:Line));
-                IntPtr oldPen=SelectObject(draw.dc,pen),oldBrush=SelectObject(draw.dc,Brush(fill));
-                int radius=choice?Math.Max(8,(rc.bottom-rc.top)/2):(rc.bottom-rc.top);
-                RoundRect(draw.dc,rc.left+1,rc.top+1,rc.right-1,rc.bottom-1,radius,radius);
-                SelectObject(draw.dc,oldBrush); SelectObject(draw.dc,oldPen); DeleteObject(pen);
-                IntPtr f=primary||active?hBold:hBody, old=f==IntPtr.Zero?IntPtr.Zero:SelectObject(draw.dc,f);
-                SetBkMode(draw.dc,1);SetTextColor(draw.dc,RGB(primary?White:active?Dark:Ink));
-                string label=choice?(active?"●    ":"○    ")+item.Caption:item.Caption;
-                if(choice)rc.left+=(rc.bottom-rc.top)/2;
-                DrawTextW(draw.dc,label,-1,ref rc,(uint)((choice?0:1)|4|32|0x800));
-                if(old!=IntPtr.Zero)SelectObject(draw.dc,old);
+                PaintButton(window,item,draw);
                 return (IntPtr)1;
             }
             if(msg==0x10) {EndDialog(window,(IntPtr)2);return (IntPtr)1;}
@@ -493,6 +714,20 @@ public class NX_Export_Current_View_To_DXF
             }
         }
         [StructLayout(LayoutKind.Sequential)] private struct Rect {internal int left,top,right,bottom;}
+        [StructLayout(LayoutKind.Sequential)] private struct PixelPoint {internal int X,Y;}
+        [StructLayout(LayoutKind.Sequential)] private struct BitmapHeader
+        {
+            internal uint Size; internal int Width,Height; internal ushort Planes,Bits;
+            internal uint Compression,ImageBytes; internal int Xppm,Yppm; internal uint Colors,ImportantColors;
+        }
+        [DllImport("gdi32.dll",ExactSpelling=true)] private static extern int SetDIBitsToDevice(IntPtr dc,int x,int y,uint w,uint h,
+            int srcX,int srcY,uint first,uint lines,IntPtr bits,ref BitmapHeader info,uint usage);
+        [DllImport("user32.dll",ExactSpelling=true)] private static extern bool GetCursorPos(out PixelPoint point);
+        [DllImport("user32.dll",ExactSpelling=true)] private static extern IntPtr WindowFromPoint(PixelPoint point);
+        [DllImport("user32.dll",ExactSpelling=true)] private static extern UIntPtr SetTimer(IntPtr window,UIntPtr id,uint interval,IntPtr proc);
+        [DllImport("user32.dll",ExactSpelling=true)] private static extern bool KillTimer(IntPtr window,UIntPtr id);
+        [DllImport("user32.dll",ExactSpelling=true)] private static extern bool PostMessageW(IntPtr window,uint msg,IntPtr w,IntPtr l);
+        [DllImport("user32.dll",ExactSpelling=true)] private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
         [StructLayout(LayoutKind.Sequential)] private struct DrawItem {internal uint type,id,index,action,state;internal IntPtr hwnd,dc;internal Rect rect;internal UIntPtr data;}
         [DllImport("user32.dll",ExactSpelling=true,SetLastError=true)]private static extern IntPtr DialogBoxIndirectParamW(IntPtr module,IntPtr data,IntPtr owner,DialogProc cb,IntPtr arg);
         [DllImport("user32.dll",ExactSpelling=true)]private static extern bool EndDialog(IntPtr hwnd,IntPtr result);
@@ -508,11 +743,11 @@ public class NX_Export_Current_View_To_DXF
         [DllImport("user32.dll")]private static extern bool InvalidateRect(IntPtr hwnd,IntPtr rect,bool erase);
         [DllImport("user32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern int DrawTextW(IntPtr dc,string s,int count,ref Rect r,uint flags);
         [DllImport("user32.dll")]private static extern int FillRect(IntPtr dc,ref Rect rect,IntPtr brush);
+        [DllImport("gdi32.dll",ExactSpelling=true)]private static extern IntPtr GetStockObject(int index);
+        [DllImport("gdi32.dll",ExactSpelling=true)]private static extern uint SetDCBrushColor(IntPtr dc,uint color);
         [DllImport("gdi32.dll")]private static extern IntPtr CreateSolidBrush(uint rgb);
         [DllImport("gdi32.dll")]private static extern bool DeleteObject(IntPtr obj);
-        [DllImport("gdi32.dll")]private static extern IntPtr CreatePen(int style,int width,uint rgb);
         [DllImport("gdi32.dll")]private static extern IntPtr SelectObject(IntPtr dc,IntPtr obj);
-        [DllImport("gdi32.dll")]private static extern bool RoundRect(IntPtr dc,int x,int y,int r,int b,int w,int h);
         [DllImport("gdi32.dll")]private static extern uint SetTextColor(IntPtr dc,uint rgb);
         [DllImport("gdi32.dll")]private static extern uint SetBkColor(IntPtr dc,uint rgb);
         [DllImport("gdi32.dll")]private static extern int SetBkMode(IntPtr dc,int mode);
