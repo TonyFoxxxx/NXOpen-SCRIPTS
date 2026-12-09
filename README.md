@@ -30,7 +30,7 @@
 | [NX_Delete_Empty_Tools.cs](scripts/NX_Delete_Empty_Tools.cs) | V1 | Удаление пустых CAM-инструментов без операций с предварительным списком и общей отменой. | [Все функции](docs/delete-empty-tools.md) |
 | [NX_ESKD_Format_GOST_A.cs](scripts/NX_ESKD_Format_GOST_A.cs) | V1.47 | Оформление рамки, основной надписи и аннотаций чертежа по ЕСКД. | [Все функции](docs/eskd.md) |
 | [NX_Export_Drawing_To_PDF.cs](scripts/NX_Export_Drawing_To_PDF.cs) | V1.13 | Экспорт текущего листа в PDF с настройкой толщин линий. | [Все функции](docs/export-pdf.md) |
-| [NX_Export_Current_View_To_DXF.cs](scripts/NX_Export_Current_View_To_DXF.cs) | V1.19 | Выбор грани на модели NX, цепочек кривых или текущего вида; экспорт DXF 1:1 выбранной редакции. | [Все функции](docs/export-dxf.md) |
+| [NX_Export_Current_View_To_DXF.cs](scripts/NX_Export_Current_View_To_DXF.cs) | V1.20 | Выбор грани на модели NX, цепочек кривых или текущего вида; экспорт DXF 1:1 выбранной редакции. | [Все функции](docs/export-dxf.md) |
 | [NX_Rename_Assemblies.cs](scripts/NX_Rename_Assemblies.cs) | V1.05 | Переименование файлов деталей и сборок с обновлением ссылок компонентов. | [Все функции](docs/rename-assemblies.md) |
 | [NX_Save_Project_And_Archive.py](scripts/NX_Save_Project_And_Archive.py) | V1 | Сохранение рабочего PRT и замена одного ZIP рядом с проектом без временных файлов. | [Все функции](docs/save-project-archive.md) |
 | [NX_Open_Project_Folder.cs](scripts/NX_Open_Project_Folder.cs) | V1.01 | Открытие папки текущего PRT в Проводнике. | [Все функции](docs/open-project-folder.md) |
@@ -40,9 +40,9 @@
 
 По ссылке **«Все функции»** доступны возможности скрипта, порядок запуска, настройки, создаваемые файлы и ограничения. Изменения между версиями перечислены в [CHANGELOG.md](CHANGELOG.md).
 
-### Последнее обновление — Экспорт DXF V1.19 · 09.12.2026
+### Последнее обновление — Экспорт DXF V1.20 · 09.12.2026
 
-В режиме «По грани» меню скрывается: щёлкните плоскую грань или листовую поверхность в графическом окне NX. После выбора вы вернётесь к составу контура. Esc при повторном выборе сохраняет прежнюю грань. Правила кривых, которым нужна грань, тоже используют выбор на модели NX. [Подробнее](docs/export-dxf.md#изменения-последней-версии).
+Окно выбора показывает, какую грань или область указать в NX. В HTML-окнах убран отступ по периметру скруглений. [Подробнее](docs/export-dxf.md#изменения-последней-версии).
 
 ### Также опубликовано — PATTERN_CURVE V1.02 · 09.12.2026
 

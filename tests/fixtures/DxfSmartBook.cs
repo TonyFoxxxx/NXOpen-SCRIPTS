@@ -11,6 +11,17 @@ public partial class Journal
     [DllImport("kernel32.dll")]static extern uint GetCurrentThreadId();
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern IntPtr FindWindowW(string cls,string title);
     [StructLayout(LayoutKind.Sequential)]struct Bounds{public int left,top,right,bottom;public int W{get{return right-left;}}public int H{get{return bottom-top;}}}
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern IntPtr FindWindowExW(IntPtr parent,IntPtr after,string cls,string title);
+    [DllImport("user32.dll")]static extern bool GetClientRect(IntPtr h,out Bounds b);
+    [DllImport("user32.dll")]static extern int MapWindowPoints(IntPtr from,IntPtr to,ref Bounds b,uint count);
+    static void FlushWebView(IntPtr h){
+        Bounds wanted,got;
+        IntPtr child=FindWindowExW(h,IntPtr.Zero,"STATIC",null);
+        Need(child!=IntPtr.Zero,"WebView2 container");Need(GetClientRect(h,out wanted),"client bounds");
+        Need(GetWindowRect(child,out got),"WebView2 container bounds");
+        MapWindowPoints(IntPtr.Zero,h,ref got,2);
+        Need(got.left==0&&got.top==0&&got.right==wanted.right&&got.bottom==wanted.bottom,"zero inset on all four sides");
+    }
     [DllImport("user32.dll")]static extern bool GetWindowRect(IntPtr h,out Bounds b);
     [DllImport("user32.dll")]static extern bool SetWindowPos(IntPtr h,IntPtr z,int x,int y,int w,int height,uint flags);
     [DllImport("user32.dll")]static extern IntPtr SendMessageW(IntPtr h,uint msg,IntPtr w,IntPtr l);
@@ -56,7 +67,8 @@ public partial class Journal
                     {Console.WriteLine("WebView2 controller cannot attach to an alternate Win32 desktop; the hosted WebView2 fixture runs separately.");return 77;}
                     throw;}
                 host=Window("Поверхность");Bounds b;Need(GetWindowRect(host,out b)&&b.W>450&&b.H>320,"read enlarged bounds");
-                // A real bottom strip belongs to the dialog HWND, not to Chromium's scrolling child.
+                FlushWebView(host);
+                // The native hit-test areas overlap the page; neither reserves visible space.
                 int y=b.bottom-2;
                 foreach(int[] hit in new int[][]{new int[]{b.left+13,16},new int[]{b.left+b.W/2,15},new int[]{b.right-14,17}}){
                     IntPtr at=(IntPtr)((hit[0]&65535)|((y&65535)<<16));
@@ -66,7 +78,7 @@ public partial class Journal
                 SendMessageW(host,0x231,IntPtr.Zero,IntPtr.Zero);
                 Need(SetWindowPos(host,IntPtr.Zero,0,0,w,h,0x16),"manual resize");
                 SendMessageW(host,0x232,IntPtr.Zero,IntPtr.Zero);Need(GetWindowRect(host,out changed)&&changed.W==w&&changed.H==h,"user size");
-                Neo.Suspend();Need(!IsWindowVisible(host),"hide for native selection");
+                FlushWebView(host);Neo.Suspend();Need(!IsWindowVisible(host),"hide for native selection");
                 Need(Neo.Surface(IntPtr.Zero,"Повторный выбор")==4,"curve shortcut");
                 Need(Neo.Settings(IntPtr.Zero,"Текущий вид",0,formats,ref index,ref mode,ref name,"")==4,"open NX curve picker without preselection");
                 Need(name=="Набор 1"&&mode==ExportMode.SelectedCurves,"settings kept across pick");
@@ -99,7 +111,7 @@ public partial class Journal
                     }
                     if(op=="export"&&data.StartsWith("face;visible;3;;1,0,0,0,1,0,0,0,1;0;")){
                         Need(liveHost==Window("Экспорт")&&IsWindowVisible(liveHost)&&!IsWindowEnabled(owner),"same host restored after modal selection");
-                        submitCount++;return "{\"accepted\":true}";}
+                        FlushWebView(liveHost);submitCount++;return "{\"accepted\":true}";}
                     throw new Exception("Unexpected live message: "+op);
                 });
                 Need(result==1&&picks==3&&submitCount==1,"cancel, exception, confirmed native face, one export");

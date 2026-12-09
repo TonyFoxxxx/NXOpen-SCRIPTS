@@ -43,27 +43,34 @@ class DxfDialogTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(data).hexdigest(),
                          '462b36fd1be6ca9f7563466a89e57c41ef4a4def3e0a84fa885d203aea4a3aaf')
 
-    def test_native_curve_rule_contract(self):
+    def test_native_picker_contracts(self):
         src=(ROOT/'scripts/NX_Export_Current_View_To_DXF.cs').read_text(encoding='utf-8-sig')
-        body=src[src.index('    [Flags] private enum CurveRuleMask'):src.index('    private static string ErrorText')]
-        body=body.replace('NXOpen.BlockStyler.CurveCollector','CurveBlock').replace('NXOpen.BlockStyler.BlockDialog','RuleDialog')
-        with tempfile.TemporaryDirectory(prefix='nx-dxf-rules-') as temp:
-            wd=Path(temp)
-            (wd/'Rules.cs').write_text('using System;using System.Collections.Generic;partial class Journal{'+body+'}',encoding='utf-8')
-            for f in ('DxfCurveRules.cs','ManagedTestHost.cs'):
-                shutil.copyfile(ROOT/'tests/fixtures'/f,wd/f)
-            if os.name=='nt':
-                csc=Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-                commands=[[str(csc),'/nologo','/codepage:65001','/out:rules.exe','Rules.cs','DxfCurveRules.cs','ManagedTestHost.cs'],[str(wd/'rules.exe')]]
-            else:
-                dotnet=shutil.which('dotnet')
-                if not dotnet:self.skipTest('.NET SDK required')
-                (wd/'rules.csproj').write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework><OutputType>Exe</OutputType><UseSharedCompilation>false</UseSharedCompilation></PropertyGroup></Project>')
-                commands=[[dotnet,'run','--project','rules.csproj']]
-            for cmd in commands:
-                proc=subprocess.run(cmd,cwd=wd,text=True,capture_output=True,timeout=120)
-                self.assertEqual(proc.returncode,0,proc.stdout+proc.stderr)
-            self.assertIn('native curve rule contract passed',proc.stdout)
+        cases=[('Face', '    private static string[] FaceInstructions', '    // Values defined by NX Block',
+                {'NXOpen.BlockStyler.SelectObject':'FaceBlock','NXOpen.BlockStyler.UIBlock':'Block','NXOpen.BlockStyler.BlockDialog':'PickDialog'}),
+               ('Curve', '    [Flags] private enum CurveRuleMask', '    private static string ErrorText',
+                {'NXOpen.BlockStyler.CurveCollector':'CurveBlock','NXOpen.BlockStyler.BlockDialog':'RuleDialog'})]
+        for kind,start,end,aliases in cases:
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory(prefix='nx-dxf-picker-') as temp:
+                body=src[src.index(start):src.index(end)]
+                for original,alias in aliases.items():
+                    body=body.replace(original,alias)
+                wd=Path(temp)
+                (wd/'Picker.cs').write_text('using System;using System.Collections.Generic;partial class Journal{'+body+'}',encoding='utf-8')
+                fixture='DxfFacePicker.cs' if kind=='Face' else 'DxfCurveRules.cs'
+                for f in (fixture,'ManagedTestHost.cs'):
+                    shutil.copyfile(ROOT/'tests/fixtures'/f,wd/f)
+                if os.name=='nt':
+                    csc=Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+                    commands=[[str(csc),'/nologo','/codepage:65001','/out:pick.exe','Picker.cs',fixture,'ManagedTestHost.cs'],[str(wd/'pick.exe')]]
+                else:
+                    dotnet=shutil.which('dotnet')
+                    if not dotnet:self.skipTest('.NET SDK required')
+                    (wd/'pick.csproj').write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework><OutputType>Exe</OutputType><UseSharedCompilation>false</UseSharedCompilation></PropertyGroup></Project>')
+                    commands=[[dotnet,'run','--project','pick.csproj']]
+                for cmd in commands:
+                    proc=subprocess.run(cmd,cwd=wd,text=True,capture_output=True,timeout=120)
+                    self.assertEqual(proc.returncode,0,proc.stdout+proc.stderr)
+                self.assertIn('contract passed',proc.stdout)
 
     def test_html_controls_and_webview_messages(self):
         source = (ROOT / 'scripts/NX_Export_Current_View_To_DXF.cs').read_text(encoding='utf-8-sig')

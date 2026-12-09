@@ -77,6 +77,8 @@ class LiveMenuTests(unittest.TestCase):
                         pg.goto('https://fixture.invalid/menu')
                         until("document.querySelector('#legend')?.textContent==='Модель в текущем виде'")
                         until("document.querySelector('#drawing').width>300")
+                        bounds=pg.locator('.window').evaluate("(e)=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return [r.left,r.top,innerWidth-r.right,innerHeight-r.bottom,s.borderTopWidth,s.borderRadius,s.boxShadow]}")
+                        self.assertEqual(bounds,[0,0,0,0,'0px','0px','none'])
                     def click(q):pg.locator(q).click()
                     def present(q):return pg.locator(q).is_visible()
                     def viewbox():return pg.locator('#drawing').bounding_box()

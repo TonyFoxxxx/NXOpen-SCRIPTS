@@ -1,5 +1,5 @@
 ﻿// Экспорт DXF
-// SCRIPT_VERSION: V1.19
+// SCRIPT_VERSION: V1.20
 // Рабочий файл: NX_Export_Current_View_To_DXF.cs
 // Siemens NX / Designcenter • Windows • Alt+F8
 // Ортогональная проекция по плоской грани или текущему виду; масштаб 1:1.
@@ -20,7 +20,7 @@ using NXOpen.Preferences;
 
 public class NX_Export_Current_View_To_DXF
 {
-    private const string SCRIPT_VERSION = "V1.19";
+    private const string SCRIPT_VERSION = "V1.20";
     private static readonly string Title = "Экспорт DXF — " + SCRIPT_VERSION + " — "
         + Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
     private enum ExportMode { Cancel, VisibleEdges, OuterContour, SelectedCurves }
@@ -346,20 +346,10 @@ public class NX_Export_Current_View_To_DXF
         private string PickModelFace(string intent){
             bool plane=intent=="projection";
             if(!plane&&!SurfaceRule(intent))throw new InvalidOperationException("Это правило не использует грань.");
-            string cue=plane?"В графическом окне NX щёлкните плоскую грань детали или листовую поверхность с нужной стороны. Esc — вернуться.":
-                "В графическом окне NX щёлкните грань тела или листовую поверхность для правила выбора рёбер. Esc — вернуться.";
-            // Use NX's selection cue and the native face mask. Do not request a feature or substitute a prototype tag.
-            var mask=new[]{new Selection.MaskTriple(UFConstants.UF_solid_type,0,plane?UFConstants.UF_UI_SEL_FEATURE_PLANAR_FACE:UFConstants.UF_UI_SEL_FEATURE_ANY_FACE)};
-            TaggedObject picked;Point3d cursor;
-            Selection.Response response=UI.GetUI().SelectionManager.SelectTaggedObject(
-                cue,Title+(plane?" — Щёлкните плоскую грань в NX":" — Укажите грань для выбора рёбер"),
-                Selection.SelectionScope.AnyInAssembly,Selection.SelectionAction.ClearAndEnableSpecific,false,false,mask,out picked,out cursor);
-            Current(); // The modal picker can run other NX view commands.
-            if(response==Selection.Response.Cancel||response==Selection.Response.Back)return "null";
-            if(response!=Selection.Response.ObjectSelected&&response!=Selection.Response.ObjectSelectedByName&&response!=Selection.Response.Ok)
-                throw new InvalidOperationException("NX не подтвердил выбор грани: "+response+".");
-            Face face=picked as Face;
-            if(face==null){if(response==Selection.Response.Ok&&picked==null)return "null";throw new InvalidOperationException("Укажите грань тела или листовую поверхность в графическом окне NX.");}
+            Point3d cursor;
+            Face face=AskModelFace(UI.GetUI(),intent,out cursor);
+            Current(); // The picker can run other NX view commands.
+            if(face==null)return "null";
             if(plane&&face.SolidFaceType!=Face.FaceType.Planar)throw new InvalidOperationException("Для направления DXF нужна плоская грань или плоская листовая поверхность.");
             int id;if(!numbers.TryGetValue(face.Tag,out id)||!(objects[id] is Face))
                 throw new InvalidOperationException("Этой грани нет в показанной модели. Выберите грань загруженного видимого тела или его вхождения.");
@@ -410,6 +400,81 @@ public class NX_Export_Current_View_To_DXF
         var scene=new LiveModel(session,part,view,directory,projectName,pre);
         int answer=Neo.Live(UFSession.GetUFSession().Ui.GetDefaultParent(),scene.Reply);
         return answer==1?scene.Result:null;
+    }
+
+    // Native selection instructions belong in the dialog body: stock SelectTaggedObject displays its cue in the NX status line.
+    private static string[] FaceInstructions(string intent)
+    {
+        switch(intent){
+            case "projection":return new[]{"Выберите грань","Щёлкните плоскую грань детали в окне NX.","Вид для DXF будет направлен прямо на эту грань."};
+            case "face":return new[]{"Выберите грань","Щёлкните грань детали в окне NX.","В набор войдут все рёбра этой грани."};
+            case "outer":return new[]{"Выберите грань","Щёлкните грань детали в окне NX.","В набор войдут только внешние рёбра этой грани."};
+            case "rib":return new[]{"Выберите верхнюю грань нервюры","Щёлкните верхнюю грань ребра жёсткости в окне NX.","В набор войдут рёбра верхней грани."};
+            case "sheet":return new[]{"Выберите листовую поверхность","Щёлкните грань листового тела в окне NX.","В набор войдут граничные рёбра листового тела."};
+            case "body":return new[]{"Выберите грань нужного тела","Щёлкните любую грань этого тела в окне NX.","В набор войдут все рёбра этого тела."};
+            case "region":return new[]{"Укажите область на грани","Щёлкните внутри нужной области на грани в NX.","Точка щелчка определяет границу области."};
+            default:throw new ArgumentException("Неизвестное правило выбора грани: "+intent);
+        }
+    }
+
+    private static Face AskModelFace(UI ui,string intent,out Point3d point)
+    {
+        string[] help=FaceInstructions(intent);
+        string title=Title+" — "+help[0];
+        point=new Point3d();
+        using(var dialog=ui.CreateSnapDialog(title)){
+            dialog.AddItem("Label","pickHeading");dialog.AddItem("Label","pickWhere");dialog.AddItem("Label","pickEffect");
+            dialog.AddItem("Select Object","dxfFace");dialog.AddItem("Label","pickKeys");
+            NXOpen.BlockStyler.SelectObject field=null;Face result=null;Point3d hit=new Point3d();
+            Exception failure=null;bool shown=false,acceptRequested=false;
+            dialog.AddInitializeHandler(delegate {
+                try{
+                    dialog.TopBlock.Label=title;
+                    dialog.TopBlock.FindBlock("pickHeading").Label=help[0];
+                    dialog.TopBlock.FindBlock("pickWhere").Label=help[1];
+                    dialog.TopBlock.FindBlock("pickEffect").Label=help[2];
+                    dialog.TopBlock.FindBlock("pickKeys").Label="ОК — подтвердить выбор, Esc — вернуться без изменений.";
+                    field=(NXOpen.BlockStyler.SelectObject)dialog.TopBlock.FindBlock("dxfFace");
+                    field.LabelString="Грань на модели";field.Cue=help[1];
+                    field.SelectModeAsString="Single";field.MaximumScopeAsString="Entire Assembly";
+                    field.InterpartSelectionAsString="Simple";field.CreateInterpartLink=false;field.StepStatusAsString="Required";
+                    field.SetSelectionFilter(Selection.SelectionAction.ClearAndEnableSpecific,new[]{
+                        new Selection.MaskTriple(UFConstants.UF_solid_type,0,intent=="projection"?UFConstants.UF_UI_SEL_FEATURE_PLANAR_FACE:UFConstants.UF_UI_SEL_FEATURE_ANY_FACE)});
+                    field.SetSelectedObjects(new TaggedObject[0]);
+                }catch(Exception ex){failure=ex;}
+            });
+            dialog.AddDialogShownHandler(delegate {
+                shown=true;
+                if(failure!=null)try{dialog.PerformCancel();}catch(Exception){/* User can still close the dialog. */}
+            });
+            dialog.AddUpdateHandler(delegate(NXOpen.BlockStyler.UIBlock changed){
+                if(!shown||failure!=null||acceptRequested||changed!=field)return 0;
+                try{
+                    var a=field.GetSelectedObjects();
+                    if(a!=null&&a.Length==1&&a[0] is Face){
+                        acceptRequested=true;
+                        // Ask NX to perform its standard OK action; NX owns callback scheduling and dismissal.
+                        dialog.PerformOK();
+                    }
+                }catch(Exception){acceptRequested=false;} // Never unwind into NX; the user can still click the normal OK button.
+                return 0;
+            });
+            dialog.AddOkHandler(delegate {
+                try{
+                    var a=field.GetSelectedObjects();
+                    if(a==null||a.Length!=1||!(a[0] is Face)){acceptRequested=false;return 1;}
+                    if(intent=="region")hit=field.PickPoint; // Displayed occurrence coordinates, while the block is alive.
+                    result=(Face)a[0];
+                }catch(Exception ex){failure=ex;}
+                return 0;
+            });
+            var response=dialog.LaunchInDialogMode(NXOpen.BlockStyler.BlockDialog.DialogMode.Edit);
+            if(failure!=null)throw new InvalidOperationException("Не удалось выбрать грань: "+help[1],failure);
+            if(response==NXOpen.BlockStyler.BlockDialog.DialogResponse.Cancel||response==NXOpen.BlockStyler.BlockDialog.DialogResponse.Back)return null;
+            if(response!=NXOpen.BlockStyler.BlockDialog.DialogResponse.Ok||result==null)
+                throw new InvalidOperationException("NX не подтвердил выбор грани: "+response+".");
+            point=hit;return result;
+        }
     }
 
     // Values defined by NX Block UI Styler (CurveCollectorDemo / selection-intent mask).
@@ -465,14 +530,17 @@ public class NX_Export_Current_View_To_DXF
         string title=Title+" — Выбор кривых";
         using(var dialog=ui.CreateSnapDialog(title))
         {
-            dialog.AddItem("Label","ruleHelp");dialog.AddItem("Curve Collector","dxfCurves");
+            dialog.AddItem("Label","curveHeading");dialog.AddItem("Label","ruleHelp");dialog.AddItem("Label","ruleConfirm");
+            dialog.AddItem("Curve Collector","dxfCurves");
             NXOpen.BlockStyler.CurveCollector block=null;NXObject[] result=null;Exception failure=null;
             dialog.AddInitializeHandler(delegate {
                 try{
                     dialog.TopBlock.Label=title;
-                    dialog.TopBlock.FindBlock("ruleHelp").Label="В верхней панели NX раскройте «Single Curve», выберите правило, укажите геометрию и нажмите ОК.";
+                    dialog.TopBlock.FindBlock("curveHeading").Label="Выберите кривые или рёбра";
+                    dialog.TopBlock.FindBlock("ruleHelp").Label="Выберите правило на верхней панели NX.";
+                    dialog.TopBlock.FindBlock("ruleConfirm").Label="Щёлкните нужные объекты на модели и нажмите ОК.";
                     block=(NXOpen.BlockStyler.CurveCollector)dialog.TopBlock.FindBlock("dxfCurves");
-                    block.LabelString="Выберите кривые или рёбра";
+                    block.LabelString="Кривые и рёбра на модели";
                     block.Cue="Выберите правило в панели выбора NX. Щёлкните кривую, ребро или грань согласно правилу; завершите выбор кнопкой ОК.";
                     block.EntityType=1|4; // NX EntityType_AllowEdges | EntityType_AllowCurves
                     block.CurveRules=(int)(CurveRuleMask.Single|CurveRuleMask.Connected|CurveRuleMask.Tangent
@@ -617,7 +685,7 @@ public class NX_Export_Current_View_To_DXF
         private static string ModeKey(ExportMode m){return m==ExportMode.OuterContour?"outer":m==ExportMode.SelectedCurves?"selection":"visible";}
         internal static Neo SettingsPage(string source,int count,List<DxfFormat> fs,int idx,ExportMode chosen,string file,string note)
         {
-            var d=new Neo("settings","Параметры","ПАРАМЕТРЫ   /   02 ИЗ 02","Что вывести в DXF?",source+"  ·  Ортогональная проекция 1:1");
+            var d=new Neo("settings","Параметры","ПАРАМЕТРЫ   /   02 ИЗ 02","Что вывести в DXF?","Выберите состав контура, проверьте имя и редакцию DXF. "+source+" · 1:1");
             d.year=idx;d.formats=fs;d.mode=chosen;d.name=file;d.hint=note;
             var b=new StringBuilder("<section class='card'><div class='modes'>");
             b.Append(Choice(ExportMode.VisibleEdges,"visible",0)).Append(Choice(ExportMode.OuterContour,"outer",0));
@@ -634,14 +702,14 @@ public class NX_Export_Current_View_To_DXF
         {Neo d=SettingsPage(source,count,fs,idx,chosen,file,note);int result=d.Show(owner);if(result!=2){idx=d.year;chosen=d.mode;file=d.name;}return result;}
         internal static bool Confirm(IntPtr owner,string path)
         {
-            var d=new Neo("confirm","Замена файла","ФАЙЛ   /   ПОДТВЕРЖДЕНИЕ","Заменить существующий DXF?","Файл с таким именем уже есть. Чтобы изменить имя, нажмите «Назад».");
+            var d=new Neo("confirm","Замена файла","ФАЙЛ   /   ПОДТВЕРЖДЕНИЕ","Заменить существующий DXF?","Нажмите «Заменить», чтобы записать DXF поверх этого файла, или «Назад», чтобы изменить имя.");
             d.body="<section class='card'><label for='text'>Файл</label><textarea readonly id='text' style='height:68px;min-height:56px'>"+E(path)+"</textarea></section>";
             d.footer=Button("cancel","Назад","",true)+Button("replace","Заменить","primary",false);return d.Show(owner)==1;
         }
         internal static void Report(IntPtr owner,string title,string message,bool error)
         {
             var d=new Neo("report",error?"Ошибка":"Результат",error?"ЭКСПОРТ   /   ДИАГНОСТИКА":"ЭКСПОРТ   /   РЕЗУЛЬТАТ",title,
-                error?"Подробности ниже можно выделить и скопировать.":"Сведения о задании и состоянии NX.");
+                error?"Для передачи ошибки нажмите «Копировать всё». Кнопка «Закрыть» вернёт вас в NX.":"Проверьте сведения о задании и нажмите «Закрыть», чтобы вернуться в NX.");
             d.reportText=Title+"\r\n"+title+"\r\n\r\n"+message;
             d.body="<label for='text' class='eyebrow'>СВЕДЕНИЯ</label><textarea readonly id='text'>"+E(d.reportText)+"</textarea>";
             d.footer=Button("copyreport","Копировать всё","left",false)+Button("done","Закрыть","primary",true);d.Show(owner);
@@ -907,6 +975,7 @@ public class NX_Export_Current_View_To_DXF
                 try{if(CreateDialogIndirectParamW(IntPtr.Zero,pin.AddrOfPinnedObject(),owner,handler,IntPtr.Zero)==IntPtr.Zero)
                     throw new InvalidOperationException("Не удалось создать окно WebView2 (Win32 "+Marshal.GetLastWin32Error()+").");}finally{pin.Free();}
             }
+            Frame.UseCustomOutline(window);
             if(current.page=="surface"){
                 if(ownerWindow!=IntPtr.Zero){uint d=GetDpiForWindow(ownerWindow);if(d!=0)dpi=(int)d;}
                 // Show and synchronously paint usable controls BEFORE loader verification or Edge startup.
@@ -1009,10 +1078,9 @@ public class NX_Export_Current_View_To_DXF
         }
         private void SizeWeb(){Rect r;GetClientRect(window,out r);if(r.W<=0||r.H<=0)return;
             if(quick!=null)quick.Layout();
-            int rim=ResizeRim(),width=Math.Max(1,r.W-2*rim),height=Math.Max(1,r.H-2*rim);
-            if(container!=IntPtr.Zero)SetWindowPos(container,IntPtr.Zero,quick==null?rim:r.W+2,rim,width,height,0x14);
-            Rect client=new Rect{right=width,bottom=height};
-            if(controller!=IntPtr.Zero)Check(Method<BoundsOp>(controller,6)(controller,client));}
+            // The native outline clips the whole HWND. Hit targets lie over the page; they need no painted gutter.
+            if(container!=IntPtr.Zero)SetWindowPos(container,IntPtr.Zero,quick==null?0:r.W+2,0,r.W,r.H,0x14);
+            if(controller!=IntPtr.Zero)Check(Method<BoundsOp>(controller,6)(controller,r));}
         private void Limits(IntPtr l)
         {
             var limits=(MinMax)Marshal.PtrToStructure(l,typeof(MinMax));var area=Work(MonitorFromWindow(window,2));
@@ -1222,6 +1290,15 @@ public class NX_Export_Current_View_To_DXF
         {
             private IntPtr rim;
             private int width,height,radius,edge=-1;
+            internal static void UseCustomOutline(IntPtr hwnd)
+            {
+                // This popup paints its own perimeter. Do not let DWM draw or clip a second one on Windows 11.
+                uint none=0xfffffffeu, noSystemRounding=1;
+                DwmSetWindowAttribute(hwnd,34,ref none,4);             // DWMWA_BORDER_COLOR / DWMWA_COLOR_NONE
+                DwmSetWindowAttribute(hwnd,33,ref noSystemRounding,4); // DWMWA_WINDOW_CORNER_PREFERENCE / DWMWCP_DONOTROUND
+                // Older supported Windows versions return E_INVALIDARG; the region and native outline still work.
+            }
+            [DllImport("dwmapi.dll",ExactSpelling=true)]private static extern int DwmSetWindowAttribute(IntPtr hwnd,uint attribute,ref uint value,uint size);
             internal void Move(IntPtr owner)
             {
                 Rect b;
@@ -1518,7 +1595,7 @@ html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;he
 <div class=""flow"" id=""flow"">
 <section class=""stage open"" id=""stage1""><button class=""stephead"" id=""head1"" type=""button"" data-open=""1"" aria-expanded=""true"" aria-controls=""body1""><span class=""num"" aria-hidden=""true"">01</span><span class=""stepname"">Способ построения</span><span class=""sum"" id=""sum1""></span><svg class=""ic"" aria-hidden=""true""><use href=""#i-down""></use></svg></button><div id=""body1"" class=""stepbody"">
 <h1>Каким способом вывести контур DXF?</h1>
-<p class=""lead"">«По грани» — щёлкните плоскую поверхность на самой модели в NX. Для другого направления выберите кривые или текущий вид.</p>
+<p class=""lead"">Выберите способ ниже: грань укажите на детали в NX, кривые — в предпросмотре. «По текущему виду» использует показанный ракурс.</p>
 <div class=""choices"" aria-label=""Способ построения""><button type=""button"" class=""choice"" data-method=""face"" aria-pressed=""false""><svg class=""ic "" aria-hidden=""true""><use href=""#i-face""></use></svg><span>По грани</span><span class=""end"" aria-hidden=""true""><svg class=""ic "" aria-hidden=""true""><use href=""#i-check""></use></svg></span></button><button type=""button"" class=""choice"" data-method=""curves"" aria-pressed=""false""><svg class=""ic "" aria-hidden=""true""><use href=""#i-curves""></use></svg><span>По кривым</span><span class=""end"" aria-hidden=""true""><svg class=""ic "" aria-hidden=""true""><use href=""#i-check""></use></svg></span></button><button type=""button"" class=""choice"" data-method=""view"" aria-pressed=""false""><svg class=""ic "" aria-hidden=""true""><use href=""#i-eye""></use></svg><span>По текущему виду</span><span class=""end"" aria-hidden=""true""><svg class=""ic "" aria-hidden=""true""><use href=""#i-check""></use></svg></span></button></div>
 <div class=""picktools"" id=""pick1"" hidden><p class=""intro"" id=""pickHelp1""></p><div id=""slot1""></div><p class=""pickcount"" id=""pickCount1"" aria-live=""polite""></p><div class=""miniactions""><button type=""button"" class=""smallbtn"" data-accept>Принять выбор</button><button type=""button"" class=""mutelink"" data-discard>Отменить выбор</button></div></div><p class=""notice"" id=""note1"" role=""status"" hidden></p>
 </div></section>
@@ -1543,7 +1620,7 @@ html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;he
 <div class=""modelinfo""><span class=""fileglyph""><svg class=""ic "" aria-hidden=""true""><use href=""#i-file""></use></svg></span><div><strong id=""partname"">…</strong><small>Открытая модель NX</small></div></div></figure>
 <p class=""aside-note""><svg class=""ic "" aria-hidden=""true""><use href=""#i-info""></use></svg><span id=""asideNote"">Колесо — масштаб · ПКМ — меню вида · F8 — выровнять вид.</span></p></aside></div>
 </div>
-<section class=""endpanel"" id=""done"" hidden><span class=""bigicon""><svg class=""ic "" aria-hidden=""true""><use href=""#i-check""></use></svg></span><h2 tabindex=""-1"" id=""doneTitle"">Заменить существующий DXF?</h2><p>Файл с таким именем уже есть в папке проекта.</p><div class=""resultline""><strong id=""doneFile""></strong><br><span id=""doneInfo""></span></div><button class=""smallbtn"" id=""backToFile"" type=""button"">Вернуться к параметрам</button><button class=""smallbtn"" id=""again"" type=""button"">Заменить файл</button></section>
+<section class=""endpanel"" id=""done"" hidden><span class=""bigicon""><svg class=""ic "" aria-hidden=""true""><use href=""#i-check""></use></svg></span><h2 tabindex=""-1"" id=""doneTitle"">Заменить существующий DXF?</h2><p>Нажмите «Заменить файл», чтобы перезаписать DXF. Чтобы сохранить оба файла, вернитесь к параметрам и измените имя.</p><div class=""resultline""><strong id=""doneFile""></strong><br><span id=""doneInfo""></span></div><button class=""smallbtn"" id=""backToFile"" type=""button"">Вернуться к параметрам</button><button class=""smallbtn"" id=""again"" type=""button"">Заменить файл</button></section>
 </main>
 <footer class=""dockwrap"" id=""dock""><div class=""dock""><button class=""smallbtn"" id=""changeView"" type=""button"" hidden>Сменить вид</button><div class=""dockhint""><svg class=""ic "" aria-hidden=""true""><use href=""#i-info""></use></svg><span id=""footText"" aria-live=""polite"">Выберите способ построения</span></div><button class=""btn"" id=""cancel"" type=""button"">Отмена</button><button class=""btn export"" id=""go"" type=""button"" disabled><svg class=""ic "" aria-hidden=""true""><use href=""#i-export""></use></svg>Вывести DXF</button></div></footer>
 <div class=""sr"" id=""live"" aria-live=""polite""></div>
@@ -1898,10 +1975,10 @@ html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;he
     enableTabs();$('repickFace').hidden=s.method!=='face'||!s.face;$('repickFace').disabled=busy||!loaded;
     for(const b of all('[data-method]'))b.setAttribute('aria-pressed',String(b.dataset.method===s.method));
     for(const b of all('[data-mode]')){b.hidden=!validMode(b.dataset.mode);b.setAttribute('aria-pressed',String(b.dataset.mode===s.mode));b.disabled=false;}
-    $('dirText').textContent=(s.method==='curves'?'По кривым — в текущем виде NX':direction())+' · Проекция 1:1';
+    $('dirText').textContent=(s.method==='curves'?'Проверьте набор выбранных кривых.':'Выберите все видимые рёбра или только внешний контур.')+' '+direction()+' · 1:1';
     $('setInfo').hidden=!s.mode||!!s.pick;$('setActions').hidden=s.mode!=='selected';$('modeDetail').textContent=modeHints[s.mode]||'';$('setCount').textContent='Выбрано: '+s.curves.size;$('editSet').textContent=s.curves.size?'Изменить выбор в NX…':'Выбрать кривые в NX…';
     $('fileEdit').hidden=s.mode!=='selected';$('changeView').hidden=s.stage===1;
-    $('fileMode').textContent=(modes[s.mode]||'')+(s.mode==='selected'?' · Выбрано: '+s.curves.size:'')+' · 1:1';
+    $('fileMode').textContent='Проверьте имя файла и редакцию, затем нажмите «Вывести DXF». '+(modes[s.mode]||'')+(s.mode==='selected'?' · Выбрано: '+s.curves.size:'')+' · 1:1';
     const y=years[s.year]||['…','…'];$('yearVal').textContent=y[0]+' · '+y[1];$('yearBtn').setAttribute('aria-expanded',String(s.list==='yearList'));syncList('yearList',s.list==='yearList');
     if($('filename').value!==s.name)$('filename').value=s.name;
     const pickingEdges=s.pick?.type==='edges';$('curveTools').hidden=!pickingEdges;$('nativeRuleFace').hidden=!acceptsSurface();$('nativeRuleFace').disabled=busy||!loaded;
@@ -1912,7 +1989,7 @@ html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;he
     for(const at of [1,2]){
       const pick=$('pick'+at),on=s.pick?.at===at;pick.hidden=!on;
       if(on){
-        $('pickHelp'+at).textContent=s.rule==='convex'?'Укажите ребро тела. NX выберет касательные рёбра той же выпуклости.':s.rule==='tangent'?'Щёлкните одно ребро или кривую. NX продолжит цепочку по касательной в обе стороны. Проверьте подсветку и примите выбор.':acceptsSurface()?'Нажмите «Указать грань в NX…» и щёлкните поверхность на самой модели. Можно указать ещё одну грань; затем нажмите «Принять выбор».': 'Выберите правило, затем щёлкните нужные рёбра или кривые в предпросмотре. Повторный щелчок снимает выбор.';
+        $('pickHelp'+at).textContent=s.rule==='convex'?'Щёлкните ребро тела в предпросмотре. Проверьте подсвеченные касательные рёбра той же выпуклости и нажмите «Принять выбор».':s.rule==='tangent'?'Щёлкните ребро или кривую в предпросмотре. NX продолжит цепочку по касательной в обе стороны. Нажмите «Принять выбор».':acceptsSurface()?'Нажмите «Указать грань в NX…» и щёлкните поверхность на самой модели. Можно указать ещё одну грань; затем нажмите «Принять выбор».': 'Щёлкните нужные рёбра или кривые в предпросмотре и нажмите «Принять выбор». Повторный щелчок снимает выбор.';
         if(s.rule==='region')$('pickHelp'+at).textContent+=' Для области эскиза можно щёлкнуть её кривую в предпросмотре.';
         $('pickCount'+at).textContent='Выбрано: '+s.draft.size;pick.querySelector('[data-accept]').disabled=busy||!s.draft.size;}
     }
@@ -1954,7 +2031,7 @@ html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;he
         private const string Fragment=@"<body data-page=""@PAGE@"" data-key=""@NONCE@"" data-year=""@YEAR@"" data-mode=""@MODE@""><header><span class=""caption"">@TITLE@</span></header><main><div class=""eyebrow"">@BADGE@</div><h1>@HEAD@</h1><p>@SUB@</p>@NOTE@@BODY@</main><footer>@FOOT@</footer></body>";
         private const string Document=@"<!doctype html><html lang=""ru""><head><meta charset=""utf-8""><meta name=""viewport"" content=""width=device-width,initial-scale=1""><meta http-equiv=""Content-Security-Policy"" content=""default-src 'none'; script-src 'nonce-@NONCE@'; style-src 'unsafe-inline'; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'""><title>@TITLE@</title>
 <style>
-:root{color-scheme:light;--bg:#f8f7fb;--paper:#fff;--ink:#282532;--soft:#625c6e;--line:#dedbe5;--hover:#ebe7f5;--violet:#57456f;--ring:#b9a9cf;font:14px/1.45 ""Segoe UI"",system-ui,sans-serif;color:var(--ink)}*{box-sizing:border-box}html,body{height:100%;margin:0;overflow:hidden;background:var(--bg)}body{display:flex;flex-direction:column;border-radius:22px}button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;border:1px solid var(--line);border-radius:12px;background:var(--paper);min-height:38px;padding:7px 16px;text-align:center}button:hover,.choice:hover,.popup button:hover{background:var(--hover);border-color:var(--ring);color:var(--violet)}button:active{background:#ded5ea}button:focus,main:focus{outline:0}html.keynav button:focus-visible,input:focus-visible,textarea:focus-visible,.keyboard{outline:0;outline-offset:0;border-color:#9886af}button:disabled{opacity:.46;cursor:default}button:disabled:hover{border-color:transparent;background:transparent;color:inherit}[hidden]{display:none!important}
+:root{color-scheme:light;--bg:#f8f7fb;--paper:#fff;--ink:#282532;--soft:#625c6e;--line:#dedbe5;--hover:#ebe7f5;--violet:#57456f;--ring:#b9a9cf;font:14px/1.45 ""Segoe UI"",system-ui,sans-serif;color:var(--ink)}*{box-sizing:border-box}html,body{height:100%;margin:0;overflow:hidden;background:var(--bg)}body{display:flex;flex-direction:column}button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;border:1px solid var(--line);border-radius:12px;background:var(--paper);min-height:38px;padding:7px 16px;text-align:center}button:hover,.choice:hover,.popup button:hover{background:var(--hover);border-color:var(--ring);color:var(--violet)}button:active{background:#ded5ea}button:focus,main:focus{outline:0}html.keynav button:focus-visible,input:focus-visible,textarea:focus-visible,.keyboard{outline:0;outline-offset:0;border-color:#9886af}button:disabled{opacity:.46;cursor:default}button:disabled:hover{border-color:transparent;background:transparent;color:inherit}[hidden]{display:none!important}
 .chrome{display:flex;align-items:center;gap:10px;padding:11px 15px 9px 19px;user-select:none;min-height:48px}.logo{display:grid;place-items:center;width:28px;height:28px;background:#eae6f1;color:#635377;border:1px solid #dad4e3;border-radius:8px;flex:none}.logo svg{width:19px;height:19px}.caption{font-weight:600;color:var(--soft);font-size:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.x{margin-left:auto;padding:0;width:30px;height:30px;min-height:30px;flex:0 0 30px;border-radius:50%;display:grid;place-items:center}.x svg{width:12px;height:12px;pointer-events:none}
 main{padding:8px 22px 16px;overflow:auto;min-height:0;flex:1}h1{margin:4px 0 7px;font-size:clamp(21px,4vw,27px);line-height:1.19;font-weight:630;letter-spacing:-.025em}.eyebrow{color:#655474;font-weight:700;font-size:11px;letter-spacing:.10em}p{margin:0 0 14px;color:var(--soft)}.card{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:13px 14px}.steps{margin:0 0 12px;padding:0;list-style:none;counter-reset:step}.steps li{counter-increment:step;display:flex;align-items:baseline;gap:9px;margin:6px 0}.steps li:before{content:counter(step);width:19px;height:19px;flex:none;display:grid;place-items:center;border-radius:6px;background:#f1eef5;color:#675971;font:600 12px/1 ""Segoe UI"",sans-serif}.pair,.fields,footer{display:flex;align-items:center;gap:10px}.pair{flex-wrap:wrap}.pair button{flex:1 1 auto}.pair button:first-child{flex-grow:1.25}.curvepick{display:flex;align-items:center;gap:12px;margin-top:9px;font-size:12px;color:var(--soft)}.curvepick button{min-height:32px;padding:4px 12px}.primary{font-weight:600}.hint{font-size:12px;color:var(--soft);margin:10px 0 0}.note{border-left:3px solid #b6a5c9;padding:5px 10px;margin:5px 0 12px;font-size:13px;color:var(--violet)}.modes{display:grid;gap:5px}.choice{text-align:left;padding:6px 12px;min-height:34px}.tick{display:inline-block;width:19px;font-weight:700}.choice[aria-pressed=false] .tick{visibility:hidden}.fields{align-items:end;margin-top:12px}.fields label,.fields>div{display:flex;flex:1;min-width:0;flex-direction:column;gap:4px;font-size:12px;font-weight:600}.fields label{flex:1.28}input,textarea{width:100%;background:white;border:1px solid var(--line);border-radius:10px;padding:8px 11px;font-weight:400;font-size:14px}input:hover,textarea:hover{border-color:var(--ring)}#year{font-weight:400;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:6px;white-space:nowrap;font-size:14px}.chev{width:15px;height:15px;flex:none}#year[aria-expanded=true] .chev{transform:rotate(180deg)}textarea{resize:none;min-height:84px;height:clamp(90px,40vh,235px);font:13px/1.5 ""Segoe UI"",sans-serif;user-select:text}.path{margin:0;overflow-wrap:anywhere;white-space:pre-wrap;user-select:text}
 footer{flex:none;margin:0 12px 12px;padding:8px 10px;justify-content:flex-end;border:1px solid var(--line);background:#f2f0f6;border-radius:14px}footer button{min-height:34px}.left{margin-right:auto}.popup{position:fixed;z-index:5;overflow:auto;padding:5px;border:1px solid #d7d1df;border-radius:13px;background:white;box-shadow:0 5px 18px #33263e22;outline:none}.popup button{display:flex;align-items:center;gap:3px;width:100%;min-height:29px;text-align:left;padding:5px 8px;border:1px solid transparent;border-radius:8px;font-size:13px;white-space:nowrap}.popup button.keyboard{outline:0;background:var(--hover);border-color:var(--ring)}*::-webkit-scrollbar{width:9px;height:9px}*::-webkit-scrollbar-thumb{border:2px solid var(--paper);background:#c8c0d1;border-radius:4px}*::-webkit-scrollbar-track{background:var(--paper)}@media(max-width:460px){main{padding:6px 12px 12px}.pair,.fields{flex-wrap:wrap}.fields>*{min-width:145px!important}footer{gap:5px}footer button{padding:5px 9px}}@media(forced-colors:active){html.keynav button:focus-visible,.popup button.keyboard{outline:0;outline-offset:0;border-color:Highlight}}

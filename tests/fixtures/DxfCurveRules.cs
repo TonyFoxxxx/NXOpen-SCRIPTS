@@ -23,7 +23,10 @@ partial class Journal
             return Members;
         }
     }
-    class Block {internal string Label;internal Block FindBlock(string id){return id=="ruleHelp"?new Block():Picker;}}
+    class Block {
+        internal string Label;readonly Dictionary<string,Block> labels=new Dictionary<string,Block>();
+        internal Block FindBlock(string id){if(id=="dxfCurves")return Picker;if(!labels.ContainsKey(id))labels[id]=new Block();return labels[id];}
+    }
     class CurveBlock:Block
     {
         internal string LabelString,Cue,DefaultCurveRulesAsString,SelectModeAsString,MaximumScopeAsString,InterpartSelectionAsString,StepStatusAsString;
@@ -44,6 +47,9 @@ partial class Journal
         internal DialogResponse LaunchInDialogMode(DialogMode m)
         {
             Need(added.Contains("Curve Collector:dxfCurves"),"actual native collector");init();
+            Need(added.Contains("Label:curveHeading")&&added.Contains("Label:ruleHelp")&&added.Contains("Label:ruleConfirm")
+                &&TopBlock.FindBlock("curveHeading").Label.Contains("кривые")&&TopBlock.FindBlock("ruleHelp").Label.Contains("панели NX")
+                &&TopBlock.FindBlock("ruleConfirm").Label.Contains("ОК"),"visible instructions in native dialog body");
             Need(Picker.CurveRules==(1|2|4|8|16|32|64|2048|8192|16384)&&Picker.EntityType==5,"ten NX rules; edge/curve result");
             Need(Picker.DefaultCurveRulesAsString=="Single Curve" && Picker.SelectModeAsString=="Multiple"&&Picker.MaximumScopeAsString=="Entire Assembly","native menu and assembly multi-selection");
             Need(Picker.InterpartSelectionAsString=="Simple"&&!Picker.CreateInterpartLink&&Picker.StepStatusAsString=="Required","selection cannot make links");

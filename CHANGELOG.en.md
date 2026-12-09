@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-09 — DXF export V1.20
+
+The NX picker now tells you where to click: on a planar face for the projection, or inside the required area for a region boundary. Each surface rule has its own instructions. The main window, report and confirmation pages now meet their rounded outline without an inset strip. Dragging any edge or corner still resizes the window.
+
 ## 2026-12-09 — DXF export V1.19
 
 By Face now hides the menu so you can click a planar solid or sheet face in the NX graphics window. The menu returns to the contour options. Cancelling a replacement keeps the previous face. Curve rules that need a face also use the native NX picker.
