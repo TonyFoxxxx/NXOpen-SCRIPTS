@@ -1,0 +1,9 @@
+/* The native frame is the window in the design; omit the presentation canvas around it. */
+html,body,.scene{width:100%;height:100%;min-height:0;background:var(--bg)}
+.scene{display:flex;align-items:stretch;justify-content:stretch;gap:0;padding:0}
+.window{width:100%;height:100%;max-width:none;max-height:none;border-radius:25px;box-shadow:none}
+@media(min-width:691px) and (min-height:431px){.headline h1{font-size:clamp(25px,2.75vw,34px)}}
+.diag{margin-top:12px;color:var(--soft);font-size:12px}.diag summary{cursor:pointer}.diag pre{max-height:36vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.45 var(--ui)}
+#reportShort{font-size:14px}.empty{flex-wrap:wrap;text-align:center}.empty .button{font-size:12px}.bar{user-select:none}
+.grip{position:fixed;z-index:4;touch-action:none}.grip.w,.grip.e{top:13px;bottom:13px;width:5px}.grip.n,.grip.s{left:13px;right:13px;height:5px}.grip.w,.grip.nw,.grip.sw{left:0}.grip.e,.grip.ne,.grip.se{right:0}.grip.n,.grip.nw,.grip.ne{top:0}.grip.s,.grip.sw,.grip.se{bottom:0}.grip.nw,.grip.ne,.grip.sw,.grip.se{width:13px;height:13px}.grip.w,.grip.e{cursor:ew-resize}.grip.n,.grip.s{cursor:ns-resize}.grip.nw,.grip.se{cursor:nwse-resize}.grip.sw,.grip.ne{cursor:nesw-resize}
+.num-mode,.num-fields,#registryRow{display:flex;gap:9px;flex-wrap:wrap;margin-top:12px}.num-mode{font-size:13px}.num-fields label{flex:1;min-width:50px;font-size:12px;color:var(--soft)}.num-fields input{display:block;width:100%;margin-top:3px;border:1px solid var(--line);border-radius:7px;padding:6px;background:var(--paper)}#registryPath,#numberNote{overflow-wrap:anywhere;font-size:12px;color:var(--soft)}#numberNote{margin-top:10px}

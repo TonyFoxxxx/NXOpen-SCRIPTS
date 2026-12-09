@@ -15,7 +15,8 @@
         "file": "NX_Setup_Prototype.ini",
         "location": "script",
         "sha256": "09e47d79e585f0773c65d25fb5d39f089e843d04bac79af14acbe127d5d34376"
-      }
+      },
+      "release_date": "2026-11-19"
     },
     {
       "id": "NX_Postprocess_To_Machine",
@@ -30,7 +31,8 @@
         "file": "NX_Postprocess_To_Machine.ini",
         "location": "script",
         "sha256": "3a7e54e6b51d86146a22cf9a847468b454ee981b0e48b1354a3655195fc94b10"
-      }
+      },
+      "release_date": "2026-11-06"
     },
     {
       "id": "NX_Operation_Zmin",
@@ -39,7 +41,8 @@
       "version": "V1.09",
       "path": "scripts/NX_Operation_Zmin.py",
       "sha256": "8bf3e02306e4d27ea50c86889996f61fec2d2bcfd89f9ec5effdd392ccec0aa3",
-      "description": "Добавление минимального Z к именам операций по текущей оси инструмента, включая поддерживаемые циклы центрования и сквозного сверления. Начало MCS должно лежать на оси вращения детали."
+      "description": "Добавление минимального Z к именам операций по текущей оси инструмента, включая поддерживаемые циклы центрования и сквозного сверления. Начало MCS должно лежать на оси вращения детали.",
+      "release_date": "2026-11-07"
     },
     {
       "id": "NX_Rename_Operations_In_Selected_Folder",
@@ -48,7 +51,8 @@
       "version": "V1.04",
       "path": "scripts/NX_Rename_Operations_In_Selected_Folder.cs",
       "sha256": "8e6241749d4b7b22bfdbd0b73635615473eebec6c5fe5d600cd572ad621410e9",
-      "description": "Переименование операций с нумерацией по порядку дерева CAM."
+      "description": "Переименование операций с нумерацией по порядку дерева CAM.",
+      "release_date": "2026-10-05"
     },
     {
       "id": "NX_Clean_Operation_Names",
@@ -57,7 +61,8 @@
       "version": "V1",
       "path": "scripts/NX_Clean_Operation_Names.cs",
       "sha256": "70db144c93401613ed7011466c00567ea35e1590eca5eaf7c81e0e625a11248f",
-      "description": "Очистка COPY/INSTANCE и нумерации в именах всех операций с сохранением суффикса Z."
+      "description": "Очистка COPY/INSTANCE и нумерации в именах всех операций с сохранением суффикса Z.",
+      "release_date": "2026-11-08"
     },
     {
       "id": "PlanarCHIK",
@@ -66,7 +71,8 @@
       "version": "V1.01",
       "path": "scripts/PlanarCHIK.cs",
       "sha256": "a5bb32eda693da5d6708011604f3f4602ec5ff2d9386a987399e6fd3247b6e5b",
-      "description": "Tool Position On для всех элементов границ выбранных PLANAR_MILL; включение Stock с единым припуском по запросу."
+      "description": "Tool Position On для всех элементов границ выбранных PLANAR_MILL; включение Stock с единым припуском по запросу.",
+      "release_date": "2026-11-05"
     },
     {
       "id": "NX_Planar_Add_Curves",
@@ -75,7 +81,8 @@
       "version": "V1.12",
       "path": "scripts/NX_Planar_Add_Curves.cs",
       "sha256": "28c50a902f426f5c7438c5bb6213e6aabf9ab110a9e9af456acd81efe7e1312a",
-      "description": "Отдельные кривые для Part и Blank Boundaries. ON/TANTO, плоскость со смещением, сохранение выбора и темы с произвольным цветом подсветки."
+      "description": "Отдельные кривые для Part и Blank Boundaries. ON/TANTO, плоскость со смещением, сохранение выбора и темы с произвольным цветом подсветки.",
+      "release_date": "2026-11-24"
     },
     {
       "id": "PATTERN_CURVE",
@@ -84,7 +91,8 @@
       "version": "V1.02",
       "path": "scripts/PATTERN_CURVE.cs",
       "sha256": "93cddf49ca77be1a4d5f461a2bf006bd18c8fb939d149335815601743fa9076d",
-      "description": "Массив по трём точкам с добавлением кривых в Part Boundaries, Blank Boundaries или оба набора."
+      "description": "Массив по трём точкам с добавлением кривых в Part Boundaries, Blank Boundaries или оба набора.",
+      "release_date": "2026-12-09"
     },
     {
       "id": "NX_PlanarMill_Select_Curves",
@@ -93,7 +101,8 @@
       "version": "V1.25",
       "path": "scripts/NX_PlanarMill_Select_Curves.cs",
       "sha256": "5919b56c687dad27a754404b67daefa3697f7ec1f9f9946f4f6c629d13b69a90",
-      "description": "Оси гравировки и точки D/2 с Tool Position On в выбранной или новой PLANAR_MILL."
+      "description": "Оси гравировки и точки D/2 с Tool Position On в выбранной или новой PLANAR_MILL.",
+      "release_date": "2026-12-07"
     },
     {
       "id": "NX_Engraving_Operation_Diagnostic",
@@ -102,7 +111,8 @@
       "version": "V1.01",
       "path": "scripts/NX_Engraving_Operation_Diagnostic.cs",
       "sha256": "27edbd5b40c68ec73b3525f443966e2afa83bfc42ef5d0331cf6c51a031f03b8",
-      "description": "Параметры выбранной PLANAR_MILL / PLANAR_PROFILE, наследование, инструмент и геометрия; отчёт и JSON по запросу."
+      "description": "Параметры выбранной PLANAR_MILL / PLANAR_PROFILE, наследование, инструмент и геометрия; отчёт и JSON по запросу.",
+      "release_date": "2026-11-23"
     },
     {
       "id": "NX_GOST_Smooth_Text",
@@ -111,7 +121,8 @@
       "version": "V1.01",
       "path": "scripts/NX_GOST_Smooth_Text.cs",
       "sha256": "22d453b3706111deb3dd88f12c55e257cd945c133ccf35bfd1a114a155f061ca",
-      "description": "Создание однолинейной надписи ГОСТ А из линий и гладких сплайнов по внешнему FON: текст, высота, положение и наклон 75°."
+      "description": "Создание однолинейной надписи ГОСТ А из линий и гладких сплайнов по внешнему FON: текст, высота, положение и наклон 75°.",
+      "release_date": "2026-11-12"
     },
     {
       "id": "NX_Number_Program_Folders",
@@ -134,7 +145,8 @@
           "location": "numbering_data",
           "sha256": "9daf4d5582206428dfbfff058d2c428589d01ab4fe05ab0df86a3f40240824d4"
         }
-      ]
+      ],
+      "release_date": "2026-10-21"
     },
     {
       "id": "NX_Tool_D_To_Description",
@@ -143,7 +155,8 @@
       "version": "V1.06",
       "path": "scripts/NX_Tool_D_To_Description.cs",
       "sha256": "38deff1dd9585b660114e01e5418e35d892aad5a87ab3dbcb5e3dd67fafeca18",
-      "description": "Заполнение описаний инструментов диаметром и номерами T, H, D."
+      "description": "Заполнение описаний инструментов диаметром и номерами T, H, D.",
+      "release_date": "2026-10-05"
     },
     {
       "id": "NX_Delete_Empty_Tools",
@@ -152,7 +165,8 @@
       "version": "V1",
       "path": "scripts/NX_Delete_Empty_Tools.cs",
       "sha256": "c1d0284513995f815bc5703b9bbeb74f27aa5701a7b3e95783dd79e3c97edf44",
-      "description": "Удаление пустых CAM-инструментов без операций с предварительным списком и общей отменой."
+      "description": "Удаление пустых CAM-инструментов без операций с предварительным списком и общей отменой.",
+      "release_date": "2026-11-06"
     },
     {
       "id": "NX_ESKD_Format_GOST_A",
@@ -167,7 +181,8 @@
         "file": "NX_ESKD_Settings.ini",
         "location": "script",
         "sha256": "c5e70368c1b0856dac27669e5e3ec105f634687c18e79b8dd5ebcf26809689f5"
-      }
+      },
+      "release_date": "2026-12-03"
     },
     {
       "id": "NX_Export_Drawing_To_PDF",
@@ -176,7 +191,8 @@
       "version": "V1.13",
       "path": "scripts/NX_Export_Drawing_To_PDF.cs",
       "sha256": "f28704cb00f63cc03b8f0182d33ab94fc31aa7a07eb553fad111765476b2fc60",
-      "description": "Экспорт текущего листа в PDF с настройкой толщин линий."
+      "description": "Экспорт текущего листа в PDF с настройкой толщин линий.",
+      "release_date": "2026-10-21"
     },
     {
       "id": "NX_Export_Current_View_To_DXF",
@@ -185,7 +201,8 @@
       "version": "V1.20",
       "path": "scripts/NX_Export_Current_View_To_DXF.cs",
       "sha256": "1eae193f4f98f5e15641e93764a4da5b5aa2d88830522b8687262a96bbc9d49c",
-      "description": "Выбор грани на модели NX, кривых или текущего вида. Проекция 1:1, видимые рёбра или внешний контур; DXF от R12 до 2018."
+      "description": "Выбор грани на модели NX, кривых или текущего вида. Проекция 1:1, видимые рёбра или внешний контур; DXF от R12 до 2018.",
+      "release_date": "2026-12-09"
     },
     {
       "id": "NX_Rename_Assemblies",
@@ -194,7 +211,8 @@
       "version": "V1.05",
       "path": "scripts/NX_Rename_Assemblies.cs",
       "sha256": "253fb84e0621592a0368120616162f70a2d69a190ebaa16e645fcd8322336259",
-      "description": "Переименование файлов деталей и сборок с обновлением ссылок компонентов."
+      "description": "Переименование файлов деталей и сборок с обновлением ссылок компонентов.",
+      "release_date": "2026-10-05"
     },
     {
       "id": "NX_Open_Project_Folder",
@@ -203,7 +221,8 @@
       "version": "V1.01",
       "path": "scripts/NX_Open_Project_Folder.cs",
       "sha256": "6424c9d7c285761ceaa8c256b3a5075a943709250185727a170e766654cd1b74",
-      "description": "Открытие папки текущего PRT в Проводнике."
+      "description": "Открытие папки текущего PRT в Проводнике.",
+      "release_date": "2026-10-05"
     },
     {
       "id": "NX_Open_Setup_Cards_Folder",
@@ -212,7 +231,8 @@
       "version": "V1.01",
       "path": "scripts/NX_Open_Setup_Cards_Folder.py",
       "sha256": "f632d4edaf6ff498cfdd96ad4b1b6075d1ad2889b0c61d4db98ed1ba21ef9d2c",
-      "description": "Открытие папки карт наладки текущего проекта."
+      "description": "Открытие папки карт наладки текущего проекта.",
+      "release_date": "2026-10-05"
     },
     {
       "id": "NX_Save_Project_And_Archive",
@@ -221,7 +241,8 @@
       "version": "V1",
       "path": "scripts/NX_Save_Project_And_Archive.py",
       "sha256": "ea747108cea3ebfe50df9f645e4d5481fa07bcdabb0cfd268199b3d07e0743d3",
-      "description": "Штатное сохранение рабочего PRT и обновление одного ZIP рядом с проектом без временных файлов."
+      "description": "Штатное сохранение рабочего PRT и обновление одного ZIP рядом с проектом без временных файлов.",
+      "release_date": "2026-11-11"
     },
     {
       "id": "NX_Mirror_Project",
@@ -231,22 +252,24 @@
       "path": "scripts/NX_Mirror_Project.py",
       "sha256": "a4a7257596ef1e8b6a7c34722afd2543ed9388756f173283542d2c0c951f055b",
       "description": "Тест без компонентов. Отражённые кандидаты и проверка карты исторических опор без применения замены либо прототип одного тела; обязательный откат. Полный перенос CAM не подтверждён; без автосохранения.",
-      "release_version": "V1.30.10"
+      "release_version": "V1.30.10",
+      "release_date": "2026-11-16"
     },
     {
       "id": "NX_Update_Scripts",
       "name": "Апдейтер скриптов",
       "file": "NX_Update_Scripts.py",
-      "version": "V1.20",
+      "version": "V1.21",
       "path": "scripts/NX_Update_Scripts.py",
-      "sha256": "5e3fa47e48f1471ce1e7a605ca6c29f8121a4594406808446a597e4de6fc3d5d",
+      "sha256": "f0a0e71530ea77f37eb74fe8dfd4bb059fe1dcd86832951e99a9b265c4305cc5",
       "description": "Установка и обновление скриптов из GitHub или папки; настройка нумерации отдельно от обновления кода.",
       "config": {
         "path": "config/NX_Update_Scripts.example.ini",
         "file": "NX_Update_Scripts.ini",
         "location": "script",
         "sha256": "b60c5de3bbeaca2edfc5c6ea632883f4d5ed148c7c86a67169ffdb1e68de04b5"
-      }
+      },
+      "release_date": "2026-12-09"
     }
   ]
 }

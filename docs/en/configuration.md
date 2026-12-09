@@ -83,33 +83,10 @@ Updater V1.19 updates the code even without INI/Excel. It then migrates a compat
 
 Select an existing `.xlsx`; it stays at its current path with all bytes unchanged. If INI is missing, enter your Prefix, StartNumber and EndNumber. A valid existing INI retains its range and comments; only RegistryFile changes. An empty template is downloaded beside the script only after explicitly choosing and confirming New numbering with your own range. Use [recovery from NX](number-program-folders.md#recovery) for lost history.
 
-Defer keeps the updated script without configuring data. A current script with missing data has a manually selectable setup row after another Check. Correct malformed existing INI settings manually. Close Excel and other numbering runs before migration or connection.
+Defer keeps the updated script without configuring data. A current script with missing data has a manually selectable setup row the next time the catalog is loaded. Correct malformed existing INI settings manually. Close Excel and other numbering runs before migration or connection.
 
 `v1.0` is part of the stable INI/register filenames; keep it. See [numbering behavior and file changes](number-program-folders.md).
 
 ## Updater
 
-Place `NX_Update_Scripts.ini` beside `NX_Update_Scripts.py`:
-
-```ini
-[Paths]
-working_folder=C:\ProgramData\NX_SCRIPTS
-update_folder=
-
-[Source]
-type=github
-manifest_url=https://raw.githubusercontent.com/TonyFoxxxx/NXOpen-SCRIPTS/main/manifest.json
-
-[Options]
-search_update_subfolders=yes
-search_working_subfolders=no
-exclude_files=NX_Update_Scripts*.py
-```
-
-GitHub is the default. `search_update_subfolders` applies to the folder source. Working-folder recursion is controlled separately.
-
-Clicking **«Проверить» (Check)** saves the updater's own settings. Unknown keys are retained except the legacy dynamic `[Scripts]` section; the INI parser may rewrite formatting and comments. Other scripts' INI files are not changed by this action.
-
-If the new INI is absent, the old `NX_Update_Script_Buttons.ini` is reused for both reading and saving. If both exist, the new one wins. See [migration](installation.md#migrating-from-the-old-updater-name).
-
-For an offline folder source, set `type=folder` and `update_folder`, or choose the folder with Browse. Folder mode is an explicit local/network alternative. It copies scripts only, without initial INI examples or self-update. A GitHub failure does not switch sources automatically. See the [updater guide](updater.md).
+The updater reads its INI next to the working journal; the default folder is `C:\ProgramData\NX_SCRIPTS`. Edit `[Paths] working_folder` or `[Options]` in the [example](../../config/NX_Update_Scripts.example.ini), saved as `NX_Update_Scripts.ini`. No INI is required with the defaults. Opening the updater does not rewrite it. The source defaults to GitHub. If you explicitly choose `type=folder`, set `update_folder`; the journal still queries GitHub for the list of published identities. Reopen to re-read settings. [Workflow and limits](updater.md).

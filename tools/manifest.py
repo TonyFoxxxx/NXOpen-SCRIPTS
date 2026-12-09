@@ -1,8 +1,9 @@
 # manifest.py — check the public NX updater catalog
-# SCRIPT_VERSION: V1.01
+# SCRIPT_VERSION: V1.02
 """Check a release, or refresh versions and hashes without executing NX journals."""
-SCRIPT_VERSION = "V1.01"
+SCRIPT_VERSION = "V1.02"
 
+import datetime
 import argparse
 import importlib.util
 import json
@@ -49,6 +50,7 @@ def main():
         updater.pack_script(raw, script.name)  # syntax/version check, no execution
         if info['label'] != updater.catalog_version(entry):
             changed.append(entry['path'] + ': version')
+            entry['release_date'] = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=3))).date().isoformat()
             segments = info['label'].split('.')
             if len(segments) == 3:
                 entry['version'] = '.'.join(segments[:2])
@@ -56,6 +58,8 @@ def main():
             else:
                 entry['version'] = info['label']
                 entry.pop('release_version', None)
+        if 'release_date' in entry and not updater._public_date(entry['release_date']):
+            raise ValueError('Invalid release_date for ' + entry['id'])
         records = [entry] + ([entry['config']] if entry.get('config') else []) + entry.get('install_files', [])
         for record in records:
             asset = ROOT / record['path']

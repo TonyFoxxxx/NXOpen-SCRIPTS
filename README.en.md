@@ -36,11 +36,15 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 | [NX_Open_Project_Folder.cs](scripts/NX_Open_Project_Folder.cs) | V1.01 | Open the current PRT folder in Windows Explorer. | [All features](docs/en/open-project-folder.md) |
 | [NX_Open_Setup_Cards_Folder.py](scripts/NX_Open_Setup_Cards_Folder.py) | V1.01 | Open the current project's setup-sheet folder. | [All features](docs/en/open-setup-cards-folder.md) |
 | [NX_Mirror_Project.py](scripts/NX_Mirror_Project.py) | V1.30.10 | CAM-copy trial; historical-support access and one-body experiments with mandatory rollback. No components or automatic save. | [All features](docs/en/mirror-project.md) |
-| [NX_Update_Scripts.py](scripts/NX_Update_Scripts.py) | V1.20 | Install and update selected scripts from GitHub or a folder. | [All features](docs/en/updater.md) |
+| [NX_Update_Scripts.py](scripts/NX_Update_Scripts.py) | V1.21 | Install and update selected scripts from GitHub or a folder. | [All features](docs/en/updater.md) |
 
 Each guide covers features, use, settings, output files and limitations. See the [changelog](CHANGELOG.en.md) for release history.
 
-### Latest update — DXF export V1.20 · 2026-12-09
+### Latest update — Script updater V1.21 · 2026-12-09
+
+The light R10 HTML window opens inside NX with WebView2. The catalog loads on launch; separate filters show updates and new scripts, with a sortable release date. Files absent from the catalog stay hidden. A click inspects a row; a checkbox or double-click marks it for application. [Guide](docs/en/updater.md#latest-release).
+
+### Also released — DXF export V1.20 · 2026-12-09
 
 The picker explains which face or region to click in NX. The HTML pages now meet the rounded window outline without a gap. [Guide](docs/en/export-dxf.md#latest-release).
 
@@ -237,11 +241,11 @@ All **855 focused checks outside NX** pass, including **147 using C fixtures**. 
 1. Create a writable script folder. The default is `C:\ProgramData\NX_SCRIPTS`.
 2. [Download the updater](https://raw.githubusercontent.com/TonyFoxxxx/NXOpen-SCRIPTS/main/scripts/NX_Update_Scripts.py) into that folder as `NX_Update_Scripts.py`.
 3. In NX, open **Tools → Journal → Play**, select the updater and run it.
-4. Set the working folder. GitHub is the default source. Click **«Проверить» (Check)**.
+4. Wait for the GitHub catalog to load. For a different working folder, set its path in the [INI](docs/en/configuration.md) before launch.
 5. Select the scripts you need and click **«Применить выбранное» (Apply selected)**.
 6. Configure them using their guides. For postprocessing, select TCL/DEF files through **«Пути к постпроцессорам» (Postprocessor paths)** and machine roots through **«Папки со станками…» (Machine folders)** in the destination window. Set a numbering range and register for the numbering script; the ESKD font installs from the journal when first applied.
 
-Check creates the updater's own INI if missing. Updates preserve existing settings for other scripts. Installed scripts run through the same Journal menu or ribbon buttons.
+The default working folder does not require an updater INI. Updates preserve existing settings for other scripts. Installed scripts run through the same Journal menu or ribbon buttons.
 
 ## Create a launch button once
 
@@ -273,7 +277,7 @@ For manual installation, remove `.example` from the filename and fill in your se
 
 ## Updates
 
-Run the updater and click **«Проверить» (Check)** to compare installed and available versions. Select the required rows and click **«Применить выбранное» (Apply selected)**.
+Open the updater to compare installed and available versions automatically. Select the required rows and click **«Применить выбранное» (Apply selected)**.
 
 Stable filenames keep NX buttons working. New scripts and locally modified files require manual selection. Downgrades are blocked. The updater replaces itself after its window closes; its new version runs next time.
 

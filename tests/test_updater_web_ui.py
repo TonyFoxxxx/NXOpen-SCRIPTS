@@ -1,0 +1,63 @@
+"""Optional Chromium integration against the very HTML served from the release journal."""
+import json, os, shutil, tempfile, threading, unittest
+from pathlib import Path
+from unittest.mock import Mock
+import test_updater as base
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:
+    sync_playwright=None
+
+@unittest.skipUnless(sync_playwright,'Optional browser test: Playwright and Chromium')
+class Browser(unittest.TestCase):
+    def test_r10_selection_dates_resize_retry_confirm_and_disk_install(self):
+        fx=base.UpdaterTests();fx.setUp();self.addCleanup(fx.doCleanups);u=base.u
+        ini=fx.root/'NX_Update_Scripts.ini';ini.write_text('[Paths]\nworking_folder='+str(fx.root))
+        names=('First','OldManual','New','Current')
+        for i,k in enumerate(names):
+            e=fx.add_script(k+'.py','V1.10');e.update(name=k,release_date=('2026-12-09','2026-11-01','2026-12-08','bad')[i])
+            if k!='New':(fx.root/e['file']).write_bytes((base.source('V1.02') if k=='OldManual' else u.pack_script(base.source(e['version'] if k=='Current' else 'V1.09'),e['file'])))
+        session=u.CatalogSession(str(fx.root/'NX_Update_Scripts.py'),threading.Event(),fx.fetch)
+        host=u.WebWindow(Mock(),None,session.path,session);out=[];host.send=out.append;host.anchor=(0,0,1240,784)
+        f=fx.root/'panel.html';f.write_bytes(u.web_document())
+        with sync_playwright() as pw:
+            exe=os.environ.get('NX_UPDATER_CHROME') or (pw.chromium.executable_path if Path(pw.chromium.executable_path).is_file() else None)
+            if not exe:self.skipTest('Set NX_UPDATER_CHROME to a Chromium executable')
+            br=pw.chromium.launch(executable_path=exe)
+            page=br.new_page(offline=True,viewport={'width':1240,'height':784});errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+            page.add_init_script("""window.sent=[];window.chrome=window.chrome||{};window.chrome.webview={postMessage(s){sent.push(JSON.parse(s))},addEventListener(k,fn){window.deliver=m=>fn({data:m})}}""")
+            page.goto(f.as_uri());page.evaluate('document.fonts.ready')
+            def cycle():
+                for m in page.evaluate('sent.splice(0)'):host.command(m)
+                while host.job:
+                    result=host.events.get(timeout=8);host.finish_job(*result)
+                while out:page.evaluate('m=>deliver(m)',out.pop(0))
+            session.fetch=Mock(side_effect=OSError('offline'));cycle()
+            self.assertTrue(page.locator('#report').is_visible());page.locator('#report [data-dismiss]').click()
+            session.fetch=fx.fetch;page.locator('#retry').click();cycle()
+            rows=page.locator('#rows tr');self.assertEqual(rows.count(),4)
+            row=lambda k:page.locator(f'#rows tr[data-id="{k}"]')
+            self.assertTrue(row('First').locator('input').is_checked());self.assertFalse(row('OldManual').locator('input').is_checked())
+            row('Current').locator('.rowname').click();self.assertEqual(page.locator('#detailBody h2').inner_text(),'Current')
+            self.assertEqual(row('Current').locator('td').evaluate_all('(t)=>new Set(t.map(x=>getComputedStyle(x).backgroundColor)).size'),1)
+            self.assertEqual(row('Current').locator('td').first.evaluate('e=>getComputedStyle(e).backgroundColor'),'rgb(236, 233, 242)')
+            page.locator('[data-sort="release_date"]').click();self.assertEqual(rows.last.get_attribute('data-id'),'Current')
+            self.assertEqual(rows.first.get_attribute('data-id'),'First');page.locator('[data-sort="release_date"]').click()
+            self.assertEqual(rows.first.get_attribute('data-id'),'OldManual')
+            page.locator('#filterUpdate').click();self.assertEqual(rows.count(),2)
+            page.locator('#filterNew').click();self.assertEqual(rows.count(),1);row('New').locator('.rowname').dblclick()
+            self.assertTrue(row('New').locator('input').is_checked());self.assertIn('Скрыто: 1',page.locator('#breakdown').inner_text())
+            page.locator('#apply').click();self.assertEqual(page.locator('#review li').count(),2)
+            page.locator('#confirm [data-dismiss]').click();self.assertFalse((fx.root/'New.py').exists())
+            page.locator('#apply').click();page.locator('#commit').click();cycle()
+            self.assertTrue((fx.root/'New.py').is_file());self.assertTrue(page.locator('#apply').is_disabled());self.assertEqual(rows.count(),0)
+            page.locator('#filterNew').click();self.assertEqual(rows.count(),4)
+            for width,height in ((390,650),(1280,820),(640,490),(1240,784)):
+                page.set_viewport_size(dict(width=width,height=height))
+                self.assertTrue(page.locator('#apply').is_visible());self.assertTrue(row('New').locator('time').is_visible())
+                self.assertLessEqual(page.evaluate('document.documentElement.scrollWidth-innerWidth'),1)
+            self.assertFalse(errors,errors)
+            self.assertEqual(page.evaluate("Array.from(document.fonts,x=>x.status)"),['loaded','loaded'])
+            br.close()
+
+if __name__=='__main__':unittest.main()

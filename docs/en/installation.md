@@ -10,33 +10,7 @@ Windows with a supported NX / Designcenter installation, a writable script folde
 
 ## Install through the updater
 
-1. Create `C:\ProgramData\NX_SCRIPTS`, or another writable working folder.
-2. [Download the raw updater](https://raw.githubusercontent.com/TonyFoxxxx/NXOpen-SCRIPTS/main/scripts/NX_Update_Scripts.py) and save it there as `NX_Update_Scripts.py`. Check that the browser has not added `.txt` or saved a GitHub HTML page.
-3. In NX, choose **Tools → Journal → Play**. Alt+F8 may open this command if assigned in your configuration.
-4. Select the updater, then run it.
-5. Set **«Рабочая папка» (Working folder)** and choose GitHub as the source. The catalog address is:
-
-```text
-https://raw.githubusercontent.com/TonyFoxxxx/NXOpen-SCRIPTS/main/manifest.json
-```
-
-6. Click **«Проверить» (Check)**. This saves the updater settings and reads the catalog; it does not replace working scripts.
-7. Select the scripts to install, click **«Применить выбранное» (Apply selected)**, review the confirmation and wait for completion.
-8. Configure scripts that need your paths or settings before running them. The ESKD journal already contains its font.
-
-The updater creates its own INI on Check if missing. Initial installation can create missing example INI files for new scripts. Existing settings are retained.
-
-## Test the updater in NX
-
-Use the small **Open project folder** script for a first installation check:
-
-1. Start the updater from its working folder and confirm the source and path.
-2. Click Check, then **«Снять все» (Clear all)**.
-3. Select `NX_Open_Project_Folder.cs` if it is not installed and apply the selection.
-4. Run Check again. A successfully installed file should show **«Установлена эта версия» (This version is installed)**.
-5. Run the installed journal with a saved PRT open and check that Explorer opens its folder.
-
-An already matching file does not need reinstalling. For failures, report the NX and updater versions, reproduction steps, full message and a screenshot in [Issues](https://github.com/TonyFoxxxx/NXOpen-SCRIPTS/issues). Remove confidential paths and project data first.
+Create a writable script folder, normally `C:\ProgramData\NX_SCRIPTS`. [Download the journal](https://raw.githubusercontent.com/TonyFoxxxx/NXOpen-SCRIPTS/main/scripts/NX_Update_Scripts.py) as `NX_Update_Scripts.py` there. For a different folder, use the [INI settings](configuration.md). Start the file via **Tools → Journal → Play**. WebView2 loads the GitHub catalog automatically. Inspect the list, mark the scripts and confirm **Apply selected**. As a first check, install only `NX_Open_Project_Folder.cs`; clear other marked updates before confirming. The list refreshes automatically. Start the installed journal with a saved part open. [Updater behavior and self-update](updater.md).
 
 ## Buttons
 
@@ -76,10 +50,10 @@ Since V1.13, the stable name is `NX_Update_Scripts.py` and its main configuratio
 1. Close the old updater.
 2. Download the current `NX_Update_Scripts.py` into your existing working folder.
 3. Rename `NX_Update_Script_Buttons.ini` to `NX_Update_Scripts.ini`, retaining its contents. If both already exist, keep the valid configuration rather than replacing it with an example.
-4. Run the new updater. Verify the saved working path and source settings, then click Check. Legacy `[Paths]` and `[Options]` are supported; if `[Source]` is absent, GitHub is the default.
+4. Run the new updater. The saved working path and source are checked automatically. Legacy `[Paths]` and `[Options]` are supported; if `[Source]` is absent, GitHub is the default.
 5. Change **only the updater button's action path** to the new filename and test it.
 6. Remove the old updater script after the new one works.
 
-If the new INI is absent but the old INI exists, the updater reads and saves the old file without creating a second copy. If both exist, the new name takes precedence. Files whose origin cannot be verified may require manual selection after checking their contents.
+If the new INI is absent but the old INI exists, the updater reads the old file without creating a second copy. If both exist, the new name takes precedence. Files whose origin cannot be verified may require manual selection after checking their contents.
 
 Subsequent updates use the new stable name without another button change.

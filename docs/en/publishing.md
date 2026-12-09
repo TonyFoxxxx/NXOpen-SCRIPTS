@@ -61,3 +61,5 @@ Inspect the staged diff. Do not include real company INI files, network paths, c
 Do not publish an installed working copy containing the `NX_UPDATER_INSTALLED_V1` marker. Use the clean repository source.
 
 CI checks catalog/updater behavior on Windows and Linux and includes real Windows TreeView drawing checks. These do not run NXOpen. Test the journal inside the target NX / Designcenter separately and do not claim wider compatibility without evidence.
+
+Set `release_date` to the publication date (YYYY-MM-DD) of the exact catalog release. `tools/manifest.py --write` sets it when a version changes. For an initial entry add the date explicitly. For updater UI changes run `python tools/build_updater_ui.py` before refreshing SHA-256; recipients still install only the one Python journal.

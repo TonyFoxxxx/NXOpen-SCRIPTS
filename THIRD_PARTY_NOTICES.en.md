@@ -25,4 +25,8 @@ NXOpen is provided with Siemens software. This repository does not distribute Si
 
 ## Microsoft WebView2
 
-The DXF and PATTERN_CURVE journals include the unmodified Microsoft x64 WebView2 loader from the official [Microsoft.Web.WebView2 1.0.2903.40](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.2903.40). The delivered source file includes the original Microsoft copyright and license. The WebView2 Runtime is installed separately.
+The DXF, PATTERN_CURVE and script updater journals include the unmodified Microsoft x64 WebView2 loader from the official [Microsoft.Web.WebView2 1.0.2903.40](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.2903.40). The delivered source file includes the original Microsoft copyright and license. The WebView2 Runtime is installed separately.
+
+## Inter
+
+The updater includes unmodified Latin and Cyrillic WOFF2 subsets of Inter 4.001. Copyright 2016 The Inter Project Authors. The full SIL Open Font License 1.1 is included in the bundled CSS: [fonts.css](tools/updater_ui/fonts.css).

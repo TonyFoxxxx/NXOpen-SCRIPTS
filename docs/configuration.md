@@ -72,27 +72,4 @@ C:\ProgramData\2. NX_Scripts\NX_Numbering_Settings_v1.0.ini
 
 ## Апдейтер
 
-`NX_Update_Scripts.ini` находится рядом с `.py`:
-
-```ini
-[Paths]
-working_folder=C:\ProgramData\NX_SCRIPTS
-update_folder=
-
-[Source]
-type=github
-manifest_url=https://raw.githubusercontent.com/TonyFoxxxx/NXOpen-SCRIPTS/main/manifest.json
-
-[Options]
-search_update_subfolders=yes
-search_working_subfolders=no
-exclude_files=NX_Update_Scripts*.py
-```
-
-При переходе со старого имени переименуйте рабочий INI по [инструкции](installation.md#переход-со-старого-имени-апдейтера), сохранив содержимое. Если основной INI отсутствует, апдейтер также читает `NX_Update_Script_Buttons.ini` и сохраняет настройки в этом же файле. При наличии обоих приоритет у `NX_Update_Scripts.ini`.
-
-GitHub — режим по умолчанию, включая старый INI без `[Source]`. `search_update_subfolders` относится только к источнику-папке. Старое исключение апдейтера действует в режиме `folder`; GitHub включает его отдельно для безопасного самообновления.
-
-Кнопка «Проверить» сохраняет выбранные параметры **самого апдейтера**. Посторонние секции/параметры сохраняются, кроме устаревшего динамического `[Scripts]`; оформление и комментарии INI могут быть перезаписаны парсером. Другие пользовательские INI эта кнопка не меняет.
-
-Для ручного офлайн-источника укажите `type=folder` и `update_folder`. Можно выбрать папку через «Обзор…» в интерфейсе. При ошибке GitHub переключения на папку не происходит. В режиме папки устанавливаются и обновляются только скрипты, без загрузки example INI и без самообновления.
+Апдейтер читает INI рядом с рабочим журналом. Путь по умолчанию — `C:\ProgramData\NX_SCRIPTS`. Для другого пути скопируйте [пример](../config/NX_Update_Scripts.example.ini) как `NX_Update_Scripts.ini` и измените `[Paths] working_folder` или параметры `[Options]`. При стандартном пути INI необязателен; при открытии он не переписывается. Источник по умолчанию — GitHub. Для `type=folder` задайте `update_folder`; список опубликованных имён всё равно проверяется на GitHub. После редактирования переоткройте журнал. [Порядок и ограничения](updater.md).

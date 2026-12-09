@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-09 — Script updater V1.21
+
+The light R10 HTML window opens inside NX with WebView2. The catalog loads on launch; separate filters show updates and new scripts, with a sortable release date. Files absent from the catalog stay hidden. A click inspects a row; a checkbox or double-click marks it for application.
+
 ## 2026-12-09 — DXF export V1.20
 
 The NX picker now tells you where to click: on a planar face for the projection, or inside the required area for a region boundary. Each surface rule has its own instructions. The main window, report and confirmation pages now meet their rounded outline without an inset strip. Dragging any edge or corner still resizes the window.

@@ -52,7 +52,7 @@ The `O1690` row stays allocated to this project and can number its next new fold
 
 ## Recovery from NX
 
-The updater's «Восстановление из NX…» button opens the Russian version of these instructions. The updater itself neither reconstructs history nor executes downloaded code.
+Updater V1.21 includes a short recovery note in its numbering setup. The full procedure follows. The updater itself neither reconstructs history nor executes downloaded code.
 
 1. Prefer a surviving filled or older workbook. Save the [V1 recovery journal](../../tools/NX_Recover_Numbering_Register.py) beside the numbering INI as `NX_Recover_Numbering_Register.py`.
 2. If the workbook is completely lost, download the [empty workbook](../../templates/NX_Numbering_Register_v1.0.xlsx) beside the script **as a recovery scaffold only**, without replacing an existing file. Connect it as an existing register in the updater. If the INI is missing, enter the previously allocated range. Do not run ordinary numbering yet.
