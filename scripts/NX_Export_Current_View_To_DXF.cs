@@ -1,5 +1,5 @@
 ﻿// Экспорт DXF
-// SCRIPT_VERSION: V1.18
+// SCRIPT_VERSION: V1.19
 // Рабочий файл: NX_Export_Current_View_To_DXF.cs
 // Siemens NX / Designcenter • Windows • Alt+F8
 // Ортогональная проекция по плоской грани или текущему виду; масштаб 1:1.
@@ -20,7 +20,7 @@ using NXOpen.Preferences;
 
 public class NX_Export_Current_View_To_DXF
 {
-    private const string SCRIPT_VERSION = "V1.18";
+    private const string SCRIPT_VERSION = "V1.19";
     private static readonly string Title = "Экспорт DXF — " + SCRIPT_VERSION + " — "
         + Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
     private enum ExportMode { Cancel, VisibleEdges, OuterContour, SelectedCurves }
@@ -342,6 +342,32 @@ public class NX_Export_Current_View_To_DXF
                 if(result.Count==0)throw new InvalidOperationException("NX не нашёл кривых по этому правилу. Предыдущий выбор сохранён.");
                 return IdList(result,true);
             }finally{try{if(col!=null)col.Destroy();}finally{foreach(var rule in rules)rule.Dispose();}}}
+        private static bool SurfaceRule(string rule){return rule=="face"||rule=="outer"||rule=="rib"||rule=="sheet"||rule=="body"||rule=="region";}
+        private string PickModelFace(string intent){
+            bool plane=intent=="projection";
+            if(!plane&&!SurfaceRule(intent))throw new InvalidOperationException("Это правило не использует грань.");
+            string cue=plane?"В графическом окне NX щёлкните плоскую грань детали или листовую поверхность с нужной стороны. Esc — вернуться.":
+                "В графическом окне NX щёлкните грань тела или листовую поверхность для правила выбора рёбер. Esc — вернуться.";
+            // Use NX's selection cue and the native face mask. Do not request a feature or substitute a prototype tag.
+            var mask=new[]{new Selection.MaskTriple(UFConstants.UF_solid_type,0,plane?UFConstants.UF_UI_SEL_FEATURE_PLANAR_FACE:UFConstants.UF_UI_SEL_FEATURE_ANY_FACE)};
+            TaggedObject picked;Point3d cursor;
+            Selection.Response response=UI.GetUI().SelectionManager.SelectTaggedObject(
+                cue,Title+(plane?" — Щёлкните плоскую грань в NX":" — Укажите грань для выбора рёбер"),
+                Selection.SelectionScope.AnyInAssembly,Selection.SelectionAction.ClearAndEnableSpecific,false,false,mask,out picked,out cursor);
+            Current(); // The modal picker can run other NX view commands.
+            if(response==Selection.Response.Cancel||response==Selection.Response.Back)return "null";
+            if(response!=Selection.Response.ObjectSelected&&response!=Selection.Response.ObjectSelectedByName&&response!=Selection.Response.Ok)
+                throw new InvalidOperationException("NX не подтвердил выбор грани: "+response+".");
+            Face face=picked as Face;
+            if(face==null){if(response==Selection.Response.Ok&&picked==null)return "null";throw new InvalidOperationException("Укажите грань тела или листовую поверхность в графическом окне NX.");}
+            if(plane&&face.SolidFaceType!=Face.FaceType.Planar)throw new InvalidOperationException("Для направления DXF нужна плоская грань или плоская листовая поверхность.");
+            int id;if(!numbers.TryGetValue(face.Tag,out id)||!(objects[id] is Face))
+                throw new InvalidOperationException("Этой грани нет в показанной модели. Выберите грань загруженного видимого тела или его вхождения.");
+            if(!plane)return Rule(new[]{intent,Num(id),Vector(new[]{cursor.X,cursor.Y,cursor.Z})});
+            Matrix3x3 matrix=FaceView(uf,face,view.Matrix); // Use the view in NX at the actual click, including rotations made while picking.
+            List<Matrix3x3> previous;if(!confirmedFaces.TryGetValue(id,out previous)){previous=new List<Matrix3x3>();confirmedFaces.Add(id,previous);}previous.Add(matrix);
+            return "{\"id\":"+Num(id)+",\"matrix\":"+Mat(matrix)+"}";
+        }
         internal string Reply(string op,string data){
             Current();string[] q=data.Split(';');
             if(op=="init"){
@@ -351,12 +377,15 @@ public class NX_Export_Current_View_To_DXF
             if(op=="chunk"){int i=Int32.Parse(data,Inv);if(i!=next||i>=roots.Count)throw new InvalidOperationException("Сцена устарела.");var chunk=Chunk(roots[i]);next++;return chunk;}
             if(op=="end"&&started&&next==roots.Count){loaded=true;return IdList(initial,false);}
             if(!loaded)throw new InvalidOperationException("Дождитесь загрузки геометрии.");
-            if(op=="rule"&&q.Length==3)return Rule(q);
-            if((op=="snap"||op=="face")&&q.Length==2){
+            if(op=="pickFace")return PickModelFace(data);
+            if(op=="rule"&&q.Length==3){
+                if(Obj(q[1]) is Face)throw new InvalidOperationException("Укажите грань в графическом окне NX.");
+                return Rule(q);}
+            if(op=="snap"&&q.Length==2){
                 Matrix3x3 m=Camera(q[1]);if(q[0]!="0"){
                     Face f=Obj(q[0]) as Face;if(f==null||f.SolidFaceType!=Face.FaceType.Planar)throw new InvalidOperationException("Выберите плоскую грань, а не скругление.");
-                    m=FaceView(uf,f,m);if(op=="face"){List<Matrix3x3> previous;int id=Id(f);if(!confirmedFaces.TryGetValue(id,out previous)){previous=new List<Matrix3x3>();confirmedFaces.Add(id,previous);}previous.Add(m);}return Mat(m);}
-                if(op!="snap")throw new InvalidOperationException("Укажите плоскую грань.");
+                    if(!confirmedFaces.ContainsKey(Id(f)))throw new InvalidOperationException("Выберите плоскую грань в графическом окне NX.");
+                    return Mat(FaceView(uf,f,m));}
                 Matrix3x3 original=view.Matrix;var origin=view.Origin;var scale=view.Scale;
                 try{view.SetRotationTranslationScale(m,origin,scale);view.SnapToClosestCannedOrientation();return Mat(view.Matrix);}
                 finally{view.SetRotationTranslationScale(original,origin,scale);}}
@@ -546,7 +575,7 @@ public class NX_Export_Current_View_To_DXF
         private static string Button(string command,string label,string cls,bool initial)
         {return "<button type='button' data-act='"+command+"' class='"+cls+"'"+(initial?" data-initial":"")+">"+E(label)+"</button>";}
         private const uint DispatchLive=Finish+5;
-        private Func<string,string,string> action;private bool liveAccepted,dispatchingLive;
+        private Func<string,string,string> action;private bool liveAccepted,dispatchingLive,nativeFaceActive;
         private readonly Queue<string[]> liveRequests=new Queue<string[]>();
         internal static int Live(IntPtr owner,Func<string,string,string> callback){
             var n=new Neo("live","Экспорт","",Title,"");n.action=callback;return n.Show(owner);}
@@ -554,12 +583,23 @@ public class NX_Export_Current_View_To_DXF
             var b=new StringBuilder("\"");foreach(char c in s??""){
                 if(c=='"'||c=='\\')b.Append('\\').Append(c);else if(c<' '||c=='\u2028'||c=='\u2029')b.Append("\\u").Append(((int)c).ToString("x4",CultureInfo.InvariantCulture));else b.Append(c);}
             return b.Append('"').ToString();}
+        private void CompleteLive(Neo p,string[] q){
+            string reply;try{string value=p.action(q[2],q[3]);p.liveAccepted=q[2]=="export"&&value=="{\"accepted\":true}";reply="{\"value\":"+value+"}";}
+            catch(Exception e){reply="{\"error\":"+J(q[2]=="pickFace"?e.ToString():e.Message)+"}";}
+            if(!closing&&!done&&!leaving&&problem==null&&current==p&&web!=IntPtr.Zero)
+                Send("reply|"+p.key+"|"+q[1]+"|"+reply);
+        }
         private void DeliverLive(){
             if(liveRequests.Count==0)return;string[] q=liveRequests.Dequeue();Neo p=current;
             if(closing||done||leaving||p==null||p.page!="live"||p.key!=q[0])return;
-            string reply;try{string value=p.action(q[2],q[3]);p.liveAccepted=q[2]=="export"&&value=="{\"accepted\":true}";reply="{\"value\":"+value+"}";}
-            catch(Exception e){reply="{\"error\":"+J(e.Message)+"}";}
-            Send("reply|"+p.key+"|"+q[1]+"|"+reply);}
+            if(q[2]!="pickFace"){CompleteLive(p,q);return;}
+            // Executed by our own STA message loop, after the WebView callback and HWND procedure returned.
+            // The same controller and DOM stay alive; NX must have an enabled owner for its native selector.
+            if(nativeFaceActive)return;nativeFaceActive=true;
+            try{ParkForNX();CompleteLive(p,q);}
+            finally{nativeFaceActive=false;
+                if(!closing&&!done&&!leaving&&problem==null&&current==p&&IsWindow(window)){BlockOwner();Present();}}
+        }
         internal static Neo SurfacePage(string note)
         {
             var d=new Neo("surface","Поверхность","ПРОЕКЦИЯ   /   01 ИЗ 02","С какой стороны вывести деталь?",
@@ -777,7 +817,7 @@ public class NX_Export_Current_View_To_DXF
             // An early click may return to NX or change the requested page before the first DOM is ready.
             if(!domUsable&&cmd=="ready"&&a.Length==4&&a[0]==servedKey){domUsable=true;
                 if(a[0]!=p.key){if(!done&&!leaving)Send("page|"+p.Render(false));return;}}
-            if(leaving||done||a[0]!=p.key)return;
+            if(leaving||done||nativeFaceActive||a[0]!=p.key)return;
             if(cmd=="ready"&&a.Length==4){
                 if(!ready){
                     int sw,sh;
@@ -832,6 +872,7 @@ public class NX_Export_Current_View_To_DXF
                 SetTimer(window,(UIntPtr)23,45000,IntPtr.Zero);
                 // Pump the originating NX STA. Finish is posted so a WebView callback never enters a native picker.
                 while(!done&&!closing&&problem==null){
+                    if(liveRequests.Count>0&&!dispatchingLive){dispatchingLive=true;try{DeliverLive();}finally{dispatchingLive=false;}continue;}
                     Msg m;int code=GetMessageW(out m,IntPtr.Zero,0,0);
                     if(code==-1)throw new InvalidOperationException("Ошибка обработки сообщений Windows: "+Marshal.GetLastWin32Error());
                     if(code==0){PostQuitMessage(m.wParam.ToInt32());answer=2;closing=true;break;}
@@ -927,7 +968,7 @@ public class NX_Export_Current_View_To_DXF
         }
         private void Present()
         {
-            if(!ready||closing||done||leaving)return;
+            if(!ready||closing||done||leaving||nativeFaceActive)return;
             bool handoff=quick!=null;bool wasKeyboard=handoff&&quick.Keyboard;
             int focused=wasKeyboard?quick.FocusedAction():0;
             // Do not destroy a native button while the mouse is held down on it.
@@ -994,7 +1035,7 @@ public class NX_Export_Current_View_To_DXF
                 if(msg==0x110){window=hwnd;return IntPtr.Zero;}
                 if(msg==2){closing=true;done=true;DropFirst();KillTimer(hwnd,(UIntPtr)23);Shutdown();frame.Dispose();window=IntPtr.Zero;return IntPtr.Zero;}
                 if(closing||window==IntPtr.Zero)return IntPtr.Zero;
-                if(msg==DispatchLive){if(dispatchingLive){return (IntPtr)1;}dispatchingLive=true;try{DeliverLive();}finally{dispatchingLive=false;if(liveRequests.Count>0)PostMessageW(window,DispatchLive,IntPtr.Zero,IntPtr.Zero);}return (IntPtr)1;}
+                if(msg==DispatchLive)return (IntPtr)1; // Wake the outer NX STA loop; never enter a picker here.
                 if(msg==StartBrowser){Start();return (IntPtr)1;}
                 if(msg==0x113&&w.ToInt64()==25){KillTimer(hwnd,(UIntPtr)25);Present();return (IntPtr)1;}
                 if(quick!=null){
@@ -1440,6 +1481,7 @@ h1,h2,h3,p,figure{margin:0}h1,h2{font-size:clamp(1.5rem,2.1vw,1.88rem);line-heig
 html,body{height:100%;overflow:hidden;background:var(--bg)}.scene{min-height:0;height:100%;padding:0}.window{width:100%;height:100%;max-height:none;box-shadow:none;border:0;border-radius:0}
 .bar{user-select:none}.drawing{touch-action:none}.drawing:focus-visible{outline-offset:-1px}.viewlink{border:0;background:transparent;color:var(--accent2);padding:3px 4px;font-size:inherit;border-radius:4px;text-decoration:underline;text-underline-offset:2px}.viewlink:hover{background:var(--lav)}.modelinfo strong{overflow-wrap:anywhere}.sidegrab{position:fixed;z-index:10}.sidegrab[data-r=""1""],.sidegrab[data-r=""2""]{width:4px;top:8px;bottom:8px;cursor:ew-resize}.sidegrab[data-r=""1""]{left:0}.sidegrab[data-r=""2""]{right:0}.sidegrab[data-r=""3""],.sidegrab[data-r=""6""]{height:4px;left:8px;right:8px;cursor:ns-resize}.sidegrab[data-r=""3""]{top:0}.sidegrab[data-r=""6""]{bottom:0}.sidegrab.corner{width:10px;height:10px}.sidegrab[data-r=""4""]{top:0;left:0;cursor:nwse-resize}.sidegrab[data-r=""5""]{top:0;right:0;cursor:nesw-resize}.sidegrab[data-r=""7""]{bottom:0;left:0;cursor:nesw-resize}.sidegrab[data-r=""8""]{bottom:0;right:0;cursor:nwse-resize}
 
+.repick{margin:0 0 12px}.face-action{justify-self:start}
 /* Only the inner content scrolls. HTML never requests new frame bounds on a tab change. */
 html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;height:100%;overflow:hidden}
 .scene,.window{min-width:0;min-height:0;max-width:100%;max-height:100%;width:100%;height:100%;padding:0;overflow:hidden}
@@ -1476,12 +1518,12 @@ html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;he
 <div class=""flow"" id=""flow"">
 <section class=""stage open"" id=""stage1""><button class=""stephead"" id=""head1"" type=""button"" data-open=""1"" aria-expanded=""true"" aria-controls=""body1""><span class=""num"" aria-hidden=""true"">01</span><span class=""stepname"">Способ построения</span><span class=""sum"" id=""sum1""></span><svg class=""ic"" aria-hidden=""true""><use href=""#i-down""></use></svg></button><div id=""body1"" class=""stepbody"">
 <h1>Каким способом вывести контур DXF?</h1>
-<p class=""lead"">Выберите, откуда взять геометрию для проекции.</p>
+<p class=""lead"">«По грани» — щёлкните плоскую поверхность на самой модели в NX. Для другого направления выберите кривые или текущий вид.</p>
 <div class=""choices"" aria-label=""Способ построения""><button type=""button"" class=""choice"" data-method=""face"" aria-pressed=""false""><svg class=""ic "" aria-hidden=""true""><use href=""#i-face""></use></svg><span>По грани</span><span class=""end"" aria-hidden=""true""><svg class=""ic "" aria-hidden=""true""><use href=""#i-check""></use></svg></span></button><button type=""button"" class=""choice"" data-method=""curves"" aria-pressed=""false""><svg class=""ic "" aria-hidden=""true""><use href=""#i-curves""></use></svg><span>По кривым</span><span class=""end"" aria-hidden=""true""><svg class=""ic "" aria-hidden=""true""><use href=""#i-check""></use></svg></span></button><button type=""button"" class=""choice"" data-method=""view"" aria-pressed=""false""><svg class=""ic "" aria-hidden=""true""><use href=""#i-eye""></use></svg><span>По текущему виду</span><span class=""end"" aria-hidden=""true""><svg class=""ic "" aria-hidden=""true""><use href=""#i-check""></use></svg></span></button></div>
 <div class=""picktools"" id=""pick1"" hidden><p class=""intro"" id=""pickHelp1""></p><div id=""slot1""></div><p class=""pickcount"" id=""pickCount1"" aria-live=""polite""></p><div class=""miniactions""><button type=""button"" class=""smallbtn"" data-accept>Принять выбор</button><button type=""button"" class=""mutelink"" data-discard>Отменить выбор</button></div></div><p class=""notice"" id=""note1"" role=""status"" hidden></p>
 </div></section>
 <section class=""stage"" id=""stage2""><button class=""stephead"" id=""head2"" type=""button"" data-open=""2"" aria-expanded=""false"" aria-controls=""body2"" disabled><span class=""num"" aria-hidden=""true"">02</span><span class=""stepname"">Состав контура</span><span class=""sum"" id=""sum2""></span><svg class=""ic"" aria-hidden=""true""><use href=""#i-lock""></use></svg></button><div id=""body2"" class=""stepbody"" hidden>
-<h2>Что вывести в DXF?</h2><p class=""lead"" id=""dirText""></p>
+<h2>Что вывести в DXF?</h2><p class=""lead"" id=""dirText""></p><button type=""button"" class=""smallbtn repick"" id=""repickFace"" hidden>Сменить грань в NX…</button>
 <div class=""choices"" aria-label=""Состав контура""><button type=""button"" class=""choice"" data-mode=""visible"" aria-pressed=""false""><svg class=""ic "" aria-hidden=""true""><use href=""#i-visible""></use></svg><span>Все видимые рёбра</span><span class=""end"" aria-hidden=""true""><svg class=""ic "" aria-hidden=""true""><use href=""#i-check""></use></svg></span></button><button type=""button"" class=""choice"" data-mode=""outer"" aria-pressed=""false""><svg class=""ic "" aria-hidden=""true""><use href=""#i-outer""></use></svg><span>Только внешний контур модели</span><span class=""end"" aria-hidden=""true""><svg class=""ic "" aria-hidden=""true""><use href=""#i-check""></use></svg></span></button><button type=""button"" class=""choice"" data-mode=""selected"" aria-pressed=""false""><svg class=""ic "" aria-hidden=""true""><use href=""#i-curves""></use></svg><span>Только выбранные кривые</span><span class=""end"" aria-hidden=""true""><svg class=""ic "" aria-hidden=""true""><use href=""#i-check""></use></svg></span></button></div>
 <div class=""details"" id=""setInfo"" hidden><p id=""modeDetail""></p><div class=""miniactions"" id=""setActions"" hidden><button type=""button"" class=""smallbtn"" id=""editSet"">Изменить выбор в NX…</button><span class=""subtle"" id=""setCount""></span></div></div>
 <div class=""picktools"" id=""pick2"" hidden><p class=""intro"" id=""pickHelp2""></p><div id=""slot2""></div><p class=""pickcount"" id=""pickCount2"" aria-live=""polite""></p><div class=""miniactions""><button type=""button"" class=""smallbtn"" data-accept>Принять выбор</button><button type=""button"" class=""mutelink"" data-discard>Отменить выбор</button></div></div><p class=""notice"" id=""note2"" role=""status"" hidden></p>
@@ -1494,7 +1536,7 @@ html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;he
 </div>
 <div id=""asideHome""><aside class=""aside"" id=""aside"" aria-label=""Предпросмотр контура"">
 <figure class=""platecard""><figcaption class=""platehead""><div><div class=""over"">Предпросмотр</div><h2 id=""drawTitle"">Модель детали</h2></div><div class=""plate-actions""><span class=""scale"" title=""Масштаб экспорта""><svg class=""ic "" aria-hidden=""true""><use href=""#i-ruler""></use></svg>1:1</span><button id=""expandModel"" type=""button"" class=""toolbtn"" aria-label=""Развернуть предпросмотр"" title=""Развернуть предпросмотр"" aria-expanded=""false""><svg class=""ic"" viewBox=""0 0 24 24"" aria-hidden=""true""><path id=""expandIcon"" d=""M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5""/></svg></button></div></figcaption>
-<div id=""curveTools"" class=""ruletools selectwrap"" hidden><label id=""ruleLabel"">Правило выбора кривых</label><div class=""rulekeys"" role=""group"" aria-label=""Частые правила""><button type=""button"" data-rule=""single"">Одна кривая</button><button type=""button"" data-rule=""tangent"">По касательной</button><button type=""button"" data-rule=""connected"">Связанные</button></div><button class=""selectbar"" type=""button"" id=""ruleBtn"" aria-labelledby=""ruleLabel ruleVal"" aria-haspopup=""listbox"" aria-expanded=""false"" aria-controls=""ruleList""><span id=""ruleVal"">Все правила</span><svg class=""ic"" aria-hidden=""true""><use href=""#i-down""/></svg></button><ul class=""optlist"" id=""ruleList"" role=""listbox"" aria-labelledby=""ruleLabel"" hidden></ul></div>
+<div id=""curveTools"" class=""ruletools selectwrap"" hidden><label id=""ruleLabel"">Правило выбора кривых</label><div class=""rulekeys"" role=""group"" aria-label=""Частые правила""><button type=""button"" data-rule=""single"">Одна кривая</button><button type=""button"" data-rule=""tangent"">По касательной</button><button type=""button"" data-rule=""connected"">Связанные</button></div><button class=""selectbar"" type=""button"" id=""ruleBtn"" aria-labelledby=""ruleLabel ruleVal"" aria-haspopup=""listbox"" aria-expanded=""false"" aria-controls=""ruleList""><span id=""ruleVal"">Все правила</span><svg class=""ic"" aria-hidden=""true""><use href=""#i-down""/></svg></button><ul class=""optlist"" id=""ruleList"" role=""listbox"" aria-labelledby=""ruleLabel"" hidden></ul><button id=""nativeRuleFace"" type=""button"" class=""smallbtn face-action"" hidden>Указать грань в NX…</button></div>
 <div class=""viewport""><canvas id=""drawing"" class=""drawing"" tabindex=""0"" role=""application"" aria-label=""Деталь NX. Вращение мышью, Shift для сдвига, колесо для масштаба, F8 для выравнивания. Удерживайте правую кнопку для меню вида.""></canvas></div>
 <div class=""legend""><span class=""swatch"" id=""swatch""></span><span id=""legend"">Модель в текущем виде</span><button id=""viewToggle"" class=""viewlink"" type=""button"" hidden>К модели</button><span id=""axisLabel"">XYZ</span></div>
 <p id=""wideHelp"" class=""widehelp"" aria-live=""polite"" hidden></p><div id=""widePick"" class=""preview-pick"" hidden><small id=""wideCount""></small><button class=""smallbtn"" type=""button"" id=""wideAccept"">Принять выбор</button><button class=""smallbtn"" type=""button"" id=""wideDiscard"">Отменить выбор</button></div>
@@ -1519,7 +1561,7 @@ html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;he
   const rules=[
     ['single','Single Curve','Одиночная кривая'],['connected','Connected Curves','Связанные кривые'],['tangent','Tangent Curves','Касательные кривые'],['feature','Feature Curves','Кривые элемента'],['face','Face Edges','Рёбра грани'],['outer','Outer Edges of Faces','Внешние рёбра грани'],['rib','Rib Top Face Edges','Верхние рёбра нервюры'],['sheet','Sheet Edges','Рёбра листового тела'],['body','Body Edges','Рёбра тела'],['region','Region Boundary Curves','Граница области'],['convex','Tangent Edges · Same Convexity','Касательные рёбра одной выпуклости']
   ];
-  const blank=()=>({method:null,face:false,mode:null,curves:new Set(),stage:1,pick:null,draft:new Set(),draftFace:false,rule:'single',name:'',year:0,list:null,screen:'menu',notes:['','','','']});
+  const blank=()=>({method:null,face:false,mode:null,curves:new Set(),stage:1,pick:null,draft:new Set(),rule:'single',name:'',year:0,list:null,screen:'menu',notes:['','','','']});
   let s=blank(),expanded=false;
   const narrow=matchMedia('(max-width:650px)'), ruleRow=()=>rules.find(x=>x[0]===s.rule);
   const firstOK=()=>s.method==='view'||s.method==='face'&&s.face||s.method==='curves'&&s.curves.size>0;
@@ -1536,35 +1578,31 @@ html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;he
   function jump(n,selectName=false){s.stage=n;s.list=null;paint();requestAnimationFrame(()=>{scrollToPanel($('stage'+n));if(n===3&&selectName&&s.screen==='menu'&&s.stage===3){$('filename').focus({preventScroll:true});$('filename').select();}});}
   function context(){return {method:s.method,mode:s.mode,face:s.face};}
   function restorePick(){if(!s.pick)return;const old=s.pick.before;if(old){s.method=old.method;s.mode=old.mode;s.face=old.face;}s.pick=null;s.list=null;}
-  function startPick(type,at,wasEditing=false,before=context()){clearNotes();s.stage=at;s.pick={type,at,wasEditing,before};s.draft=new Set(s.curves);s.draftFace=s.face;s.list=null;paint();requestAnimationFrame(()=>{if(s.pick)scrollToPanel($('pick'+at));});}
+  function startPick(type,at,wasEditing=false,before=context()){clearNotes();s.stage=at;s.pick={type,at,wasEditing,before};s.draft=new Set(s.curves);s.list=null;paint();requestAnimationFrame(()=>{if(s.pick)scrollToPanel($('pick'+at));});}
   function chooseMethod(m){
-    restorePick();clearNotes();s.list=null;modelOnly=false;focusFace=0;viewHint="""";
+    if(busy||exporting)return;
+    if(m==='face'){requestNxFace('projection');return;} // Commit the method only after NX accepts an actual face.
+    restorePick();clearNotes();s.list=null;modelOnly=false;viewHint="""";
     const before=context(),same=m===s.method;s.method=m;s.pick=null;
     if(!same){s.mode=null;s.face=false;}
-    if(m==='face'){startPick('face',1,same&&s.face,before);return;}
     if(m==='curves'){s.mode='selected';startPick('edges',1,same&&s.curves.size>0,before);return;}
     jump(2);
   }
   function pickMode(m){
-    if(!validMode(m))return;restorePick();clearNotes();s.list=null;modelOnly=false;focusFace=0;viewHint="""";
+    if(!validMode(m))return;restorePick();clearNotes();s.list=null;modelOnly=false;viewHint="""";
     const before=context();
     if(m==='selected'&&s.curves.size===0){s.mode='selected';startPick('edges',2,false,before);return;}
     s.mode=m;jump(3,true);
   }
   function finishPick(){
     if(!s.pick)return;if(expanded)expandModel(false,false);
-    const {type,wasEditing}=s.pick;
-    if(type==='face'?!s.draftFace:!s.draft.size)return;
-    if(type==='face')s.face=s.draftFace;else s.curves=new Set(ordered(s.draft));
-    s.pick=null;s.list=null;clearNotes();
-    if(type==='edges'){s.mode='selected';say('Выбрано кривых: '+s.curves.size);jump(3,true);}
-    else{say('Плоская грань выбрана');jump(wasEditing&&secondOK()?3:2,wasEditing&&secondOK());}
+    if(!s.draft.size)return;s.curves=new Set(ordered(s.draft));s.pick=null;s.list=null;clearNotes();
+    s.mode='selected';say('Выбрано кривых: '+s.curves.size);jump(3,true);
   }
   function discardPick(){
     if(!s.pick)return;if(expanded)expandModel(false,false);
-    const {type,at}=s.pick;restorePick();
-    const previous=type==='face'?s.face:s.curves.size>0;
-    s.notes[at]=(type==='face'?'Выбор грани отменён.':'Выбор кривых отменён.')+(previous?' Прежний выбор сохранён.':'');
+    const {at}=s.pick;restorePick();const previous=s.curves.size>0;
+    s.notes[at]='Выбор кривых отменён.'+(previous?' Прежний выбор сохранён.':'');
     if(at===2&&s.method==='curves'&&!previous&&!s.mode)s.mode='selected';
     if(firstOK()&&at===1&&s.method==='curves'&&previous)s.stage=2;else s.stage=at;
     if(s.stage!==at){s.notes[s.stage]=s.notes[at];s.notes[at]='';}
@@ -1766,43 +1804,60 @@ html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;he
   const fileInput=$('filename');
   fileInput.addEventListener('keydown',e=>{if(!e.ctrlKey||e.altKey||e.metaKey)return;const k=e.key.toLowerCase();if(k==='v'){e.preventDefault();send('paste');}else if(k==='c'||k==='x'){const a=fileInput.selectionStart,b=fileInput.selectionEnd;if(a===b)return;e.preventDefault();send('copy|'+fileInput.value.slice(a,b));if(k==='x'){fileInput.setRangeText('',a,b,'end');fileInput.dispatchEvent(new Event('input',{bubbles:true}));}}});
   bridge.addEventListener('message',e=>{const prefix='paste|'+key+'|';if(typeof e.data==='string'&&e.data.startsWith(prefix)&&document.activeElement===fileInput){const text=e.data.slice(prefix.length),a=fileInput.selectionStart,b=fileInput.selectionEnd;fileInput.setRangeText(text.slice(0,Math.max(0,255-fileInput.value.length+b-a)),a,b,'end');fileInput.dispatchEvent(new Event('input',{bubbles:true}));}});
-  const years=[];let loaded=false,loading='Читаем геометрию NX…',busy=false,exporting=false,handedOff=false,locked=null,focusFace=0,modelOnly=false,viewHint='',replaceTarget='';
+  const years=[];let loaded=false,loading='Читаем геометрию NX…',busy=false,exporting=false,handedOff=false,locked=null,modelOnly=false,viewHint='',replaceTarget='';
   let lastError='';const reportErr=e=>{lastError=e.message;s.notes[s.stage]=e.message;say(e.message);paint();};
   function showErrorActions(){const msg=s.notes[s.stage];let button=$('copyLiveError');if(!button){button=document.createElement('button');button.id='copyLiveError';button.type='button';button.className='smallbtn';button.textContent='Копировать всё';button.onclick=()=>send('copy|'+document.title+'\n\n'+lastError);}
     if(msg&&lastError===msg){$('note'+s.stage).after(button);button.hidden=false;}else button.hidden=true;}
+  function toggleGroup(ids){
+    if(!Array.isArray(ids)||!ids.length||ids.some(i=>!Number.isSafeInteger(i)||i<1))throw Error('NX не подтвердил набор рёбер.');
+    const remove=ids.every(i=>s.draft.has(i));for(const i of ids)remove?s.draft.delete(i):s.draft.add(i);
+  }
+  async function requestNxFace(intent){
+    if(!loaded||busy||exporting||s.screen!=='menu')return;
+    const plane=intent==='projection',draft=s.pick;if(!plane&&(!draft||!acceptsSurface()||s.rule!==intent))return;
+    const stage=s.stage;busy=true;s.list=null;paint();
+    try{
+      const choice=await req('pickFace',intent);
+      if(choice===null){s.notes[stage]=plane?(s.method==='face'&&s.face?'Выбор отменён. Прежняя грань сохранена.':'Выбор грани отменён.'):'Выбор грани отменён. Набор кривых не изменён.';say(s.notes[stage]);return;}
+      if(!plane){if(s.pick===draft&&s.rule===intent){toggleGroup(choice);clearNotes();say('Выбрано: '+s.draft.size);}return;}
+      if(!Number.isSafeInteger(choice.id)||choice.id<1||!Array.isArray(choice.matrix)||choice.matrix.length!==9||!choice.matrix.every(Number.isFinite))
+        throw Error('NX не подтвердил грань и направление проекции.');
+      restorePick();const keepMode=s.method==='face'&&validMode(s.mode);s.method='face';s.face=choice.id;if(!keepMode)s.mode=null;
+      locked=choice.matrix.slice();viewport.set(locked);modelOnly=false;viewHint='Вид по нормали к грани';clearNotes();
+      if(expanded)expandModel(false,false);jump(2);say('Грань выбрана в NX. Выберите состав контура.');
+    }catch(e){lastError=e.message;s.notes[stage]=e.message;say(e.message);}
+    finally{busy=false;paint();}
+  }
   function flat(){return !!(secondOK()&&!s.pick&&!modelOnly);}
   async function pickActual(hit){
     if(!loaded||busy||exporting)return;
-    if(!s.pick){if(flat())return;focusFace=hit.plane?(focusFace===hit.face?0:hit.face):0;viewport.queue();return;}
+    if(!s.pick)return;
     const pick=s.pick,rule=s.rule;clearNotes();
-    if(pick.type==='face'){if(!hit.plane){s.notes[pick.at]='Нужна плоская грань. Щёлкните по плоской поверхности детали.';}
-      else{ s.draftFace=s.draftFace===hit.face?0:hit.face;focusFace=s.draftFace;}paint();return;}
-    const isFace=acceptsSurface()&&(s.rule!=='region'||!hit.edge&&hit.face),seed=isFace?hit.face:hit.edge;if(!seed){s.notes[pick.at]=isFace?'Щёлкните по грани тела.':'Щёлкните ближе к ребру или кривой.';paint();return;}
+    if(acceptsSurface()&&(rule!=='region'||!hit.edge)){s.notes[pick.at]='Для выбора поверхности нажмите «Указать грань в NX…».';paint();return;}
+    const seed=hit.edge;if(!seed){s.notes[pick.at]='Щёлкните ближе к ребру или кривой.';paint();return;}
     busy=true;paint();
-    try{const group=await req('rule',[rule,seed,(isFace?hit.point:hit.edgePoint).join(',')].join(';'));
-      if(s.pick!==pick||s.rule!==rule)return;const remove=group.length&&group.every(id=>s.draft.has(id));for(const id of group)remove?s.draft.delete(id):s.draft.add(id);}
+    try{const group=await req('rule',[rule,seed,hit.edgePoint.join(',')].join(';'));
+      if(s.pick!==pick||s.rule!==rule)return;toggleGroup(group);}
     catch(e){if(s.pick===pick){lastError=e.message;s.notes[pick.at]=e.message;}}finally{busy=false;paint();}}
   async function snap(){if(busy||exporting||!loaded)return;busy=true;const m=viewport.matrix(),gen=viewport.generation();
-    const id=s.pick?.type==='face'?s.draftFace:(focusFace||(s.method==='face'?s.face:0));modelOnly=true;paint();
+    const id=s.method==='face'?s.face:0;modelOnly=true;paint();
     try{const next=await req('snap',(id||0)+';'+m.join(','));if(gen===viewport.generation()){viewport.set(next);viewHint=id?'Вид по нормали к грани':'Ближайший стандартный вид NX';}}
     catch(e){reportErr(e);}finally{busy=false;paint();}}
-  async function confirmGeometry(){if(busy||!s.pick)return;if(s.pick.type!=='face'){modelOnly=false;finishPick();return;}const pick=s.pick,id=s.draftFace;if(!id)return;
-    busy=true;paint();try{const m=await req('face',id+';'+viewport.matrix().join(','));if(s.pick!==pick||s.draftFace!==id)return;locked=m;focusFace=id;viewport.set(m);modelOnly=false;finishPick();}
-    catch(e){if(s.pick===pick)reportErr(e);}finally{busy=false;paint();}}
+  function confirmGeometry(){if(busy||!s.pick)return;modelOnly=false;finishPick();}
   function draw(){
-    showErrorActions();const a=s.pick?.type==='face',b=s.pick?.type==='edges',output=flat();
+    showErrorActions();const b=s.pick?.type==='edges',output=flat();
     if(!s.pick)viewport.clearHover();
-    $('drawTitle').textContent=a?'Выбор грани':b?'Выбор кривых':output?'Контур DXF':'Модель детали';
-    $('legend').textContent=!loaded?loading:a?(s.draftFace?'Плоская грань выбрана':'Щёлкните по плоской грани'):b?'Выбрано: '+s.draft.size:output?modes[s.mode]:'Модель в текущем виде';
+    $('drawTitle').textContent=b?'Выбор кривых':output?'Контур DXF':'Модель детали';
+    $('legend').textContent=!loaded?loading:b?'Выбрано: '+s.draft.size:output?modes[s.mode]:'Модель в текущем виде';
     $('axisLabel').textContent=output?'2D':'XYZ';$('swatch').classList.toggle('accent',!!s.pick||s.mode==='selected'&&output);
     const toggle=$('viewToggle');toggle.hidden=!secondOK()||!!s.pick;toggle.textContent=output?'К модели':'К контуру';toggle.setAttribute('aria-label',output?'Вернуться к вращению модели':'Показать контур DXF');
     $('asideNote').textContent=output?'Предпросмотр по сетке. Размер 1:1 и точные кривые формирует NX.':(viewHint?viewHint+'. ':'')+'Потяните деталь, чтобы повернуть. Shift + перетаскивание — сдвиг, колесо — масштаб. Удерживайте ПКМ и отпустите над командой. Слева — F8.';
     viewport.queue();}
   const emptySelection=new Set();
-  const viewport=modelViewport($('drawing'),{state:()=>({flat:flat(),locked:s.method==='face'?locked:null,face:s.pick?.type==='face'?s.draftFace:focusFace,mode:s.mode,picking:!!s.pick,chosen:s.pick?.type==='edges'?s.draft:s.method==='curves'?s.curves:emptySelection}),
-    hitType:p=>s.pick?.type==='face'?(p.plane?'face':''):acceptsSurface()&&(s.rule!=='region'||!p.edge)?(p.face?'face':''):(p.edge?'edge':''),pick:pickActual,snap,orbit:()=>{modelOnly=true;viewHint='';draw();}});
+  const viewport=modelViewport($('drawing'),{state:()=>({flat:flat(),locked:s.method==='face'?locked:null,face:s.method==='face'?s.face:0,mode:s.mode,picking:!!s.pick,chosen:s.pick?.type==='edges'?s.draft:s.method==='curves'?s.curves:emptySelection}),
+    hitType:p=>p.edge&&(!acceptsSurface()||s.rule==='region')?'edge':'',pick:pickActual,snap,orbit:()=>{modelOnly=true;viewHint='';draw();}});
   $('viewToggle').addEventListener('click',()=>{modelOnly=!modelOnly;draw();$('drawing').focus({preventScroll:true});});
-  function closeMenu(){send('cancel');}
+  function closeMenu(){if(!busy&&!exporting)send('cancel');}
   function base64(x){return btoa(Array.from(new TextEncoder().encode(x),n=>String.fromCharCode(n)).join(''));}
   async function submit(overwrite){if(exporting||!loaded||!secondOK()||whyName()||s.pick)return;
     exporting=true;paint();try{const out=await req('export',[s.method,s.mode,s.face||0,(s.mode==='selected'?[...s.curves].join(','):''),(s.method==='face'&&locked?locked:viewport.matrix()).join(','),s.year,base64(s.name),overwrite?'yes':'no'].join(';'));
@@ -1840,7 +1895,7 @@ html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;he
   }
   function paint(){
     $('layout').hidden=s.screen!=='menu';$('scroll').hidden=s.screen==='closed';$('done').hidden=s.screen!=='done';$('close').disabled=s.screen==='closed';
-    enableTabs();
+    enableTabs();$('repickFace').hidden=s.method!=='face'||!s.face;$('repickFace').disabled=busy||!loaded;
     for(const b of all('[data-method]'))b.setAttribute('aria-pressed',String(b.dataset.method===s.method));
     for(const b of all('[data-mode]')){b.hidden=!validMode(b.dataset.mode);b.setAttribute('aria-pressed',String(b.dataset.mode===s.mode));b.disabled=false;}
     $('dirText').textContent=(s.method==='curves'?'По кривым — в текущем виде NX':direction())+' · Проекция 1:1';
@@ -1849,28 +1904,29 @@ html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;he
     $('fileMode').textContent=(modes[s.mode]||'')+(s.mode==='selected'?' · Выбрано: '+s.curves.size:'')+' · 1:1';
     const y=years[s.year]||['…','…'];$('yearVal').textContent=y[0]+' · '+y[1];$('yearBtn').setAttribute('aria-expanded',String(s.list==='yearList'));syncList('yearList',s.list==='yearList');
     if($('filename').value!==s.name)$('filename').value=s.name;
-    const pickingEdges=s.pick?.type==='edges';$('curveTools').hidden=!pickingEdges;
+    const pickingEdges=s.pick?.type==='edges';$('curveTools').hidden=!pickingEdges;$('nativeRuleFace').hidden=!acceptsSurface();$('nativeRuleFace').disabled=busy||!loaded;
     $('ruleVal').textContent=ruleRow()[2]+' · '+ruleRow()[1];$('ruleBtn').disabled=busy;$('ruleBtn').setAttribute('aria-expanded',String(s.list==='ruleList'));syncList('ruleList',s.list==='ruleList');
     for(const key of all('[data-rule]')){key.setAttribute('aria-pressed',String(key.dataset.rule===s.rule));key.disabled=busy;}
-    $('widePick').hidden=!(expanded&&s.pick);if(expanded&&s.pick){const f=s.pick.type==='face';$('wideCount').textContent=f?(s.draftFace?'Выбрана 1 грань':'Укажите плоскую грань'):'Выбрано: '+s.draft.size;
-      $('wideAccept').disabled=busy||(f?!s.draftFace:!s.draft.size);$('wideDiscard').disabled=busy;}
+    $('widePick').hidden=!(expanded&&s.pick);if(expanded&&s.pick){$('wideCount').textContent='Выбрано: '+s.draft.size;
+      $('wideAccept').disabled=busy||!s.draft.size;$('wideDiscard').disabled=busy;}
     for(const at of [1,2]){
       const pick=$('pick'+at),on=s.pick?.at===at;pick.hidden=!on;
-      if(on){const isFace=s.pick.type==='face';
-        $('pickHelp'+at).textContent=isFace?'Щёлкните плоскую грань на модели в области предпросмотра и нажмите «Принять выбор». Взгляд будет направлен прямо на неё.':s.rule==='convex'?'Укажите ребро тела. NX выберет касательные рёбра той же выпуклости.':s.rule==='tangent'?'Щёлкните одно ребро или кривую. NX продолжит цепочку по касательной в обе стороны. Проверьте подсветку и примите выбор.':acceptsSurface()?'Щёлкните по грани детали, чтобы применить правило. Проверьте подсветку и нажмите «Принять выбор».':'Выберите правило, затем щёлкните нужные рёбра или кривые на модели. Повторный щелчок снимает выбор.';
-        $('pickCount'+at).textContent=isFace?(s.draftFace?'Выбрана 1 грань':'Грань не выбрана'):'Выбрано: '+s.draft.size;
-        pick.querySelector('[data-accept]').disabled=busy||(isFace?!s.draftFace:!s.draft.size);}
+      if(on){
+        $('pickHelp'+at).textContent=s.rule==='convex'?'Укажите ребро тела. NX выберет касательные рёбра той же выпуклости.':s.rule==='tangent'?'Щёлкните одно ребро или кривую. NX продолжит цепочку по касательной в обе стороны. Проверьте подсветку и примите выбор.':acceptsSurface()?'Нажмите «Указать грань в NX…» и щёлкните поверхность на самой модели. Можно указать ещё одну грань; затем нажмите «Принять выбор».': 'Выберите правило, затем щёлкните нужные рёбра или кривые в предпросмотре. Повторный щелчок снимает выбор.';
+        if(s.rule==='region')$('pickHelp'+at).textContent+=' Для области эскиза можно щёлкнуть её кривую в предпросмотре.';
+        $('pickCount'+at).textContent='Выбрано: '+s.draft.size;pick.querySelector('[data-accept]').disabled=busy||!s.draft.size;}
     }
     $('wideHelp').hidden=!(expanded&&s.pick);if(expanded&&s.pick)$('wideHelp').textContent=s.notes[s.pick.at]||$('pickHelp'+s.pick.at).textContent;
     for(const i of [1,2,3]){const n=$('note'+i);n.textContent=s.notes[i];n.hidden=!s.notes[i];}
-    for(const b of all(""[data-method],[data-mode]""))b.disabled=busy||exporting;;
-    moveAside();draw();footer();
+    for(const b of all(""[data-method],[data-mode]""))b.disabled=busy||exporting||(b.dataset.method==='face'&&!loaded);
+    moveAside();draw();footer();document.querySelector('.window').inert=busy;
     if(s.screen==='done')$('doneFile').textContent=replaceTarget; if(s.screen==='done')$('doneInfo').textContent=direction()+' · '+modes[s.mode]+(s.mode==='selected'?' ('+s.curves.size+')':'')+' · '+y[0]+' / '+y[1]+' · 1:1';
   }
   buildList('yearList',[],()=>s.year,()=>{});
   function setRule(id){if(busy||s.pick?.type!=='edges')return;s.rule=id;s.list=null;s.notes[s.pick.at]='';viewport.clearHover();paint();}
   buildList('ruleList',rules.map(x=>x[2]+' · '+x[1]),()=>rules.findIndex(x=>x[0]===s.rule),i=>{setRule(rules[i][0]);$('ruleBtn').focus({preventScroll:true});});
   all('[data-rule]').forEach(b=>b.onclick=()=>setRule(b.dataset.rule));
+  $('repickFace').onclick=()=>requestNxFace('projection');$('nativeRuleFace').onclick=()=>requestNxFace(s.rule);
   $('expandModel').onclick=()=>expandModel(!expanded);$('wideAccept').onclick=confirmGeometry;$('wideDiscard').onclick=discardPick;
   all('[data-method]').forEach(b=>b.addEventListener('click',()=>chooseMethod(b.dataset.method)));
   all('[data-mode]').forEach(b=>b.addEventListener('click',()=>pickMode(b.dataset.mode)));
@@ -1887,7 +1943,7 @@ html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;he
   $('again').addEventListener('click',()=>submit(true));$('backToFile').addEventListener('click',()=>{s.screen='menu';jump(3);});
   document.querySelector('.bar').addEventListener('pointerdown',e=>{if(e.button===0&&!e.target.closest('button')){e.preventDefault();send('drag');}});
   for(let i=1;i<=8;i++){const d=document.createElement('div');d.className='sidegrab'+([4,5,7,8].includes(i)?' corner':'');d.dataset.r=i;d.setAttribute('aria-hidden','true');d.onpointerdown=e=>{if(e.button===0){e.preventDefault();send('size|'+i);}};document.body.append(d);}
-  document.addEventListener('keydown',ev=>{if(ev.key!=='Escape')return;ev.preventDefault();
+  document.addEventListener('keydown',ev=>{if(ev.key!=='Escape')return;ev.preventDefault();if(busy||exporting)return;
     if(s.list){const b=s.list==='yearList'?'yearBtn':'ruleBtn';s.list=null;paint();$(b).focus({preventScroll:true});}
     else if(expanded)expandModel(false);else if(s.pick)discardPick();else if(s.screen==='done'){s.screen='menu';jump(3);}else if(s.screen==='menu')closeMenu();});
   narrow.addEventListener('change',moveAside);paint();let booted=false;const boot=()=>{if(!booted){booted=true;readyMenu();}};requestAnimationFrame(()=>requestAnimationFrame(boot));setTimeout(boot,80);

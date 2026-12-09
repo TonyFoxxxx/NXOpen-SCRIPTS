@@ -39,10 +39,10 @@ window.chrome=window.chrome||{};window.chrome.webview={
  postMessage:t=>{const [key,type,n,op,data]=String(t).split('|');if(type!=='live'){events.push(type==='size'?'size|'+n:type);return;}
  calls.push([op,data]);
  let value=op==='init'?{name:'Деталь',file:'Деталь.prt',matrix:identity,years:[['R12','AC1009'],['2007','AC1021']]}:
- op==='begin'?1:op==='chunk'?PACKET:op==='end'?(window.fixtureState.pre||[]):op==='face'?normal:op==='snap'?(data.startsWith('0;')?identity:normal):
+ op==='begin'?1:op==='chunk'?PACKET:op==='end'?(window.fixtureState.pre||[]):op==='pickFace'?(window.fixtureState.cancelFace?null:data==='projection'?{id:window.fixtureState.faceID||1,matrix:normal}:data==='outer'?[2,3]:[2,3,4,5]):op==='snap'?(data.startsWith('0;')?identity:normal):
  op==='rule'?(data.startsWith('tangent;')?[2,3]:data.startsWith('face;')?[2,3,4,5]:data.startsWith('outer;')?[2,3]:[Number(data.split(';')[1])]):
  op==='export'?(window.fixtureState.taken&&!data.endsWith(';yes')?{replace:'D:/DXF/Деталь.dxf'}:{accepted:true}):null;
- setTimeout(()=>sink.forEach(f=>f({data:'reply|'+key+'|'+n+'|'+JSON.stringify({value})})),0);}
+ setTimeout(()=>sink.forEach(f=>f({data:'reply|'+key+'|'+n+'|'+JSON.stringify(op==='pickFace'&&window.fixtureState.failFace?{error:'NX: грань недоступна'}:{value})})),op==='pickFace'?(window.fixtureState.pickDelay||0):0);}
 };window.eventsSeen=events;
 """
 
@@ -91,19 +91,40 @@ class LiveMenuTests(unittest.TestCase):
                     self.assertEqual(len(set(b[0] for b in buttons)),1);self.assertEqual([b[2] for b in buttons],['false']*3)
                     self.assertTrue(buttons[0][1]<buttons[1][1]<buttons[2][1])
                     clicks=['[data-method=face]','[data-mode=visible]']
-                    click(clicks[0]);drag();self.assertEqual(pg.locator('#pickCount1').inner_text(),'Грань не выбрана')
-                    pg.locator('#drawing').press('F8');waitfire('snap',1);self.assertTrue(fires('snap')[0].startswith('0;'))
-                    pg.wait_for_timeout(70);center();until("document.querySelector('#pickCount1').textContent==='Выбрана 1 грань'")
+                    center();pg.locator('#drawing').press('F8');waitfire('snap',1);self.assertTrue(fires('snap')[0].startswith('0;'))
+                    pg.evaluate('fixtureState.cancelFace=true');click(clicks[0]);waitfire('pickFace',1)
+                    until("document.querySelector('#note1').textContent.includes('отменён')")
+                    self.assertEqual(pg.locator('[data-method=face]').get_attribute('aria-pressed'),'false')
+                    pg.evaluate('fixtureState.cancelFace=false;fixtureState.pickDelay=60');click(clicks[0]);waitfire('pickFace',2)
+                    until("!document.querySelector('#body2').hidden")
+                    self.assertEqual(fires('pickFace'),['projection','projection'])
                     pg.locator('#drawing').press('F8');waitfire('snap',2);self.assertTrue(fires('snap')[1].startswith('1;'))
-                    click('#pick1 [data-accept]');self.assertFalse(present('[data-mode=selected]'));click(clicks[1]);until("document.activeElement.id==='filename'")
+                    self.assertFalse(present('[data-mode=selected]'));click(clicks[1]);until("document.activeElement.id==='filename'")
                     self.assertEqual(pg.locator('#filename').evaluate('el=>el.value.slice(el.selectionStart,el.selectionEnd)'), 'Деталь')
                     pg.locator('#filename').press('F8');self.assertEqual(len(fires('snap')),2)
+                    pg.locator('#filename').fill('Фланец_12');click('#yearBtn');click('#yearList [data-index="0"]');click('#head2')
+                    pg.evaluate('fixtureState.cancelFace=true');click('#repickFace')
+                    until("document.querySelector('#note2').textContent.includes('Прежняя грань сохранена')")
+                    pg.evaluate('fixtureState.cancelFace=false;fixtureState.failFace=true');click('#repickFace')
+                    until("document.querySelector('#note2').textContent.includes('недоступна')")
+                    self.assertTrue(present('#copyLiveError'));pg.evaluate('fixtureState.failFace=false')
+                    click('#head3');self.assertEqual(pg.locator('#filename').input_value(),'Фланец_12');self.assertIn('R12',pg.locator('#yearVal').inner_text())
                     click('#viewToggle');drag();click('#go');waitfire('export',1)
+                    self.assertEqual(fires('export')[0].split(';')[:4],['face','visible','1',''])
                     self.assertEqual(fires('export')[0].split(';')[4],'1,0,0,0,0.9701425001453319,0.24253562503633297,0,-0.24253562503633297,0.9701425001453319')
+                    start();click('[data-method=face]');click('[data-mode=outer]');pg.locator('#filename').fill('Плита');click('#head2')
+                    pg.evaluate('fixtureState.faceID=7');click('#repickFace');until("historyLog.filter(x=>x[0]==='pickFace').length===2&&!document.querySelector('.window').inert")
+                    self.assertEqual(pg.locator('[data-mode=outer]').get_attribute('aria-pressed'),'true')
+                    click('#head3');self.assertEqual(pg.locator('#filename').input_value(),'Плита');click('#go');waitfire('export',1)
+                    self.assertEqual(fires('export')[0].split(';')[:4],['face','outer','7',''])
                     start();click('[data-method=curves]');click('#ruleBtn');self.assertEqual(pg.locator('#ruleList .opt').count(),11)
-                    click('#ruleList [data-index="4"]');center();until("document.querySelector('#pickCount1').textContent==='Выбрано: 4'")
-                    click('#pick1 [data-accept]');self.assertTrue(present('#body3'));click('#fileEdit');click('#ruleBtn');click('#ruleList [data-index="5"]');center()
-                    until("document.querySelector('#pickCount2').textContent==='Выбрано: 2'");click('#pick2 [data-discard]');click('#head3')
+                    click('#ruleList [data-index="4"]');center();self.assertEqual(fires('rule'),[]);self.assertEqual(fires('pickFace'),[])
+                    click('#nativeRuleFace');until("document.querySelector('#pickCount1').textContent==='Выбрано: 4'")
+                    click('#pick1 [data-accept]');self.assertTrue(present('#body3'));click('#fileEdit');click('#ruleBtn');click('#ruleList [data-index="5"]');click('#nativeRuleFace')
+                    until("document.querySelector('#pickCount2').textContent==='Выбрано: 2'")
+                    pg.evaluate('fixtureState.cancelFace=true');click('#nativeRuleFace');until("document.querySelector('#note2').textContent.includes('не изменён')")
+                    self.assertEqual(pg.locator('#pickCount2').text_content(),'Выбрано: 2');self.assertEqual(fires('pickFace'),['face','outer','outer'])
+                    click('#pick2 [data-discard]');click('#head3')
                     self.assertIn('Выбрано: 4',pg.locator('#fileMode').inner_text())
                     click('#yearBtn');click('#yearList [data-index="0"]');click('#viewToggle');drag();click('#go');waitfire('export',1)
                     method,mode,face,edges,mat,year,_,_=fires('export')[0].split(';');self.assertEqual((method,mode,edges,year),('curves','selected','2,3,4,5','0'));self.assertNotEqual(mat,'1,0,0,0,1,0,0,0,1')

@@ -15,6 +15,9 @@ public partial class Journal
     [DllImport("user32.dll")]static extern bool SetWindowPos(IntPtr h,IntPtr z,int x,int y,int w,int height,uint flags);
     [DllImport("user32.dll")]static extern IntPtr SendMessageW(IntPtr h,uint msg,IntPtr w,IntPtr l);
     [DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")]static extern bool IsWindowEnabled(IntPtr h);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern IntPtr CreateWindowExW(uint ex,string cls,string title,uint style,int x,int y,int w,int h,IntPtr parent,IntPtr menu,IntPtr module,IntPtr param);
+    [DllImport("user32.dll")]static extern bool DestroyWindow(IntPtr h);
     static bool PrivateFixtureDesktop(){var b=new StringBuilder(256);int n;return ObjectName(GetThreadDesktop(GetCurrentThreadId()),2,b,512,out n)&&b.ToString().StartsWith("NXOpenTests_",StringComparison.Ordinal);}
     static IntPtr Window(string suffix){IntPtr h=FindWindowW("#32770",Title+" — "+suffix);Need(h!=IntPtr.Zero,"missing host "+suffix);return h;}
     [DllImport("user32.dll")]static extern IntPtr GetDlgItem(IntPtr window,int id);
@@ -79,19 +82,29 @@ public partial class Journal
                 Need(Neo.Surface(IntPtr.Zero,"Проверка размера")==3,"fresh run");
                 Bounds again;Need(GetWindowRect(Window("Поверхность"),out again)&&Math.Abs(again.W-changed.W)<=1&&Math.Abs(again.H-changed.H)<=1,"saved size restored on a fresh controller");
             }
-            int submitCount=0;int thread=System.Threading.Thread.CurrentThread.ManagedThreadId;
-            using(Neo.BeginRun()){
-                int result=Neo.Live(IntPtr.Zero,delegate(string op,string data){
+            int submitCount=0,picks=0;int thread=System.Threading.Thread.CurrentThread.ManagedThreadId;
+            IntPtr liveHost=IntPtr.Zero,owner=CreateWindowExW(0,"STATIC","DXF fixture owner",0x10000000u,10,10,120,50,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero);
+            Need(owner!=IntPtr.Zero,"create test-only owner");
+            try{using(Neo.BeginRun()){
+                int result=Neo.Live(owner,delegate(string op,string data){
                     Need(System.Threading.Thread.CurrentThread.ManagedThreadId==thread,"live bridge runs on the owner STA");
-                    if(op=="init")return "{\"name\":\"Test PRT\",\"file\":\"Test PRT.prt\",\"years\":[[\"2007\",\"AC1021\"]],\"matrix\":[1,0,0,0,1,0,0,0,1]}";
+                    if(op=="init"){liveHost=Window("Экспорт");return "{\"name\":\"Test PRT\",\"file\":\"Test PRT.prt\",\"years\":[[\"2007\",\"AC1021\"]],\"matrix\":[1,0,0,0,1,0,0,0,1]}";}
                     if(op=="begin")return "1";
                     if(op=="chunk")return "{\"faces\":[],\"edges\":[[1,[0,0,0,1,2,3]]]}";
                     if(op=="end")return "[]";
-                    if(op=="export"&&data.StartsWith("view;visible;0;;1,0,0,0,1,0,0,0,1;0;")){submitCount++;return "{\"accepted\":true}";}
+                    if(op=="pickFace"&&data=="projection"){
+                        Need(!IsWindowVisible(liveHost)&&IsWindowEnabled(owner),"host hidden and NX owner enabled throughout native selection");
+                        picks++;if(picks==1)return "null";if(picks==2)throw new InvalidOperationException("fixture pick failure");
+                        return "{\"id\":3,\"matrix\":[1,0,0,0,1,0,0,0,1]}";
+                    }
+                    if(op=="export"&&data.StartsWith("face;visible;3;;1,0,0,0,1,0,0,0,1;0;")){
+                        Need(liveHost==Window("Экспорт")&&IsWindowVisible(liveHost)&&!IsWindowEnabled(owner),"same host restored after modal selection");
+                        submitCount++;return "{\"accepted\":true}";}
                     throw new Exception("Unexpected live message: "+op);
                 });
-                Need(result==1&&submitCount==1,"live menu render and complete bridge round trip");
+                Need(result==1&&picks==3&&submitCount==1,"cancel, exception, confirmed native face, one export");
             }
+            Need(IsWindowEnabled(owner),"restored owner after journal exit");}finally{DestroyWindow(owner);}
             Console.WriteLine("WebView2 host and HTML bridge checks passed");
         }
         Console.WriteLine("DXF dialog checks passed");return 0;

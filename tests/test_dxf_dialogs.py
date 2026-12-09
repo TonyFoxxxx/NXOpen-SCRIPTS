@@ -119,9 +119,16 @@ class DxfDialogTests(unittest.TestCase):
                 'if(msg==StartBrowser){Start();')
             core = core.replace('</script></body></html>', probe.replace(chr(34), chr(34)*2) + '\n</script></body></html>')
             # This separate hook is injected into the live document only in the isolated test process.
-            live_probe = """setInterval(function(){const b=document.querySelector('[data-method=view]');if(!b)return;
-              if(!document.getElementById('legend').textContent.includes('Модель в текущем виде'))return;
-              b.click();document.querySelector('[data-mode=visible]').click();document.getElementById('go').click();},150);"""
+            live_probe = """let visitsNX=0,exportedNX=false;setInterval(function(){
+              const b=document.querySelector('[data-method=face]'),note=document.getElementById('note1');
+              if(!b||b.disabled||document.querySelector('.window').inert||exportedNX)return;
+              if(!visitsNX){visitsNX++;b.click();return;}
+              if(visitsNX===1&&note.textContent.includes('отменён')){visitsNX++;b.click();return;}
+              if(visitsNX===2&&note.textContent.includes('fixture pick failure')){visitsNX++;b.click();return;}
+              if(visitsNX===3&&!document.getElementById('body2').hidden){
+                document.querySelector('[data-mode=visible]').click();const go=document.getElementById('go');
+                if(!go.disabled){exportedNX=true;go.click();}}
+              },120);"""
             core = core.replace('setTimeout(boot,80);',
                                 'setTimeout(boot,80);' + live_probe)
             (wd / 'Core.cs').write_text(core, encoding='utf-8')

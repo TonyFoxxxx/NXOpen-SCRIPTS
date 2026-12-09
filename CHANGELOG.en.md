@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-09 — DXF export V1.19
+
+By Face now hides the menu so you can click a planar solid or sheet face in the NX graphics window. The menu returns to the contour options. Cancelling a replacement keeps the previous face. Curve rules that need a face also use the native NX picker.
+
 ## 2026-12-09 — DXF export V1.18
 
 Hold the right mouse button in the preview, point at a command and release. The command to the left is F8. You can expand the preview and resize the window from its bottom edge or corners. Tangent and connected curves have shortcuts above the model. For face and current-view projections, step 02 only offers visible edges or the outer outline.
