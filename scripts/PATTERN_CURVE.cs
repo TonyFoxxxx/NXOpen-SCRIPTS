@@ -1,5 +1,5 @@
 // PATTERN_CURVE — массив кривых по трём точкам в границы CAM.
-// SCRIPT_VERSION: V1.04
+// SCRIPT_VERSION: V1.05
 // Рабочее имя: PATTERN_CURVE.cs. Siemens NX / Designcenter, Windows x64.
 
 using System;
@@ -19,7 +19,7 @@ using V = PatternChains.V;
 
 public class PATTERN_CURVE
 {
-    private const string SCRIPT_VERSION = "V1.04";
+    private const string SCRIPT_VERSION = "V1.05";
     internal static readonly string Title = "PATTERN_CURVE — " + SCRIPT_VERSION + " — " +
         Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
 
@@ -73,7 +73,6 @@ public class PATTERN_CURVE
         internal string Page;
         internal RunReport Result;
         internal string Notice="";
-        private int noticePoint = -1;
         private readonly Dictionary<string,PatternJob> jobs=new Dictionary<string,PatternJob>();
         private PatternJob job;
         private AssignedCatalog catalog;
@@ -100,7 +99,7 @@ public class PATTERN_CURVE
         }
         internal void Action(string action,string data)
         {
-            Notice=""; noticePoint=-1;
+            Notice="";
             if(action=="home"){Page="menu";return;}
             if(action=="enter"){Enter(data);return;}
             if(Page!="curves"&&Page!="boundaries"||job==null)throw new InvalidOperationException("Выберите раздел.");
@@ -114,9 +113,9 @@ public class PATTERN_CURVE
             if(action=="point"){
                 string[] args=data.Split(',');if(args.Length!=3)throw new ArgumentException("Параметры точки не распознаны.");
                 int i=Number(args[0]);if(i<0||i>2)throw new ArgumentOutOfRangeException("index");
-                if(SelectPoint(i)&&i==0){
-                    if(args[1]=="1"&&!job.Points[1].HasValue&&!SelectPoint(1))return;
-                    if(args[2]=="1"&&!job.Points[2].HasValue)SelectPoint(2);
+                if(job.PickPoint(i)&&i==0){
+                    if(args[1]=="1"&&!job.Points[1].HasValue&&!job.PickPoint(1))return;
+                    if(args[2]=="1"&&!job.Points[2].HasValue)job.PickPoint(2);
                 }
                 return;
             }
@@ -140,17 +139,6 @@ public class PATTERN_CURVE
                 Result=new RunReport((String.IsNullOrEmpty(job.Report)?Title+"\r\nЭтап: "+job.Stage+"\r\n"+ErrorDetails(ex):job.Report),ex.Message,false);
             }
         }
-        private bool SelectPoint(int index)
-        {
-            noticePoint = index;
-            try {
-                if (job.PickPoint(index)) { noticePoint = -1; return true; }
-                Notice = "Выбор точки отменён.";
-            } catch (NXException e) {
-                Notice = "NX " + e.ErrorCode + ": " + e.Message;
-            }
-            return false;
-        }
         private static int Number(string s){int n;if(!Int32.TryParse(s,NumberStyles.None,CultureInfo.InvariantCulture,out n))throw new ArgumentException("Ожидалось целое неотрицательное число.");return n;}
         private static bool Bit(string s){if(s=="1")return true;if(s=="0")return false;throw new ArgumentException("Неверное состояние флажка.");}
         private static int Mode(string s){if(s=="source")return -1;if(s=="ON")return 0;if(s=="TANTO")return 1;throw new ArgumentException("Неверное положение границы.");}
@@ -160,7 +148,6 @@ public class PATTERN_CURVE
             if(Page=="report"){
                 b.Append(",\"heading\":").Append(J(Result.Heading)).Append(",\"summary\":").Append(J(Result.Summary)).Append(",\"text\":").Append(J(Result.Text));
             }else if((Page=="curves"||Page=="boundaries")&&job!=null){
-                b.Append(",\"noticePoint\":").Append(noticePoint);
                 b.Append(",\"operations\":[");
                 var names=job.OperationNames();for(int i=0;i<names.Count;i++){if(i>0)b.Append(',');b.Append(J(names[i]));}
                 b.Append("],\"selected\":").Append(job.Selected).Append(",\"rev\":").Append(Page=="boundaries"?sourceRevision:0).Append(",\"roles\":[").Append(job.HasPart?"true":"false").Append(',').Append(job.HasBlank?"true":"false").Append(']');
@@ -1290,7 +1277,7 @@ function numbers(){
   const p=prefs(),[nx,ny]=p.counts.map(positive),n=nx*ny,issue=error(p);
   $('total').textContent='Позиций: '+(n&&n<=2147483647?number.format(n):'—');
   for(let i=0;i<2;i++)$('count-'+i).setAttribute('aria-invalid',String(!positive(p.counts[i])||n>2147483647));
-  $('hint').textContent=s.notice||issue||s.info||'';$('apply').disabled=!!issue;
+  $('hint').textContent=issue||s.info||'';$('apply').disabled=!!issue;
 }
 function operation(){
   const choices=s.operations.map((name,i)=>[String(i),name]);
@@ -1393,13 +1380,6 @@ function render(){
     if(oldList&&oldList.dataset.group===list.dataset.group)list.scrollTop=oldScroll;
     bindListGrip();
   }
-  if(s.notice&&s.noticePoint>=0){
-    const pick=document.querySelector('[data-action=""point-'+s.noticePoint+'""]');
-    if(pick){
-      const note=document.createElement('p');note.className='hint point-notice';note.setAttribute('role','status');note.textContent=s.notice;
-      pick.closest('.step,.point-row').after(note);note.scrollIntoView({block:'nearest'});$('hint').textContent='';
-    }
-  }
 }
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-action]');if(!b||b.disabled||busy)return;
@@ -1441,11 +1421,19 @@ document.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='v'&&e.target.matches('.counts input')){e.preventDefault();send('paste');}
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='c'&&getSelection().toString()){e.preventDefault();send('copy',getSelection().toString());}
 });
+let noticeTimer;
+function showNotice(text,duration){
+  clearTimeout(noticeTimer);
+  const box=$('notice');box.textContent=text;box.classList.toggle('show',!!text);
+  if(text)noticeTimer=setTimeout(()=>box.classList.remove('show'),duration);
+}
 window.chrome.webview.addEventListener('message',event=>{
   const next=JSON.parse(event.data);
   if('paste' in next){const t=document.activeElement;if(t.matches('.counts input')){t.setRangeText(next.paste,t.selectionStart,t.selectionEnd,'end');t.dispatchEvent(new Event('input',{bubbles:true}));}return;}
-  if('copied' in next){$('notice').textContent=next.copied?'Отчёт скопирован':'Не удалось открыть буфер обмена.';$('notice').classList.add('show');setTimeout(()=>$('notice').classList.remove('show'),1700);return;}
-  const changed=s.page!==next.page;s=next;busy=false;document.body.removeAttribute('aria-busy');render();if(changed)$('panel').scrollTop=0;
+  if('copied' in next){showNotice(next.copied?'Отчёт скопирован':'Не удалось открыть буфер обмена.',1700);return;}
+  const scroll=s.page===next.page?$('panel').scrollTop:0;
+  s=next;busy=false;document.body.removeAttribute('aria-busy');render();$('panel').scrollTop=scroll;
+  showNotice(s.page==='menu'?'':s.notice,6000);
 });
 render();requestAnimationFrame(()=>requestAnimationFrame(()=>send('ready')));
 </script></body></html>";
@@ -3344,30 +3332,17 @@ internal sealed class PatternJob
 
     internal bool PickPoint(int index)
     {
-        string[] prompts = { "Specify pattern origin", "Specify next point in X", "Specify next point in Y" };
         Session.UndoMarkId id = Session.SetUndoMark(Session.MarkVisibility.Invisible, "Выбор опорной точки");
         Point3d? next = null;
         try
         {
-            Tag point = Tag.Null;
-            double[] xyz = new double[3];
-            int answer;
-            UFUi.PointBaseMethod method = UFUi.PointBaseMethod.PointInferred;
-            int status = Uf.Ui.LockUgAccess(UFConstants.UF_UI_FROM_CUSTOM);
-            if (status != UFConstants.UF_UI_LOCK_SET)
-                throw new InvalidOperationException("Конструктор точки NX занят (код " + status + "). Закройте активный диалог NX и повторите выбор.");
-            try
-            {
-                Uf.Ui.PointConstruct(prompts[index], ref method, out point, xyz, out answer);
-            }
-            finally
-            {
-                if (Uf.Ui.UnlockUgAccess(UFConstants.UF_UI_FROM_CUSTOM) == UFConstants.UF_UI_UNLOCK_ERROR)
-                    throw new InvalidOperationException("NX не снял блокировку после выбора точки.");
-            }
-            if (answer == UFConstants.UF_UI_OK) next = new Point3d(xyz[0], xyz[1], xyz[2]);
-            else if (answer != UFConstants.UF_UI_CANCEL && answer != UFConstants.UF_UI_BACK)
-                throw new InvalidOperationException("Конструктор точки вернул код " + answer + ".");
+            next = PatternPointPicker.Open(index);
+        }
+        catch (TargetInvocationException error)
+        {
+            Exception cause = error.GetBaseException();
+            var nx = cause as NXException;
+            throw new InvalidOperationException((nx == null ? "" : "NX " + nx.ErrorCode + ": ") + cause.Message, error);
         }
         finally { Session.UndoToMark(id, null); Session.DeleteUndoMark(id, null); }
         if (next.HasValue) Points[index] = next;
@@ -3967,6 +3942,85 @@ internal sealed class PlanarBoundaryPlane
     {
         Plane actual = row.PlaneType == BoundarySet.PlaneTypes.UserDefined ? row.Plane : null;
         return actual != null && Matches(actual.Origin, actual.Normal);
+    }
+}
+
+internal sealed class PatternPointPicker : NxPicker
+{
+    private readonly int axis;
+    private readonly string heading, title;
+    private object field;
+    private Point3d? result;
+    private Exception failure;
+
+    private PatternPointPicker(int index, string instruction) : base(instruction + " — " + PATTERN_CURVE.Title)
+    {
+        axis = index;
+        heading = instruction;
+        title = heading + " — " + PATTERN_CURVE.Title;
+    }
+
+    internal static Point3d? Open(int axis)
+    {
+        string[] headings = { "Укажите начало массива", "Укажите следующую точку по X", "Укажите следующую точку по Y" };
+        using (var picker = new PatternPointPicker(axis, headings[axis])) return picker.Choose();
+    }
+
+    private Point3d? Choose()
+    {
+        Call(dialog,"AddItem","Label","pointHeading");
+        Call(dialog,"AddItem","Label","pointDetail");
+        if (axis != 0) Call(dialog,"AddItem","Label","pointFromOrigin");
+        Call(dialog,"AddItem","Specify Point","patternPoint");
+        On("AddInitializeHandler","Initialize");
+        On("AddDialogShownHandler","Shown");
+        On("AddOkHandler","Confirm");
+        string response = Launch();
+        if (failure != null) throw new InvalidOperationException(heading + ". " + failure.GetBaseException().Message, failure);
+        if (response == "Cancel" || response == "Back") return null;
+        if (response != "Ok" || !result.HasValue) throw new InvalidOperationException(heading + ". NX не подтвердил точку.");
+        return result;
+    }
+
+    private void Initialize()
+    {
+        try
+        {
+            object top = dialog.GetType().GetProperty("TopBlock").GetValue(dialog,null);
+            string direction = axis == 1 ? "X" : "Y";
+            string detail = axis == 0 ? "Выберите опорную точку в исходной позиции." :
+                "Выберите ту же опорную точку в соседней позиции по " + direction + ".";
+            Set(top,"Label",title);
+            Set(Call(top,"FindBlock","pointHeading"),"Label",heading);
+            Set(Call(top,"FindBlock","pointDetail"),"Label",detail);
+            if (axis != 0) Set(Call(top,"FindBlock","pointFromOrigin"),"Label","Шаг отсчитывается от начала массива.");
+            field = Call(top,"FindBlock","patternPoint");
+            Set(field,"LabelString",axis == 0 ? "Начало массива" : "Точка по " + direction);
+            Set(field,"ShowShortcuts",true);
+            Set(field,"StepStatusAsString","Required");
+        }
+        catch (Exception error) { failure = error; }
+    }
+
+    private void Shown()
+    {
+        if (failure != null) try { Call(dialog,"PerformCancel"); } catch (TargetInvocationException) { }
+    }
+
+    private int Confirm()
+    {
+        if (failure != null) return 0;
+        try
+        {
+            var objects = (TaggedObject[])Call(field,"GetSelectedObjects");
+            var pt = objects != null && objects.Length == 1 ? objects[0] as NXOpen.Point : null;
+            if (pt != null && !pt.IsOccurrence && pt.OwningPart != null && pt.OwningPart.Tag == Session.GetSession().Parts.Work.Tag)
+                result = pt.Coordinates;
+            else
+                result = (Point3d)field.GetType().GetProperty("Point").GetValue(field,null);
+        }
+        catch (Exception error) { failure = error; }
+        return 0;
     }
 }
 

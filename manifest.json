@@ -88,9 +88,9 @@
       "id": "PATTERN_CURVE",
       "name": "PATTERN_CURVE",
       "file": "PATTERN_CURVE.cs",
-      "version": "V1.04",
+      "version": "V1.05",
       "path": "scripts/PATTERN_CURVE.cs",
-      "sha256": "c3113621f2e50c1b92bb8ae5569f45f2c9fd6318e95f724f39262f7dd5230817",
+      "sha256": "9d0e883c1aa764d51f6be3f62e5f577e40f589235527695c08e8b2303f2024b7",
       "description": "Массив кривых с модели или назначенных границ Part и Blank внутри одной CAM-операции.",
       "release_date": "2026-12-09"
     },

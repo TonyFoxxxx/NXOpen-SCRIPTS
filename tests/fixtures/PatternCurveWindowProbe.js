@@ -10,8 +10,12 @@
     for(const i of [1,2,0]){
       click('point-'+i);await waitFor(()=>!busy && s.points[i]);
     }
-    click('point-2');await waitFor(()=>!busy && document.querySelector('.point-notice'));
-    check(s.points[2][1]===-24 && document.querySelector('.point-notice').previousElementSibling.querySelector('[data-action="point-2"]'),'cancelled point');
+    const row=()=>document.querySelector('[data-action="point-2"]').closest('.step,.point-row');
+    row().scrollIntoView({block:'center'});
+    const top=row().getBoundingClientRect().top,scroll=$('panel').scrollTop,height=$('panel').scrollHeight;
+    click('point-2');await waitFor(()=>!busy);
+    check(s.points[2][1]===-24 && !document.querySelector('.point-notice') && !$('notice').classList.contains('show'),'silent cancellation');
+    check(Math.abs(row().getBoundingClientRect().top-top)<=1 && $('panel').scrollTop===scroll && $('panel').scrollHeight===height,'layout after cancellation');
   }
   try {
     await waitFor(() => $('dialog').getBoundingClientRect().width || s.page==='report');

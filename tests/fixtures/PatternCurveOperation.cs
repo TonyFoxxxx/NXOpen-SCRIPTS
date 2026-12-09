@@ -10,38 +10,70 @@ internal static class AssignedFixture
     }
     private static int Curves(Part p){int n=0;foreach(var c in p.Curves)n++;return n;}
     private static int Operations(Part p){int n=0;foreach(var o in p.CAMSetup.CAMOperationCollection)n++;return n;}
-    private static bool pointLocked, denyPoint;
-    private static int pointResponse, pointCalls;
-    internal static int LockUgAccess(int from){
-        Check(from==UFConstants.UF_UI_FROM_CUSTOM&&!pointLocked,"point dialog lock");
-        if(denyPoint)return UFConstants.UF_UI_LOCK_ERROR;
-        pointLocked=true;return UFConstants.UF_UI_LOCK_SET;
+    internal sealed class PointBlock
+    {
+        public string Label {get;set;}
+        public string LabelString {get;set;}
+        public string StepStatusAsString {get;set;}
+        public bool ShowShortcuts {get;set;}
+        public Point3d Point {get;set;}
+        internal NXOpen.Point Object;
+        public TaggedObject[] GetSelectedObjects(){return Object==null?new TaggedObject[0]:new TaggedObject[]{Object};}
     }
-    internal static int UnlockUgAccess(int from){
-        Check(pointLocked&&from==UFConstants.UF_UI_FROM_CUSTOM,"unexpected unlock");
-        pointLocked=false;return UFConstants.UF_UI_UNLOCK_SET;
-    }
-    internal static void PointConstruct(string cue,ref UFUi.PointBaseMethod method,out Tag tag,double[] xyz,out int answer){
-        Check(pointLocked && cue.StartsWith("Specify") && method==UFUi.PointBaseMethod.PointInferred,"constructor needs NX UI access");
-        ++pointCalls;
-        xyz[0]=pointCalls;xyz[1]=4;xyz[2]=11.33;
-        tag=Session.GetSession().Parts.Work.Points.CreatePoint(new Point3d(xyz[0],xyz[1],xyz[2])).Tag;
-        if(pointResponse==-1)throw new InvalidOperationException("Picker interrupted");
-        answer=pointResponse;
+    internal sealed class PointDialog : IDisposable
+    {
+        public enum Mode { Edit }
+        public enum Response { Ok, Cancel, Back }
+        private readonly Dictionary<string,PointBlock> blocks=new Dictionary<string,PointBlock>();
+        private readonly string title;
+        private Action init,shown;
+        private Func<int> ok;
+        internal static int Axis,Answer;
+        internal static bool Closed;
+        public PointDialog(string caption){title=caption;Closed=false;}
+        public PointDialog TopBlock {get{return this;}}
+        public string Label {get;set;}
+        public void AddItem(string kind,string id){
+            Check(kind==(id=="patternPoint"?"Specify Point":"Label"),"NX block type "+id);
+            blocks.Add(id,new PointBlock());
+        }
+        public PointBlock FindBlock(string id){return blocks[id];}
+        public void AddInitializeHandler(Action callback){init=callback;}
+        public void AddDialogShownHandler(Action callback){shown=callback;}
+        public void AddOkHandler(Func<int> callback){ok=callback;}
+        public void Dispose(){Closed=true;}
+        public Response LaunchInDialogMode(Mode mode){
+            init();shown();
+            string heading=new[]{"Укажите начало массива","Укажите следующую точку по X","Укажите следующую точку по Y"}[Axis];
+            var field=blocks["patternPoint"];
+            Check(title.StartsWith(heading)&&Label==title&&blocks["pointHeading"].Label==heading,"visible heading "+Axis);
+            Check(blocks["pointDetail"].Label.Contains(Axis==0?"исходной":Axis==1?"по X":"по Y"),"visible instruction "+Axis);
+            if(Axis!=0)Check(blocks["pointFromOrigin"].Label.Contains("от начала массива"),"step reference");
+            Check(field.LabelString==(Axis==0?"Начало массива":Axis==1?"Точка по X":"Точка по Y")&&field.StepStatusAsString=="Required","point collector");
+            field.Point=new Point3d(Axis,2*Axis,3*Axis);
+            var work=Session.GetSession().Parts.Work;
+            var created=work.Points.CreatePoint(field.Point);
+            // A coordinate entry can have no selected model point.
+            if(Axis!=1)field.Object=created;
+            if(Answer<0)throw new InvalidOperationException("Picker interrupted");
+            if(Answer>0)return Answer==1?Response.Cancel:Response.Back;
+            Check(ok()==0,"OK");return Response.Ok;
+        }
     }
     private static void TestPointPicking(PatternJob j,Part p){
-        int before=p.Points.ToArray().Length;
-        pointResponse=UFConstants.UF_UI_OK;
-        for(int i=0;i<3;i++)Check(j.PickPoint(i)&&j.Points[i].Value.X==i+1&&!pointLocked,"confirmed point "+i);
-        pointResponse=UFConstants.UF_UI_CANCEL;
-        Check(!j.PickPoint(1)&&j.Points[1].Value.X==2&&!pointLocked,"cancel preserves X");
-        denyPoint=true;
-        try{j.PickPoint(2);throw new Exception("missing lock failure");}
-        catch(InvalidOperationException e){Check(e.Message.Contains("занят")&&!pointLocked&&pointCalls==4,"busy NX");}
-        denyPoint=false;pointResponse=-1;
+        int before=p.Points.ToArray().Length;PointDialog.Answer=0;
+        for(int i=0;i<3;i++){
+            PointDialog.Axis=i;
+            Check(j.PickPoint(i)&&j.Points[i].Value.X==i&&j.Points[i].Value.Z==3*i&&PointDialog.Closed,"confirmed point "+i);
+        }
+        for(int i=1;i<=2;i++){
+            PointDialog.Axis=i;PointDialog.Answer=i;
+            Check(!j.PickPoint(i)&&j.Points[i].Value.X==i&&PointDialog.Closed,"cancel/back preserves coordinate");
+        }
+        PointDialog.Answer=-1;PointDialog.Axis=0;
         try{j.PickPoint(0);throw new Exception("missing picker exception");}
-        catch(InvalidOperationException e){Check(e.Message=="Picker interrupted"&&!pointLocked,"unlock on exception");}
-        Check(p.Points.ToArray().Length==before && j.Points[0].Value.X==1,"point cleanup and prior coordinate");
+        catch(InvalidOperationException e){Check(e.Message=="Picker interrupted"&&PointDialog.Closed,"picker exception");}
+        Check(p.Points.ToArray().Length==before&&j.Points[0].Value.X==0,"temporary point cleanup");
     }
     internal static void Run(){
         var s=Session.GetSession();PartLoadStatus load;

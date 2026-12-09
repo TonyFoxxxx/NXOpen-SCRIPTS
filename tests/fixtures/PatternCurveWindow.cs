@@ -4,8 +4,8 @@ using System.Runtime.InteropServices;
 // The Windows runner supplies the real WebView2. Only the CAM selections are supplied by the fixture.
 public partial class PATTERN_CURVE
 {
-    private const string SCRIPT_VERSION="V1.04";
-    private const string Title="PATTERN_CURVE — V1.04 — WebView2 fixture";
+    private const string SCRIPT_VERSION="V1.05";
+    private const string Title="PATTERN_CURVE — V1.05 — WebView2 fixture";
     private sealed class Session { }
     private static IntPtr owner;
     private static bool picked, applied;
@@ -33,10 +33,9 @@ public partial class PATTERN_CURVE
         internal string Page="menu", Notice="";
         internal RunReport Result;
         private readonly string[] coords={"null","null","null"};
-        private int failedAxis=-1;
         internal void Action(string action,string data)
         {
-            Notice="";failedAxis=-1;
+            Notice="";
             if(action=="enter"){Page=data;for(int i=0;i<3;i++)coords[i]="null";return;}
             if(action=="home"){Page="menu";return;}
             if(action=="curves"){
@@ -47,7 +46,7 @@ public partial class PATTERN_CURVE
                 if(NativeVisible(FindWindowW(null,Title))||!NativeEnabled(owner))throw new Exception("Point picker owner");
                 int axis=int.Parse(data.Substring(0,1));
                 if(data!=axis+",1,1")throw new Exception("Point action: "+data);
-                if(coords[axis]!="null"){failedAxis=axis;Notice="Выбор точки отменён.";return;}
+                if(coords[axis]!="null")return;
                 coords[axis]=new[]{"[216,0,11.33]","[192,0,11.33]","[216,-24,11.33]"}[axis];
                 return;
             }
@@ -59,7 +58,7 @@ public partial class PATTERN_CURVE
         }
         internal string State(){
             if(Page=="report")return "{\"page\":\"report\",\"heading\":\"Массив обработан\",\"summary\":\"100\",\"text\":\"fixture report\",\"notice\":\"\"}";
-            return "{\"page\":"+J(Page)+",\"notice\":"+J(Notice)+",\"noticePoint\":"+failedAxis+",\"rev\":1,\"operations\":[\"ENGRAVE\"],\"selected\":0,\"roles\":[true,true],\"points\":["+String.Join(",",coords)+"],\"geometry\":"+(picked?1:0)+",\"plane\":\"\",\"rows\":[{\"id\":0,\"ordinal\":1,\"role\":0,\"count\":1,\"closed\":false,\"mode\":\"ON\",\"label\":\"Engraving\",\"problem\":\"\"},{\"id\":1,\"ordinal\":1,\"role\":1,\"count\":1,\"closed\":false,\"mode\":\"ON\",\"label\":\"Engraving\",\"problem\":\"\"}]}";
+            return "{\"page\":"+J(Page)+",\"notice\":"+J(Notice)+",\"rev\":1,\"operations\":[\"ENGRAVE\"],\"selected\":0,\"roles\":[true,true],\"points\":["+String.Join(",",coords)+"],\"geometry\":"+(picked?1:0)+",\"plane\":\"\",\"rows\":[{\"id\":0,\"ordinal\":1,\"role\":0,\"count\":1,\"closed\":false,\"mode\":\"ON\",\"label\":\"Engraving\",\"problem\":\"\"},{\"id\":1,\"ordinal\":1,\"role\":1,\"count\":1,\"closed\":false,\"mode\":\"ON\",\"label\":\"Engraving\",\"problem\":\"\"}]}";
         }
     }
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]private static extern IntPtr FindWindowW(string cls,string name);

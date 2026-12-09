@@ -4,11 +4,13 @@
 
 ## Latest release
 
-**V1.04 · 2026-12-09.** The origin, X and Y buttons now acquire NX UI access before opening the point constructor. Each Part and Blank contour has a number. Drag the handle below the list to resize it. The journal remembers the list height and the size of each window.
+**V1.05 · 2026-12-09.** The NX point picker now identifies the pattern origin or the next X or Y position in its title and above the point field. Cancelling a pick silently restores the setup panel with the last confirmed coordinates and scroll position.
 
 ## Launch
 
 Preselect an operation in the Operation Navigator or select it from the journal. Choose «Кривые с модели» (model curves) or «Границы из операции» (assigned operation boundaries). When invoking the journal from another interactive journal, pass `--boundaries` or `--curves` to open that workflow directly.
+
+For either workflow, choose an identifiable point on the original position. At the X and Y prompts, pick the corresponding point one step from the origin along the requested direction. Confirm each point with OK. Esc returns to the setup panel.
 
 ## Assigned operation boundaries
 
