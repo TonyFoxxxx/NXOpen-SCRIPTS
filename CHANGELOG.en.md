@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-09 — DXF export V1.17
+
+One SmartBook Neo menu displays the open NX model. Rotate it, align it with F8, select a face or individual curves, and set the DXF revision in the same window. V1.17 is available through the NX script updater. [Guide](docs/en/export-dxf.md#latest-release).
+
 ## 2026-12-09 — PATTERN_CURVE V1.02
 
 Windows draws the complete panel at startup. Clicking an X or Y count selects the whole number. The operation list has a vector chevron. The panel hides while you pick curves, points or a plane, and checkmarks identify confirmed picks. The plane button opens the NX plane constructor directly. Part and Blank have independent ON/TANTO settings. Applying closes the setup panel and opens a matching report window with a copy button. [Details](docs/en/pattern-curve.md#latest-release).

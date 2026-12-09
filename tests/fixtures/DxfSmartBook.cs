@@ -73,6 +73,19 @@ public partial class Journal
                 Need(Neo.Surface(IntPtr.Zero,"Проверка размера")==3,"fresh run");
                 Bounds again;Need(GetWindowRect(Window("Поверхность"),out again)&&Math.Abs(again.W-changed.W)<=1&&Math.Abs(again.H-changed.H)<=1,"saved size restored on a fresh controller");
             }
+            int submitCount=0;int thread=System.Threading.Thread.CurrentThread.ManagedThreadId;
+            using(Neo.BeginRun()){
+                int result=Neo.Live(IntPtr.Zero,delegate(string op,string data){
+                    Need(System.Threading.Thread.CurrentThread.ManagedThreadId==thread,"live bridge runs on the owner STA");
+                    if(op=="init")return "{\"name\":\"Test PRT\",\"file\":\"Test PRT.prt\",\"years\":[[\"2007\",\"AC1021\"]],\"matrix\":[1,0,0,0,1,0,0,0,1]}";
+                    if(op=="begin")return "1";
+                    if(op=="chunk")return "{\"faces\":[],\"edges\":[[1,[0,0,0,1,2,3]]]}";
+                    if(op=="end")return "[]";
+                    if(op=="export"&&data.StartsWith("view;visible;0;;1,0,0,0,1,0,0,0,1;0;")){submitCount++;return "{\"accepted\":true}";}
+                    throw new Exception("Unexpected live message: "+op);
+                });
+                Need(result==1&&submitCount==1,"live menu render and complete bridge round trip");
+            }
             Console.WriteLine("WebView2 host and HTML bridge checks passed");
         }
         Console.WriteLine("DXF dialog checks passed");return 0;

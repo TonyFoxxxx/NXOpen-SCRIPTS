@@ -30,7 +30,7 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 | [NX_Delete_Empty_Tools.cs](scripts/NX_Delete_Empty_Tools.cs) | V1 | Delete empty CAM tools without operations, with a preview and one undo step. | [All features](docs/en/delete-empty-tools.md) |
 | [NX_ESKD_Format_GOST_A.cs](scripts/NX_ESKD_Format_GOST_A.cs) | V1.47 | ESKD drawing borders, title blocks and annotation formatting. | [All features](docs/en/eskd.md) |
 | [NX_Export_Drawing_To_PDF.cs](scripts/NX_Export_Drawing_To_PDF.cs) | V1.13 | Export the current sheet to PDF with adjustable line weights. | [All features](docs/en/export-pdf.md) |
-| [NX_Export_Current_View_To_DXF.cs](scripts/NX_Export_Current_View_To_DXF.cs) | V1.16 | Export a 1:1 projection normal to a face or from the current view: visible edges, exterior outlines or selected curves; selectable DXF revision. | [All features](docs/en/export-dxf.md) |
+| [NX_Export_Current_View_To_DXF.cs](scripts/NX_Export_Current_View_To_DXF.cs) | V1.17 | One SmartBook Neo menu with a live model, F8, face and curve picking, and a 1:1 DXF in the selected revision. | [All features](docs/en/export-dxf.md) |
 | [NX_Rename_Assemblies.cs](scripts/NX_Rename_Assemblies.cs) | V1.05 | Rename part and assembly files and update component references. | [All features](docs/en/rename-assemblies.md) |
 | [NX_Save_Project_And_Archive.py](scripts/NX_Save_Project_And_Archive.py) | V1 | Save the work-part PRT and replace one sibling ZIP without temporary files. | [All features](docs/en/save-project-archive.md) |
 | [NX_Open_Project_Folder.cs](scripts/NX_Open_Project_Folder.cs) | V1.01 | Open the current PRT folder in Windows Explorer. | [All features](docs/en/open-project-folder.md) |
@@ -40,7 +40,11 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 
 Each guide covers features, use, settings, output files and limitations. See the [changelog](CHANGELOG.en.md) for release history.
 
-### Latest update — PATTERN_CURVE V1.02 · 2026-12-09
+### Latest update — DXF export V1.17 · 2026-12-09
+
+One SmartBook Neo menu displays the open NX model. Rotate it, align it with F8, select a face or individual curves, and set the DXF revision in the same window. V1.17 is available through the NX script updater. [Guide](docs/en/export-dxf.md#latest-release).
+
+### Also released — PATTERN_CURVE V1.02 · 2026-12-09
 
 The complete panel opens in one window. It hides during geometry selection and marks confirmed picks when it returns. Part and Blank have independent ON/TANTO settings. Results open in a separate report window. [Details](docs/en/pattern-curve.md#latest-release).
 
