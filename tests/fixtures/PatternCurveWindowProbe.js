@@ -48,11 +48,12 @@
       const input=$('count-'+i);input.value='10';input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();input.click();
       check(input.selectionStart===0 && input.selectionEnd===2,'count selection');
     }
+    $('route-mode').scrollIntoView({block:'center'});
     $('route-mode').click();
     check($('choice-popup').querySelector('[aria-selected=true]').textContent==='Как в операции','selected option');
     check(getComputedStyle($('route-mode')).outlineOffset==='0px','focus outline');
     $('route-mode').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
     check($('choice-popup').hidden && s.page==='boundaries' && !$('apply').disabled,'popup escape');
     send('qa','boundaries');click('apply');
-  } catch(error) {send('qa','ERROR '+error);send('close');}
+  } catch(error) {send('qa','ERROR '+error.stack);send('close');}
 })();
