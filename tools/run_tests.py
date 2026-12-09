@@ -41,8 +41,10 @@ def main():
         if (os.name != "nt" or os.environ.get("GITHUB_ACTIONS") != "true"
                 or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
                 or len(command) != 2 or command[0] != sys.executable
-                or Path(command[1]).resolve() != Path(__file__).resolve().parents[1] / "tests/test_dxf_dialogs.py"):
-            parser.error("--hosted-webview is limited to the DXF fixture on an isolated GitHub-hosted Windows VM")
+                or Path(command[1]).resolve() not in {
+                    Path(__file__).resolve().parents[1] / "tests/test_dxf_dialogs.py",
+                    Path(__file__).resolve().parents[1] / "tests/test_pattern_curve_panel.py"}):
+            parser.error("--hosted-webview requires a supported window fixture on an isolated GitHub-hosted Windows VM")
     now = datetime.now(timezone.utc)
     path = args.log or (Path(tempfile.gettempdir()) / "NXOpen-SCRIPTS" / "test-logs" /
                         (now.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:12] + ".log"))

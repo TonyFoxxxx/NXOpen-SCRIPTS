@@ -33,5 +33,11 @@ jobs:
           NX_DXF_HOSTED_WEBVIEW: '1'
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: python -c "import subprocess,sys; sys.exit(subprocess.call([sys.executable,'tools/run_tests.py','--hosted-webview','--timeout','145','--',sys.executable,'tests/test_dxf_dialogs.py']))"
+      - name: Exercise the PATTERN_CURVE window on the isolated Windows runner
+        if: runner.os == 'Windows'
+        env:
+          NX_PATTERN_HOSTED_WEBVIEW: '1'
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: python -c "import subprocess,sys; sys.exit(subprocess.call([sys.executable,'tools/run_tests.py','--hosted-webview','--timeout','140','--',sys.executable,'tests/test_pattern_curve_panel.py']))"
       - name: Run project tests in the background
         run: python tools/run_tests.py

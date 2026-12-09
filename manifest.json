@@ -88,10 +88,10 @@
       "id": "PATTERN_CURVE",
       "name": "PATTERN_CURVE",
       "file": "PATTERN_CURVE.cs",
-      "version": "V1.02",
+      "version": "V1.03",
       "path": "scripts/PATTERN_CURVE.cs",
-      "sha256": "93cddf49ca77be1a4d5f461a2bf006bd18c8fb939d149335815601743fa9076d",
-      "description": "Массив по трём точкам с добавлением кривых в Part Boundaries, Blank Boundaries или оба набора.",
+      "sha256": "7f898c67bbd40682bfc3b38768cbb5726f9e5e120027fd3fac51e887ca2abc2c",
+      "description": "Массив кривых с модели или назначенных границ Part и Blank внутри одной CAM-операции.",
       "release_date": "2026-12-09"
     },
     {

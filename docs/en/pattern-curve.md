@@ -4,9 +4,22 @@
 
 ## Latest release
 
-**V1.02 · 2026-12-09.** The complete panel opens in one window. It hides during geometry selection and marks confirmed picks when it returns. Part and Blank have independent ON/TANTO settings. Results open in a separate report window.
+**V1.03 · 2026-12-09.** The launcher opens two workflows. The operation-boundaries workflow patterns the selected contours within the same CAM operation and retains their planes, Open/Closed type and ON/TANTO position. Keep the original destination or choose Part and Blank manually. The windows use the Export DXF design.
 
-## Using the journal
+## Launch
+
+Preselect an operation in the Operation Navigator or select it from the journal. Choose «Кривые с модели» (model curves) or «Границы из операции» (assigned operation boundaries). When invoking the journal from another interactive journal, pass `--boundaries` or `--curves` to open that workflow directly.
+
+## Assigned operation boundaries
+
+1. Select **Part**, **Blank** or **Оба набора** (both). Check the source contours. Each row shows the shape, curve count and tool position. A row explains when NX cannot expose its members as curves or edges of the work part.
+2. Pick the pattern origin and one next point for each active direction. The X and Y counts include the original position.
+3. Under **Куда добавить** (destination), **Как в операции** keeps each contour in its source role. Choose **Выбрать вручную** to send the checked contours to Part, Blank or both. **Из контура** preserves the source tool position. Select **ON** or **TANTO** to override it for a destination. If two source sets supply conflicting positions for the same contour, choose one position or one source.
+4. Click **Добавить в операцию**. A 10 × 10 pattern of one engraving contour already assigned to Part adds 99 copies, giving 100 contours in a single operation. A new destination also receives the original position. Part and Blank share copied geometry when both are selected.
+
+The journal preserves curve membership, material side, Open/Closed and the boundary plane. A user-defined plane follows each translation, including Z steps. An automatic plane stays automatic. The journal reads the boundaries back from NX to verify the result.
+
+## Model curves
 
 1. In NX Manufacturing, select an operation in the Operation Navigator and launch **PATTERN_CURVE**. You can also choose the operation in the panel. Install it through the **NX_Update_Scripts** new-scripts filter or download the journal directly. [Journal file](../../scripts/PATTERN_CURVE.cs)
 2. Click **Выбрать кривые** (pick curves). The panel hides while NX takes the selection. Choose **Single Curve**, **Connected Curves**, **Tangent Curves** or **Feature Curves** and confirm with **OK**. When the panel returns, a checkmark and count identify the selected curves. Cancelling a replacement keeps the previous set. Separate contours become separate boundaries.
@@ -24,4 +37,4 @@ The journal accepts work-part curves, including sketch segments. It reads bounda
 
 After applying, the journal reopens the editor and checks curve membership, Open/Closed, ON/TANTO and the selected manual plane. An existing matching source contour counts as already assigned. If NX rejects a boundary or loses a pre-existing boundary, the journal rolls back the run and checks the result. One **Ctrl+Z** undoes a successful addition.
 
-The panel uses native Windows controls. Its report stays in memory.
+The interface requires the x64 Microsoft Edge WebView2 Runtime. The HTML and report are served from memory. The journal uses the NX-supplied loader when available and otherwise the verified loader shared with Export DXF. The WebView2 profile is shared with Export DXF. The launcher, setup panel and report remember their own sizes.

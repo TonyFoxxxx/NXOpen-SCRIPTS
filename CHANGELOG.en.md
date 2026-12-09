@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-09 — PATTERN_CURVE V1.03
+
+The launcher opens two workflows. The operation-boundaries workflow patterns the selected contours within the same CAM operation and retains their planes, Open/Closed type and ON/TANTO position. Keep the original destination or choose Part and Blank manually. The windows use the Export DXF design.
+
 ## 2026-12-09 — Script updater V1.21
 
 The light R10 HTML window opens inside NX with WebView2. The catalog loads on launch; separate filters show updates and new scripts, with a sortable release date. Files absent from the catalog stay hidden. A click inspects a row; a checkbox or double-click marks it for application.
