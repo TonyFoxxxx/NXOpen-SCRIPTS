@@ -10,11 +10,45 @@ internal static class AssignedFixture
     }
     private static int Curves(Part p){int n=0;foreach(var c in p.Curves)n++;return n;}
     private static int Operations(Part p){int n=0;foreach(var o in p.CAMSetup.CAMOperationCollection)n++;return n;}
+    private static bool pointLocked, denyPoint;
+    private static int pointResponse, pointCalls;
+    internal static int LockUgAccess(int from){
+        Check(from==UFConstants.UF_UI_FROM_CUSTOM&&!pointLocked,"point dialog lock");
+        if(denyPoint)return UFConstants.UF_UI_LOCK_ERROR;
+        pointLocked=true;return UFConstants.UF_UI_LOCK_SET;
+    }
+    internal static int UnlockUgAccess(int from){
+        Check(pointLocked&&from==UFConstants.UF_UI_FROM_CUSTOM,"unexpected unlock");
+        pointLocked=false;return UFConstants.UF_UI_UNLOCK_SET;
+    }
+    internal static void PointConstruct(string cue,ref UFUi.PointBaseMethod method,out Tag tag,double[] xyz,out int answer){
+        Check(pointLocked && cue.StartsWith("Specify") && method==UFUi.PointBaseMethod.PointInferred,"constructor needs NX UI access");
+        ++pointCalls;
+        xyz[0]=pointCalls;xyz[1]=4;xyz[2]=11.33;
+        tag=Session.GetSession().Parts.Work.Points.CreatePoint(new Point3d(xyz[0],xyz[1],xyz[2])).Tag;
+        if(pointResponse==-1)throw new InvalidOperationException("Picker interrupted");
+        answer=pointResponse;
+    }
+    private static void TestPointPicking(PatternJob j,Part p){
+        int before=p.Points.ToArray().Length;
+        pointResponse=UFConstants.UF_UI_OK;
+        for(int i=0;i<3;i++)Check(j.PickPoint(i)&&j.Points[i].Value.X==i+1&&!pointLocked,"confirmed point "+i);
+        pointResponse=UFConstants.UF_UI_CANCEL;
+        Check(!j.PickPoint(1)&&j.Points[1].Value.X==2&&!pointLocked,"cancel preserves X");
+        denyPoint=true;
+        try{j.PickPoint(2);throw new Exception("missing lock failure");}
+        catch(InvalidOperationException e){Check(e.Message.Contains("занят")&&!pointLocked&&pointCalls==4,"busy NX");}
+        denyPoint=false;pointResponse=-1;
+        try{j.PickPoint(0);throw new Exception("missing picker exception");}
+        catch(InvalidOperationException e){Check(e.Message=="Picker interrupted"&&!pointLocked,"unlock on exception");}
+        Check(p.Points.ToArray().Length==before && j.Points[0].Value.X==1,"point cleanup and prior coordinate");
+    }
     internal static void Run(){
         var s=Session.GetSession();PartLoadStatus load;
         var p=(Part)s.Parts.OpenBaseDisplay(Path.Combine(Environment.GetEnvironmentVariable("PC_QA"),"sample.prt"),out load);load.Dispose();
         if(!s.IsCamSessionInitialized())s.CreateCamSession();var uf=UFSession.GetUFSession();
         string op="PLANAR_PROFILING";var job=Job(op);
+        TestPointPicking(Job(op),p);
         var line=p.Curves.CreateLine(new Point3d(214,0,11.33),new Point3d(216,0,11.33));line.SetName("Engraving S");
         job.Sources.Add(line);job.Plane=new PlanarBoundaryPlane(p,uf,new Point3d(108,-108,11.33),new Vector3d(0,0,-1));
         PatternEngine.Apply(job,1,1,true,false,false,false);

@@ -4,7 +4,7 @@
 
 ## Latest release
 
-**V1.03 · 2026-12-09.** The launcher opens two workflows. The operation-boundaries workflow patterns the selected contours within the same CAM operation and retains their planes, Open/Closed type and ON/TANTO position. Keep the original destination or choose Part and Blank manually. The windows use the Export DXF design.
+**V1.04 · 2026-12-09.** The origin, X and Y buttons now acquire NX UI access before opening the point constructor. Each Part and Blank contour has a number. Drag the handle below the list to resize it. The journal remembers the list height and the size of each window.
 
 ## Launch
 
@@ -12,7 +12,7 @@ Preselect an operation in the Operation Navigator or select it from the journal.
 
 ## Assigned operation boundaries
 
-1. Select **Part**, **Blank** or **Оба набора** (both). Check the source contours. Each row shows the shape, curve count and tool position. A row explains when NX cannot expose its members as curves or edges of the work part.
+1. Select **Part**, **Blank** or **Оба набора** (both). Check the source contours. Numbering starts at 1 in each source set. When both sets are visible, each contour keeps its number. Each row shows the shape, curve count and tool position. A row explains when NX cannot expose its members as curves or edges of the work part.
 2. Pick the pattern origin and one next point for each active direction. The X and Y counts include the original position.
 3. Under **Куда добавить** (destination), **Как в операции** keeps each contour in its source role. Choose **Выбрать вручную** to send the checked contours to Part, Blank or both. **Из контура** preserves the source tool position. Select **ON** or **TANTO** to override it for a destination. If two source sets supply conflicting positions for the same contour, choose one position or one source.
 4. Click **Добавить в операцию**. A 10 × 10 pattern of one engraving contour already assigned to Part adds 99 copies, giving 100 contours in a single operation. A new destination also receives the original position. Part and Blank share copied geometry when both are selected.

@@ -27,6 +27,12 @@ class AssignedBoundariesTests(unittest.TestCase):
         append = "uf.Cambnd.AppendBndFromCurve(op.Tag,AssignedCatalog.Kinds[r],tags.Length,tags,ref w.Plane,app);"
         self.assertEqual(src.count(append), 1)
         src = src.replace(append, append + " AssignedFixture.AfterAppend();")
+        start = src.index("    internal bool PickPoint(int index)")
+        end = src.index("    internal bool PickPlane()", start)
+        picker = src[start:end]
+        for method in ("LockUgAccess", "PointConstruct", "UnlockUgAccess"):
+            picker = picker.replace("Uf.Ui." + method, "AssignedFixture." + method)
+        src = src[:start] + picker + src[end:]
         src += "\n" + (ROOT / "tests/fixtures/PatternCurveOperation.cs").read_text(encoding="utf8")
         with tempfile.TemporaryDirectory(prefix="nx-pattern-operation-", ignore_cleanup_errors=True) as tmp:
             wd = Path(tmp)

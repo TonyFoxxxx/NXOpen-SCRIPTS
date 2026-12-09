@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -19,9 +20,13 @@ class PatternCurvePanelTests(unittest.TestCase):
                 + section('    internal static string J(', 'internal sealed class PatternJob'))
         probe = (ROOT / 'tests/fixtures/PatternCurveWindowProbe.js').read_text(encoding='utf8')
         core = core.replace('</script></body></html>',probe.replace('"','""')+'\n</script></body></html>')
-        core = core.replace('string cmd=a[1];','string cmd=a[1];if(cmd=="qa"){TraceProbe(a[2]);return;}')
+        core = core.replace('private sealed class Panel','private sealed partial class Panel')
+        core = core.replace('string cmd=a[1];','string cmd=a[1];if(cmd=="qa"){TraceProbe(a[2]);return;}if(cmd=="qa-size"){CheckWindowSize(a[2]);return;}')
+        core = core.replace('let listHeight=@LIST_HEIGHT@;', 'window.testRestart=@QA_RESTART@;let listHeight=@LIST_HEIGHT@;')
+        core = core.replace('Document.Replace(', 'Document.Replace("@QA_RESTART@",Environment.GetEnvironmentVariable("PATTERN_TEST_RESTART")=="1"?"true":"false").Replace(')
         core = core.replace('Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)','Environment.CurrentDirectory')
-        core = core.replace(r'Software\NXOpen-Scripts\PATTERN_CURVE',r'Software\NXOpen-Scripts\PatternCurveDisposableFixture')
+        key = 'Software\\PatternCurveFixture-' + uuid.uuid4().hex
+        core = core.replace(r'Software\NXOpen-Scripts\PATTERN_CURVE',key)
         if os.name != 'nt':
             self.skipTest('Win32 and WebView2 are required')
         csc = Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
@@ -35,10 +40,18 @@ class PatternCurvePanelTests(unittest.TestCase):
                 return
             self.assertEqual(os.environ.get('RUNNER_ENVIRONMENT'),'github-hosted')
             self.assertEqual(os.environ.get('GITHUB_ACTIONS'),'true')
-            proc = subprocess.run([str(wd/'Panel.exe')],cwd=wd,capture_output=True,text=True,encoding='utf8',errors='replace',timeout=85)
-            self.assertEqual(proc.returncode,0,proc.stdout+'\n'+proc.stderr)
-            self.assertIn('PATTERN WINDOW PASSED',proc.stdout)
-            print(proc.stdout)
+            import winreg
+            try:
+                for restart in ('0','1'):
+                    proc = subprocess.run([str(wd/'Panel.exe')],cwd=wd,capture_output=True,text=True,encoding='utf8',
+                                          env=dict(os.environ,PATTERN_TEST_RESTART=restart),errors='replace',timeout=55)
+                    self.assertEqual(proc.returncode,0,proc.stdout+'\n'+proc.stderr)
+                    self.assertIn('PATTERN WINDOW PASSED',proc.stdout)
+            finally:
+                try:
+                    winreg.DeleteKey(winreg.HKEY_CURRENT_USER,key)
+                except FileNotFoundError:
+                    pass
 
 
 if __name__ == '__main__':

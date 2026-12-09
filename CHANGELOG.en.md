@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-09 — PATTERN_CURVE V1.04
+
+The origin, X and Y buttons now acquire NX UI access before opening the point constructor. Each Part and Blank contour has a number. Drag the handle below the list to resize it. The journal remembers the list height and the size of each window.
+
 ## 2026-12-09 — PATTERN_CURVE V1.03
 
 The launcher opens two workflows. The operation-boundaries workflow patterns the selected contours within the same CAM operation and retains their planes, Open/Closed type and ON/TANTO position. Keep the original destination or choose Part and Blank manually. The windows use the Export DXF design.

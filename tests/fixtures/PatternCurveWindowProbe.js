@@ -6,9 +6,17 @@
   }
   const click = action => [...document.querySelectorAll('[data-action]')].find(b => b.dataset.action === action && b.getClientRects().length).click();
   function check(value, message) { if (!value) throw Error(message); }
+  async function points(){
+    for(const i of [1,2,0]){
+      click('point-'+i);await waitFor(()=>!busy && s.points[i]);
+    }
+    click('point-2');await waitFor(()=>!busy && document.querySelector('.point-notice'));
+    check(s.points[2][1]===-24 && document.querySelector('.point-notice').previousElementSibling.querySelector('[data-action="point-2"]'),'cancelled point');
+  }
   try {
     await waitFor(() => $('dialog').getBoundingClientRect().width || s.page==='report');
     await new Promise(resolve=>setTimeout(resolve,300));
+    send('qa-size',s.page);
     if (s.page === 'report') {
       check($('dialog').hidden && $('report-text').textContent==='fixture report','report');
       send('qa','report'); click('close'); return;
@@ -16,9 +24,26 @@
     check(document.querySelectorAll('.route-choice').length===2,'launcher');
     send('qa','menu');click('enter-curves');await waitFor(()=>!busy && s.page==='curves');
     click('curves');await waitFor(()=>!busy && s.geometry===1);
+    send('qa-size','curves');await points();
     check(document.querySelector('.classic .circle-check'),'geometry checkmark');
     send('qa','curves');click('home');await waitFor(()=>!busy && s.page==='menu');
     click('enter-boundaries');await waitFor(()=>!busy && s.page==='boundaries');
+    send('qa-size','boundaries');await points();
+    check(document.querySelector('.boundary-number').textContent==='№1','Part number');
+    click('scope-1');check(document.querySelector('.boundary-number').textContent==='№1','Blank number');
+    click('scope-both');check(document.querySelectorAll('.boundary-number').length===2,'both numbers');click('scope-0');
+    const grip=$('list-grip'),list=$('contour-list');
+    if(window.testRestart){check(listHeight===160 && list.offsetHeight===160,'restored list height');}
+    else{
+      grip.dispatchEvent(new KeyboardEvent('keydown',{key:'Home',bubbles:true}));
+      grip.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
+      check(list.offsetHeight===64,'list keyboard size');
+      // Synthetic pointer events have no OS pointer capture. Exercise the actual resize handlers.
+      grip.setPointerCapture=()=>{};
+      for(const [type,y] of [['pointerdown',20],['pointermove',116],['pointerup',116]])
+        grip.dispatchEvent(new PointerEvent(type,{clientY:y,pointerId:7,bubbles:true}));
+      check(list.offsetHeight===160,'resize by dragging');
+    }
     for(const i of [0,1]) {
       const input=$('count-'+i);input.value='10';input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();input.click();
       check(input.selectionStart===0 && input.selectionEnd===2,'count selection');

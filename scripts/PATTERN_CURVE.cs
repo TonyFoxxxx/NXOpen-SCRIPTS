@@ -1,5 +1,5 @@
 // PATTERN_CURVE — массив кривых по трём точкам в границы CAM.
-// SCRIPT_VERSION: V1.03
+// SCRIPT_VERSION: V1.04
 // Рабочее имя: PATTERN_CURVE.cs. Siemens NX / Designcenter, Windows x64.
 
 using System;
@@ -19,7 +19,7 @@ using V = PatternChains.V;
 
 public class PATTERN_CURVE
 {
-    private const string SCRIPT_VERSION = "V1.03";
+    private const string SCRIPT_VERSION = "V1.04";
     internal static readonly string Title = "PATTERN_CURVE — " + SCRIPT_VERSION + " — " +
         Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
 
@@ -73,6 +73,7 @@ public class PATTERN_CURVE
         internal string Page;
         internal RunReport Result;
         internal string Notice="";
+        private int noticePoint = -1;
         private readonly Dictionary<string,PatternJob> jobs=new Dictionary<string,PatternJob>();
         private PatternJob job;
         private AssignedCatalog catalog;
@@ -99,7 +100,7 @@ public class PATTERN_CURVE
         }
         internal void Action(string action,string data)
         {
-            Notice="";
+            Notice=""; noticePoint=-1;
             if(action=="home"){Page="menu";return;}
             if(action=="enter"){Enter(data);return;}
             if(Page!="curves"&&Page!="boundaries"||job==null)throw new InvalidOperationException("Выберите раздел.");
@@ -113,9 +114,9 @@ public class PATTERN_CURVE
             if(action=="point"){
                 string[] args=data.Split(',');if(args.Length!=3)throw new ArgumentException("Параметры точки не распознаны.");
                 int i=Number(args[0]);if(i<0||i>2)throw new ArgumentOutOfRangeException("index");
-                if(job.PickPoint(i)&&i==0){
-                    if(args[1]=="1"&&!job.Points[1].HasValue&&!job.PickPoint(1))return;
-                    if(args[2]=="1"&&!job.Points[2].HasValue)job.PickPoint(2);
+                if(SelectPoint(i)&&i==0){
+                    if(args[1]=="1"&&!job.Points[1].HasValue&&!SelectPoint(1))return;
+                    if(args[2]=="1"&&!job.Points[2].HasValue)SelectPoint(2);
                 }
                 return;
             }
@@ -139,6 +140,17 @@ public class PATTERN_CURVE
                 Result=new RunReport((String.IsNullOrEmpty(job.Report)?Title+"\r\nЭтап: "+job.Stage+"\r\n"+ErrorDetails(ex):job.Report),ex.Message,false);
             }
         }
+        private bool SelectPoint(int index)
+        {
+            noticePoint = index;
+            try {
+                if (job.PickPoint(index)) { noticePoint = -1; return true; }
+                Notice = "Выбор точки отменён.";
+            } catch (NXException e) {
+                Notice = "NX " + e.ErrorCode + ": " + e.Message;
+            }
+            return false;
+        }
         private static int Number(string s){int n;if(!Int32.TryParse(s,NumberStyles.None,CultureInfo.InvariantCulture,out n))throw new ArgumentException("Ожидалось целое неотрицательное число.");return n;}
         private static bool Bit(string s){if(s=="1")return true;if(s=="0")return false;throw new ArgumentException("Неверное состояние флажка.");}
         private static int Mode(string s){if(s=="source")return -1;if(s=="ON")return 0;if(s=="TANTO")return 1;throw new ArgumentException("Неверное положение границы.");}
@@ -148,6 +160,7 @@ public class PATTERN_CURVE
             if(Page=="report"){
                 b.Append(",\"heading\":").Append(J(Result.Heading)).Append(",\"summary\":").Append(J(Result.Summary)).Append(",\"text\":").Append(J(Result.Text));
             }else if((Page=="curves"||Page=="boundaries")&&job!=null){
+                b.Append(",\"noticePoint\":").Append(noticePoint);
                 b.Append(",\"operations\":[");
                 var names=job.OperationNames();for(int i=0;i<names.Count;i++){if(i>0)b.Append(',');b.Append(J(names[i]));}
                 b.Append("],\"selected\":").Append(job.Selected).Append(",\"rev\":").Append(Page=="boundaries"?sourceRevision:0).Append(",\"roles\":[").Append(job.HasPart?"true":"false").Append(',').Append(job.HasBlank?"true":"false").Append(']');
@@ -155,7 +168,7 @@ public class PATTERN_CURVE
                 for(int i=0;i<3;i++){if(i>0)b.Append(',');var p=job.Points[i];if(p.HasValue)b.Append('[').Append(F(p.Value.X)).Append(',').Append(F(p.Value.Y)).Append(',').Append(F(p.Value.Z)).Append(']');else b.Append("null");}
                 b.Append("],\"rows\":[");
                 if(Page=="boundaries"&&catalog!=null)foreach(var row in catalog.Rows){
-                    if(row.Id>0)b.Append(',');b.Append("{\"id\":").Append(row.Id).Append(",\"role\":").Append(row.Role).Append(",\"label\":").Append(J(row.Label))
+                    if(row.Id>0)b.Append(',');b.Append("{\"id\":").Append(row.Id).Append(",\"ordinal\":").Append(row.Ordinal).Append(",\"role\":").Append(row.Role).Append(",\"label\":").Append(J(row.Label))
                        .Append(",\"count\":").Append(row.Raw.Tags.Length).Append(",\"closed\":").Append(row.Closed?"true":"false")
                        .Append(",\"mode\":").Append(J(row.Mode)).Append(",\"problem\":").Append(J(row.Problem)).Append('}');
                 }
@@ -255,6 +268,11 @@ public class PATTERN_CURVE
             string cmd=a[1];
             if(cmd=="ready"){if(!ready){ready=true;KillTimer(window,(UIntPtr)23);PostMessageW(window,ReadyFrame,IntPtr.Zero,IntPtr.Zero);}return;}
             if(!ready)return;
+            if(cmd=="list-height" && flow.Page=="boundaries"){
+                int h;
+                if(Int32.TryParse(a[2],NumberStyles.None,CultureInfo.InvariantCulture,out h))WindowSize.SaveListHeight(h);
+                return;
+            }
             if(cmd=="drag"||cmd=="size"){
                 int direction=0;if(cmd=="size"&&(!Int32.TryParse(a[2],out direction)||direction<1||direction>8))return;
                 PostMessageW(window,Drag,(IntPtr)direction,IntPtr.Zero);return;
@@ -276,7 +294,7 @@ public class PATTERN_CURVE
                 try{flow.Action(cmd,request[1]);}
                 catch(Exception e){flow.Notice=e.Message;if(cmd=="enter")flow.Page="menu";}
                 if(flow.Result!=null){done=true;return;}
-                if(sizePage!=SizeKey(flow.Page)){
+                if(sizePage!=flow.Page){
                     ConfigureSize(flow.Page);if(presented){Rect b;if(GetWindowRect(window,out b)){position=Bounds(true,b);SetWindowPos(window,IntPtr.Zero,position.left,position.top,position.W,position.H,0x14);}}
                 }
                 Send(flow.State());
@@ -285,10 +303,10 @@ public class PATTERN_CURVE
                 if(pick&&!done&&!closing){BlockOwner();Present();}
             }
         }
-        private static string SizeKey(string page){return page=="curves"||page=="boundaries"?"setup":page;}
         private void ConfigureSize(string page){
-            sizePage=SizeKey(page);
-            if(!WindowSize.Read(sizePage,out wantedW,out wantedH)){
+            sizePage=page;
+            if(!WindowSize.Read(page,out wantedW,out wantedH) &&
+               !((page=="curves"||page=="boundaries")&&WindowSize.Read("setup",out wantedW,out wantedH))){
                 wantedW=sizePage=="menu"?465:sizePage=="report"?535:510;
                 wantedH=sizePage=="menu"?288:sizePage=="report"?570:805;
             }
@@ -346,6 +364,7 @@ public class PATTERN_CURVE
         private void Send(string data){Check(Method<StringOp>(web,33)(web,data));}
         private string Render(){
             return Document.Replace("@KEY@",nonce).Replace("@VERSION@",SCRIPT_VERSION)
+                .Replace("@LIST_HEIGHT@",WindowSize.ListHeight().ToString(CultureInfo.InvariantCulture))
                 .Replace("@AUTHOR@",Title.Substring(Title.LastIndexOf(" — ",StringComparison.Ordinal)+3)).Replace("@STATE@",flow.State());
         }
         private void Start(){
@@ -362,14 +381,28 @@ public class PATTERN_CURVE
         {
             // One packed size per user, machine and window.
             private const string PathKey=@"Software\NXOpen-Scripts\PATTERN_CURVE";
-            private static string Value(string page) { return (page=="report"?"ReportSizeDip-":page=="menu"?"MenuSizeDip-":"WindowSizeDip-") + Environment.MachineName; }
+            private static string Value(string page) {
+                string key=page=="report"?"ReportSizeDip-":page=="menu"?"MenuSizeDip-":
+                    page=="boundaries"?"BoundariesSizeDip-":page=="curves"?"CurvesSizeDip-":"WindowSizeDip-";
+                return key+Environment.MachineName;
+            }
+            internal static int ListHeight(){
+                uint data=0,bytes=4,type;
+                return RegGetValueW(User,PathKey,"ContourListDip-"+Environment.MachineName,16,out type,ref data,ref bytes)==0
+                    && bytes==4 && data>=48 && data<=16384 ? (int)data : 0;
+            }
+            internal static void SaveListHeight(int h){
+                if(h<48||h>16384)return;
+                uint data=(uint)h;
+                RegSetKeyValueW(User,PathKey,"ContourListDip-"+Environment.MachineName,4,ref data,4);
+            }
             private static readonly IntPtr User=(IntPtr)unchecked((int)0x80000001);
             internal static bool Read(string page,out int w,out int h){
                 uint data=0,bytes=4,type;bool ok=RegGetValueW(User,PathKey,Value(page),16,out type,ref data,ref bytes)==0&&bytes==4;
-                w=(int)(data&65535);h=(int)(data>>16);return ok&&w>=420&&h>=290&&w<=16384&&h<=16384;
+                w=(int)(data&65535);h=(int)(data>>16);return ok&&w>0&&h>0&&w<=16384&&h<=16384;
             }
             internal static void Write(string page,int w,int h){
-                if(w<420||h<290||w>16384||h>16384)return;uint data=(uint)w|((uint)h<<16);
+                if(w<=0||h<=0||w>16384||h>16384)return;uint data=(uint)w|((uint)h<<16);
                 RegSetKeyValueW(User,PathKey,Value(page),4,ref data,4); // Preferences are optional on locked-down PCs.
             }
             [DllImport("advapi32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern int RegGetValueW(IntPtr key,string sub,string value,uint flags,out uint type,ref uint data,ref uint size);
@@ -903,7 +936,11 @@ h3{ font-size: .94rem; line-height: 1.3; font-weight: 625; letter-spacing: -.012
 .source-tabs{ flex-wrap: nowrap; width: 100%; }
 .source-tabs button{ flex: 1; min-height: 31px; }
 .source-tabs .n{ font-size: .69rem; color: var(--muted); font-variant-numeric: tabular-nums; margin-left: 3px; }
-.contours{ margin-top: 5px; max-height: 128px; overflow: auto; }
+.contours{ margin-top: 5px; height: var(--list-height,auto); max-height: min(var(--list-height,128px),max(128px,calc(100vh - 100px))); overflow: auto; }
+.list-grip{ display: grid; place-items: center; height: 14px; cursor: ns-resize; touch-action: none; user-select: none; border-radius: 6px; }
+.list-grip::after{ content: ''; width: 32px; height: 3px; border-radius: 4px; background: var(--line); }
+.list-grip:hover::after, .list-grip:focus-visible::after, .list-grip:active::after{ background: var(--accent2); }
+.boundary-number{ color: var(--soft); font-size: .78rem; font-variant-numeric: tabular-nums; margin-right: 5px; }
 .source-row, .checkrow{ display: flex; align-items: center; min-width: 0; gap: 9px; cursor: pointer; }
 .source-row{ padding: 6px 2px; border-bottom: 1px solid var(--fine); }
 .source-row:last-child{ border-bottom: 0; padding-bottom: 1px; }
@@ -1036,6 +1073,8 @@ const flag=(yes,attr)=>yes?' '+attr:'';
 const number=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3});
 const key='@KEY@';
 let s=@STATE@,busy=false;
+let listHeight=@LIST_HEIGHT@;
+if(listHeight)document.documentElement.style.setProperty('--list-height',listHeight+'px');
 const memory=new Map();
 const send=(action,data='')=>window.chrome.webview.postMessage(key+'|'+action+'|'+data);
 function run(action,data=''){
@@ -1264,10 +1303,46 @@ function srcCard(p){
     return button('scope-'+k,i===2?label:label+' <span class=""n"">'+s.rows.filter(row=>row.role===i).length+'</span>','','aria-pressed=""'+(p.scope===k)+'""'+flag(off,'disabled'));
   }).join('');
   const rows=visibleRows(p),valid=rows.filter(row=>!row.problem),selected=pickedRows(p);
-  const list=rows.map(r=>'<label class=""source-row""><input type=""checkbox"" data-src=""'+r.id+'""'+flag(p.checked.has(r.id),'checked')+flag(!!r.problem,'disabled')+'><span><strong>'+eText(r.label)+'</strong><span class=""data-sub"">'+
+  const list=rows.map(r=>'<label class=""source-row""><input type=""checkbox"" data-src=""'+r.id+'""'+flag(p.checked.has(r.id),'checked')+flag(!!r.problem,'disabled')+'><span><strong><span class=""boundary-number"">№'+r.ordinal+'</span> '+eText(r.label)+'</strong><span class=""data-sub"">'+
     (p.scope==='both'?roles[r.role]+' · ':'')+(r.problem?eText(r.problem):(r.closed?'Замкнутый':'Открытый')+' · Кривых: '+r.count)+'</span></span>'+(r.problem?'':'<span class=""mode-tag"">'+r.mode+'</span>')+'</label>').join('');
   return section(heading('Исходные границы',valid.length>1?button('all',selected.length===valid.length?'Снять все':'Выбрать все','text-btn'):''),
-    '<div class=""segment source-tabs rulekeys"">'+tabs+'</div><div class=""contours"">'+(list||'<p class=""empty"">'+(s.selected<0?'Выберите операцию.':'В этом наборе пока нет контуров.')+'</p>')+'</div>');
+    '<div class=""segment source-tabs rulekeys"">'+tabs+'</div><div class=""contours"" id=""contour-list"">'+(list||'<p class=""empty"">'+(s.selected<0?'Выберите операцию.':'В этом наборе пока нет контуров.')+'</p>')+'</div>'+
+    '<div id=""list-grip"" class=""list-grip"" tabindex=""0"" role=""separator"" aria-orientation=""horizontal"" aria-controls=""contour-list"" aria-label=""Высота списка границ"" title=""Потяните, чтобы изменить высоту списка""></div>');
+}
+function bindListGrip(){
+  const grip=$('list-grip'),list=$('contour-list');
+  const limit=()=>Math.min(16384,Math.max(128,window.innerHeight-100));
+  const height=()=>Math.round(list.getBoundingClientRect().height);
+  const updateAria=()=>{grip.setAttribute('aria-valuemin','48');grip.setAttribute('aria-valuemax',limit());grip.setAttribute('aria-valuenow',Math.max(48,height()));};
+  function resize(h){
+    listHeight=Math.round(Math.max(48,Math.min(limit(),h)));
+    document.documentElement.style.setProperty('--list-height',listHeight+'px');updateAria();
+  }
+  let drag=null;
+  grip.onpointerdown=e=>{
+    if(e.button!==0||drag)return;
+    grip.setPointerCapture(e.pointerId);drag={id:e.pointerId,y:e.clientY,h:height(),original:listHeight};e.preventDefault();
+  };
+  grip.onpointermove=e=>{if(drag&&e.pointerId===drag.id)resize(drag.h+e.clientY-drag.y);};
+  grip.onpointerup=e=>{
+    if(!drag||e.pointerId!==drag.id)return;
+    if(e.clientY!==drag.y||listHeight!==drag.original){resize(drag.h+e.clientY-drag.y);send('list-height',String(listHeight));}
+    drag=null;
+  };
+  grip.onlostpointercapture=()=>{
+    if(!drag)return;
+    listHeight=drag.original;drag=null;
+    if(listHeight)document.documentElement.style.setProperty('--list-height',listHeight+'px');
+    else document.documentElement.style.removeProperty('--list-height');
+    updateAria();
+  };
+  grip.onkeydown=e=>{
+    if(!['Home','End','ArrowUp','ArrowDown'].includes(e.key))return;
+    e.preventDefault();
+    resize(e.key==='Home'?48:e.key==='End'?limit():height()+(e.key==='ArrowDown'?16:-16));
+    send('list-height',String(listHeight));
+  };
+  updateAria();
 }
 function curveCard(){
   function row(label,value,action,caption){
@@ -1297,6 +1372,7 @@ function destination(p){
   return section(heading(curves?'Границы операции':'Куда добавить',route),rows,'routing');
 }
 function render(){
+  const oldList=$('contour-list'),oldScroll=oldList?oldList.scrollTop:0;
   closeChoice();choiceSets.clear();
   const home=s.page==='menu',report=s.page==='report';
   document.body.dataset.page=s.page;$('workspace').className=home?'is-home':'';
@@ -1312,6 +1388,18 @@ function render(){
   const p=prefs(),curves=s.page==='curves';
   $('panel').innerHTML='<h1>'+(curves?'Массив кривых':'Массив границ операции')+'</h1>'+operation()+(curves?curveCard():srcCard(p))+counts(p)+destination(p)+'<p id=""hint"" class=""hint"" aria-live=""polite""></p>';
   $('actions').innerHTML=button('home','Назад','btn left')+button('close','Закрыть','btn')+button('apply','Добавить в операцию','btn export','id=""apply""');numbers();
+  if(!curves){
+    const list=$('contour-list');list.dataset.group=[s.selected,s.rev,p.scope].join('/');
+    if(oldList&&oldList.dataset.group===list.dataset.group)list.scrollTop=oldScroll;
+    bindListGrip();
+  }
+  if(s.notice&&s.noticePoint>=0){
+    const pick=document.querySelector('[data-action=""point-'+s.noticePoint+'""]');
+    if(pick){
+      const note=document.createElement('p');note.className='hint point-notice';note.setAttribute('role','status');note.textContent=s.notice;
+      pick.closest('.step,.point-row').after(note);note.scrollIntoView({block:'nearest'});$('hint').textContent='';
+    }
+  }
 }
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-action]');if(!b||b.disabled||busy)return;
@@ -3256,7 +3344,7 @@ internal sealed class PatternJob
 
     internal bool PickPoint(int index)
     {
-        string[] prompts = { "Укажите общую начальную точку.", "Укажите следующую точку по X от начала.", "Укажите следующую точку по Y от начала." };
+        string[] prompts = { "Specify pattern origin", "Specify next point in X", "Specify next point in Y" };
         Session.UndoMarkId id = Session.SetUndoMark(Session.MarkVisibility.Invisible, "Выбор опорной точки");
         Point3d? next = null;
         try
@@ -3265,7 +3353,18 @@ internal sealed class PatternJob
             double[] xyz = new double[3];
             int answer;
             UFUi.PointBaseMethod method = UFUi.PointBaseMethod.PointInferred;
-            Uf.Ui.PointConstruct(prompts[index] + " — " + PATTERN_CURVE.Title, ref method, out point, xyz, out answer);
+            int status = Uf.Ui.LockUgAccess(UFConstants.UF_UI_FROM_CUSTOM);
+            if (status != UFConstants.UF_UI_LOCK_SET)
+                throw new InvalidOperationException("Конструктор точки NX занят (код " + status + "). Закройте активный диалог NX и повторите выбор.");
+            try
+            {
+                Uf.Ui.PointConstruct(prompts[index], ref method, out point, xyz, out answer);
+            }
+            finally
+            {
+                if (Uf.Ui.UnlockUgAccess(UFConstants.UF_UI_FROM_CUSTOM) == UFConstants.UF_UI_UNLOCK_ERROR)
+                    throw new InvalidOperationException("NX не снял блокировку после выбора точки.");
+            }
             if (answer == UFConstants.UF_UI_OK) next = new Point3d(xyz[0], xyz[1], xyz[2]);
             else if (answer != UFConstants.UF_UI_CANCEL && answer != UFConstants.UF_UI_BACK)
                 throw new InvalidOperationException("Конструктор точки вернул код " + answer + ".");
@@ -4210,7 +4309,7 @@ internal sealed class AssignedCatalog
     internal static readonly string[] Names = { "Part", "Blank" };
     internal sealed class Row
     {
-        internal int Id, Role;
+        internal int Id, Role, Ordinal;
         internal bool Closed, Tanto;
         internal string Label, Problem;
         internal PatternSnapshot.Entry Raw;
@@ -4252,7 +4351,7 @@ internal sealed class AssignedCatalog
                 int ordinal = 0;
                 foreach (var raw in effective.Boundaries)
                 {
-                    var row = new Row { Id = result.Rows.Count, Role = role, Raw = raw, Label = "Контур " + (++ordinal) };
+                    var row = new Row { Id = result.Rows.Count, Role = role, Raw = raw, Ordinal = ++ordinal, Label = "Контур" };
                     result.Rows.Add(row);
                     List<BoundarySet> matches;
                     if (raw.Tags.Length == 0 || !byGeometry.TryGetValue(PatternEngine.Key(raw.Tags), out matches) || matches.Count == 0)
@@ -4536,7 +4635,7 @@ internal static class AssignedPattern
             if(n*Math.Max(routes.Count,prepared.Count)>Int32.MaxValue)throw new ArgumentException("Размер массива превышает диапазон NX.");
             log.AppendLine("Массив: "+nx+" × "+ny+" = "+n+" позиций, включая исходную.");
             for(int k=0;k<3;k++)if(job.Points[k].HasValue)log.AppendLine(new[]{"Начало","Точка X","Точка Y"}[k]+": "+PatternEngine.P(job.Points[k].Value));
-            foreach(int id in selected){var row=catalog.Rows[id];log.AppendLine("Источник "+AssignedCatalog.Names[row.Role]+": "+row.Label+" · "+(row.Closed?"Closed":"Open")+" · "+row.Mode);}
+            foreach(int id in selected){var row=catalog.Rows[id];log.AppendLine("Источник "+AssignedCatalog.Names[row.Role]+" №"+row.Ordinal+": "+row.Label+" · "+(row.Closed?"Closed":"Open")+" · "+row.Mode);}
             log.AppendLine("Плоскости: из исходных контуров, со смещением каждой позиции.");
             var changes=new List<Wanted>();var revised=new HashSet<AssignedCatalog.Row>();
             int[] added=new int[2],kept=new int[2],updates=new int[2];
