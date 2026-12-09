@@ -4,22 +4,52 @@ using System.Runtime.InteropServices;
 // The Windows runner supplies the real WebView2. Only the CAM selections are supplied by the fixture.
 public partial class PATTERN_CURVE
 {
-    private const string SCRIPT_VERSION="V1.03";
-    private const string Title="PATTERN_CURVE — V1.03 — WebView2 fixture";
+    private const string SCRIPT_VERSION="V1.04";
+    private const string Title="PATTERN_CURVE — V1.04 — WebView2 fixture";
     private sealed class Session { }
     private static IntPtr owner;
     private static bool picked, applied;
+    private sealed partial class Panel
+    {
+        internal void CheckWindowSize(string page)
+        {
+            int w=page=="menu"?398:page=="curves"?435:page=="report"?485:508;
+            int h=page=="menu"?261:page=="curves"?482:page=="report"?390:545;
+            if(sizePage!=page)throw new Exception("Wrong window size key "+sizePage);
+            Rect rect;
+            if(!GetWindowRect(window,out rect))throw new Exception("Missing window");
+            if(Environment.GetEnvironmentVariable("PATTERN_TEST_RESTART")=="1"){
+                if(Math.Abs(rect.W-Px(w,dpi))>1||Math.Abs(rect.H-Px(h,dpi))>1)
+                    throw new Exception("Window did not restore "+page+": "+rect.W+" x "+rect.H);
+                return;
+            }
+            SendMessageW(window,0x231,IntPtr.Zero,IntPtr.Zero);
+            SetWindowPos(window,IntPtr.Zero,rect.left,rect.top,Px(w,dpi),Px(h,dpi),0x14);
+            SendMessageW(window,0x232,IntPtr.Zero,IntPtr.Zero);
+        }
+    }
     private sealed class Workflow
     {
         internal string Page="menu", Notice="";
         internal RunReport Result;
+        private readonly string[] coords={"null","null","null"};
+        private int failedAxis=-1;
         internal void Action(string action,string data)
         {
-            if(action=="enter"){Page=data;return;}
+            Notice="";failedAxis=-1;
+            if(action=="enter"){Page=data;for(int i=0;i<3;i++)coords[i]="null";return;}
             if(action=="home"){Page="menu";return;}
             if(action=="curves"){
                 if(NativeVisible(FindWindowW(null,Title))||!NativeEnabled(owner))throw new InvalidOperationException("NX owner or hidden picker window");
                 picked=true;return;
+            }
+            if(action=="point"){
+                if(NativeVisible(FindWindowW(null,Title))||!NativeEnabled(owner))throw new Exception("Point picker owner");
+                int axis=int.Parse(data.Substring(0,1));
+                if(data!=axis+",1,1")throw new Exception("Point action: "+data);
+                if(coords[axis]!="null"){failedAxis=axis;Notice="Выбор точки отменён.";return;}
+                coords[axis]=new[]{"[216,0,11.33]","[192,0,11.33]","[216,-24,11.33]"}[axis];
+                return;
             }
             if(action=="apply"){
                 if(NativeEnabled(owner)||data!="10;10;1;1;0;source;source;0")throw new InvalidOperationException("Apply payload or blocked owner: "+data);
@@ -29,7 +59,7 @@ public partial class PATTERN_CURVE
         }
         internal string State(){
             if(Page=="report")return "{\"page\":\"report\",\"heading\":\"Массив обработан\",\"summary\":\"100\",\"text\":\"fixture report\",\"notice\":\"\"}";
-            return "{\"page\":"+J(Page)+",\"notice\":"+J(Notice)+",\"rev\":1,\"operations\":[\"ENGRAVE\"],\"selected\":0,\"roles\":[true,true],\"points\":[[216,0,11.33],[192,0,11.33],[216,-24,11.33]],\"geometry\":"+(picked?1:0)+",\"plane\":\"\",\"rows\":[{\"id\":0,\"role\":0,\"count\":1,\"closed\":false,\"mode\":\"ON\",\"label\":\"Engraving\",\"problem\":\"\"}]}";
+            return "{\"page\":"+J(Page)+",\"notice\":"+J(Notice)+",\"noticePoint\":"+failedAxis+",\"rev\":1,\"operations\":[\"ENGRAVE\"],\"selected\":0,\"roles\":[true,true],\"points\":["+String.Join(",",coords)+"],\"geometry\":"+(picked?1:0)+",\"plane\":\"\",\"rows\":[{\"id\":0,\"ordinal\":1,\"role\":0,\"count\":1,\"closed\":false,\"mode\":\"ON\",\"label\":\"Engraving\",\"problem\":\"\"},{\"id\":1,\"ordinal\":1,\"role\":1,\"count\":1,\"closed\":false,\"mode\":\"ON\",\"label\":\"Engraving\",\"problem\":\"\"}]}";
         }
     }
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]private static extern IntPtr FindWindowW(string cls,string name);
