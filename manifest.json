@@ -182,10 +182,10 @@
       "id": "NX_Export_Current_View_To_DXF",
       "name": "Экспорт текущего вида DXF",
       "file": "NX_Export_Current_View_To_DXF.cs",
-      "version": "V1.17",
+      "version": "V1.18",
       "path": "scripts/NX_Export_Current_View_To_DXF.cs",
-      "sha256": "ec1811f4051b008120ff4161386c79195b7474a6f1cf3114e9c1c80a38203ee4",
-      "description": "Проекция по грани или текущему виду: видимые рёбра, внешний контур или выбранные кривые; редакции DXF от R12 до 2018."
+      "sha256": "729538ad8f51ab208ba96a7aabc8f43099127dede47c4b866720ad1632c3dd17",
+      "description": "Проекция 1:1 по грани, кривым или текущему виду. Выбор касательных цепочек, видимых рёбер или внешнего контура; DXF от R12 до 2018."
     },
     {
       "id": "NX_Rename_Assemblies",

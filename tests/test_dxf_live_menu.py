@@ -17,7 +17,8 @@ except ImportError:
 def document():
     s = (ROOT / 'scripts/NX_Export_Current_View_To_DXF.cs').read_text(encoding='utf-8-sig')
     h = re.search(r'private const string LiveDocument=@"((?:[^"]|"")*)";', s, re.S).group(1).replace('""', '"')
-    for key, value in {'NONCE': 'fixture', 'AUTHOR': 'by @Tony_Foxxx (TG)', 'VERSION': 'V1.17', 'TITLE': 'Экспорт DXF — V1.17'}.items():
+    version = re.search(r'private const string SCRIPT_VERSION = "([^"]+)";', s).group(1)
+    for key, value in {'NONCE': 'fixture', 'AUTHOR': 'by @Tony_Foxxx (TG)', 'VERSION': version, 'TITLE': 'Экспорт DXF — '+version}.items():
         h = h.replace('@' + key + '@', value)
     return h
 
@@ -26,7 +27,7 @@ def document():
 def packet():
     pts = [-11, -6, 0, 9, -6, 0, 9, 6, 3, -11, 6, 3]
     return {'faces': [[1, 1, pts, [0, 1, 2, 0, 2, 3]]],
-            'edges': [[2+i, pts[3*i:3*i+3]+pts[3*((i+1)%4):3*((i+1)%4)+3]] for i in range(4)]
+            'edges': [[2+i, pts[3*i:3*i+3]+pts[3*((i+1)%4):3*((i+1)%4)+3], 1] for i in range(4)]
                      + [[6, [-12, 8, 3, -3, 10, 4]]]}
 
 
@@ -35,11 +36,11 @@ const sink=[],calls=[],events=[];window.historyLog=calls;window.fixtureState={ta
 const identity=[1,0,0,0,1,0,0,0,1], normal=[1,0,0,0,.9701425001453319,.24253562503633297,0,-.24253562503633297,.9701425001453319];
 window.chrome=window.chrome||{};window.chrome.webview={
  addEventListener:(name,f)=>sink.push(f),
- postMessage:t=>{const [key,type,n,op,data]=String(t).split('|');if(type!=='live'){events.push(type);return;}
+ postMessage:t=>{const [key,type,n,op,data]=String(t).split('|');if(type!=='live'){events.push(type==='size'?'size|'+n:type);return;}
  calls.push([op,data]);
  let value=op==='init'?{name:'Деталь',file:'Деталь.prt',matrix:identity,years:[['R12','AC1009'],['2007','AC1021']]}:
- op==='begin'?1:op==='chunk'?PACKET:op==='end'?[]:op==='face'?normal:op==='snap'?(data.startsWith('0;')?identity:normal):
- op==='rule'?(data.startsWith('face;')?[2,3,4,5]:data.startsWith('outer;')?[2,3]:[Number(data.split(';')[1])]):
+ op==='begin'?1:op==='chunk'?PACKET:op==='end'?(window.fixtureState.pre||[]):op==='face'?normal:op==='snap'?(data.startsWith('0;')?identity:normal):
+ op==='rule'?(data.startsWith('tangent;')?[2,3]:data.startsWith('face;')?[2,3,4,5]:data.startsWith('outer;')?[2,3]:[Number(data.split(';')[1])]):
  op==='export'?(window.fixtureState.taken&&!data.endsWith(';yes')?{replace:'D:/DXF/Деталь.dxf'}:{accepted:true}):null;
  setTimeout(()=>sink.forEach(f=>f({data:'reply|'+key+'|'+n+'|'+JSON.stringify({value})})),0);}
 };window.eventsSeen=events;
@@ -53,6 +54,7 @@ class LiveMenuTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(css.encode()).hexdigest(), 'd995eb5a928735527cdd7912a397a3fdb1477d4ec915e3db81376e2b5bff71d0')
         self.assertEqual(re.findall(r'data-method="(\w+)"', h), ['face','curves','view'])
         self.assertNotRegex(h, 'Прижим|Учебная модель|groupFor\\(|экспортDemo|Файл DXF не создаётся|референс единого меню')
+        self.assertNotIn('SmartBook Neo',h)
         self.assertIn('Каким способом вывести контур DXF?', h)
 
     @unittest.skipUnless(sync_playwright and (shutil.which('chromium') or shutil.which('chrome')), 'Chromium and Playwright required')
@@ -93,14 +95,14 @@ class LiveMenuTests(unittest.TestCase):
                     pg.locator('#drawing').press('F8');waitfire('snap',1);self.assertTrue(fires('snap')[0].startswith('0;'))
                     pg.wait_for_timeout(70);center();until("document.querySelector('#pickCount1').textContent==='Выбрана 1 грань'")
                     pg.locator('#drawing').press('F8');waitfire('snap',2);self.assertTrue(fires('snap')[1].startswith('1;'))
-                    click('#pick1 [data-accept]');click(clicks[1]);until("document.activeElement.id==='filename'")
+                    click('#pick1 [data-accept]');self.assertFalse(present('[data-mode=selected]'));click(clicks[1]);until("document.activeElement.id==='filename'")
                     self.assertEqual(pg.locator('#filename').evaluate('el=>el.value.slice(el.selectionStart,el.selectionEnd)'), 'Деталь')
                     pg.locator('#filename').press('F8');self.assertEqual(len(fires('snap')),2)
                     click('#viewToggle');drag();click('#go');waitfire('export',1)
                     self.assertEqual(fires('export')[0].split(';')[4],'1,0,0,0,0.9701425001453319,0.24253562503633297,0,-0.24253562503633297,0.9701425001453319')
-                    start();click('[data-method=curves]');click('#ruleBtn1');self.assertEqual(pg.locator('#ruleList1 .opt').count(),10)
-                    click('#ruleList1 [data-index="4"]');center();until("document.querySelector('#pickCount1').textContent==='Выбрано: 4'")
-                    click('#pick1 [data-accept]');self.assertTrue(present('#body3'));click('#fileEdit');click('#ruleBtn2');click('#ruleList2 [data-index="5"]');center()
+                    start();click('[data-method=curves]');click('#ruleBtn');self.assertEqual(pg.locator('#ruleList .opt').count(),11)
+                    click('#ruleList [data-index="4"]');center();until("document.querySelector('#pickCount1').textContent==='Выбрано: 4'")
+                    click('#pick1 [data-accept]');self.assertTrue(present('#body3'));click('#fileEdit');click('#ruleBtn');click('#ruleList [data-index="5"]');center()
                     until("document.querySelector('#pickCount2').textContent==='Выбрано: 2'");click('#pick2 [data-discard]');click('#head3')
                     self.assertIn('Выбрано: 4',pg.locator('#fileMode').inner_text())
                     click('#yearBtn');click('#yearList [data-index="0"]');click('#viewToggle');drag();click('#go');waitfire('export',1)
@@ -110,7 +112,94 @@ class LiveMenuTests(unittest.TestCase):
                     click('#backToFile');self.assertTrue(present('#body3'));click('#go');click('#again');waitfire('export',3)
                     self.assertTrue(fires('export')[-1].endswith(';yes'));until("eventsSeen.includes('accepted')");self.assertEqual(pg.evaluate("eventsSeen.filter(t=>t==='accepted').length"),1)
                     start();pg.set_viewport_size({'width':590,'height':440});click('[data-method=curves]')
-                    self.assertTrue(pg.locator('#slot1 #drawing').count());click('#ruleBtn1');pg.keyboard.press('Escape')
-                    self.assertFalse(present('#ruleList1'));self.assertTrue(present('#pick1'));pg.keyboard.press('Escape');self.assertFalse(present('#pick1'))
+                    self.assertTrue(pg.locator('#slot1 #drawing').count());click('#ruleBtn');pg.keyboard.press('Escape')
+                    self.assertFalse(present('#ruleList'));self.assertTrue(present('#pick1'));pg.keyboard.press('Escape');self.assertFalse(present('#pick1'))
                     self.assertEqual(errors,[]);pg.close()
+            browser.close()
+
+    @unittest.skipUnless(sync_playwright and (shutil.which('chromium') or shutil.which('chrome')), 'Chromium and Playwright required')
+    def test_marking_palette_picking_resize_and_method_switch(self):
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=shutil.which('chromium') or shutil.which('chrome'),args=['--no-sandbox'])
+            for density in (1,1.5):
+                with self.subTest(density=density):
+                    page=browser.new_page(viewport={'width':1064,'height':535},device_scale_factor=density)
+                    errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+                    page.add_init_script(MOCK.replace('PACKET',json.dumps(packet())))
+                    page.route('https://fixture.invalid/menu',lambda r:r.fulfill(content_type='text/html',body=document()))
+                    def wait(expr,arg=None):
+                        # CDP evaluation is permitted by the production CSP; injected eval-based polling is not.
+                        deadline=time.monotonic()+5
+                        while time.monotonic()<deadline:
+                            if page.evaluate(expr,arg):return
+                            page.wait_for_timeout(30)
+                        self.fail((expr,page.evaluate('historyLog'),errors))
+                    page.goto('https://fixture.invalid/menu')
+                    wait("document.querySelector('#legend')?.textContent==='Модель в текущем виде'")
+                    def loc(q):return page.locator(q)
+                    def click(q):loc(q).click()
+                    def box(q):return loc(q).bounding_box()
+                    def mid(q):
+                        r=box(q);return r['x']+r['width']/2,r['y']+r['height']/2
+                    def command(cmd=None, escape=False, coords=None):
+                        page.mouse.move(*(coords or mid('#drawing')));page.mouse.down(button='right')
+                        loc('#markMenu').wait_for()
+                        if cmd:page.mouse.move(*mid('[data-cmd='+cmd+']'),steps=4)
+                        if escape:page.keyboard.press('Escape')
+                        page.mouse.up(button='right');loc('#markMenu').wait_for(state='hidden')
+                    def modes():return loc('[data-mode]:visible').evaluate_all('bs=>bs.map(b=>b.dataset.mode)')
+                    def frame():
+                        return page.evaluate("""() => [innerWidth,innerHeight,...['.window','#dock','#flow','#scroll'].map(q=>{
+                            const e=document.querySelector(q),r=e.getBoundingClientRect();return [r.left,r.width,e.clientWidth];})]""")
+                    def count(n):wait("n=>document.querySelector('#pickCount1').textContent==='Выбрано: '+n",arg=n)
+                    def snapcount():return page.evaluate("historyLog.filter(x=>x[0]==='snap').length")
+                    overflow=lambda:page.evaluate("(()=>{const s=document.querySelector('#scroll');return [s.scrollHeight,s.clientHeight]})()")
+                    # Choose a height just above the measured content; the open rule list must then need a scrollbar.
+                    height,client=overflow();page.set_viewport_size({'width':1064,'height':535+max(0,height-client)+35})
+                    before=frame();height,client=overflow();noOverflow=height<=client
+                    self.assertTrue(noOverflow);command();self.assertEqual(snapcount(),0)
+                    command('snap',escape=True);self.assertEqual(snapcount(),0)
+                    command('snap');wait("historyLog.filter(x=>x[0]==='snap').length===1")
+                    wait("document.querySelector('#asideNote').textContent.includes('Ближайший')")
+                    command('wire');self.assertEqual(loc('#drawing').get_attribute('data-shading'),'wire')
+                    command('shaded');self.assertEqual(loc('#drawing').get_attribute('data-face-edges'),'false')
+                    command('edges');self.assertEqual(loc('#drawing').get_attribute('data-face-edges'),'true')
+                    command('analysis');self.assertEqual(loc('#drawing').get_attribute('data-shading'),'analysis')
+                    command('studio');command('fit')
+                    # Clamping the palette near a canvas corner cannot turn a no-motion release into a command.
+                    r=box('#drawing');command(coords=(r['x']+r['width']-2,r['y']+2));self.assertEqual(snapcount(),1)
+                    click('[data-method=curves]');click('[data-rule=tangent]');self.assertTrue(loc('#curveTools').is_visible())
+                    click('#ruleBtn');self.assertEqual(loc('#ruleList .opt').count(),11);self.assertTrue((lambda dims:dims[0]>dims[1])(overflow()))
+                    self.assertEqual(frame(),before);page.keyboard.press('Escape')
+                    # Find a real projected edge of the test wedge using the actual preselection cursor.
+                    r=box('#drawing');x=r['x']+r['width']/2
+                    y=None
+                    for t in range(20,94,2):
+                        cy=r['y']+r['height']*t/100;page.mouse.move(x,cy)
+                        if loc('#drawing').get_attribute('data-hit')=='edge':y=cy;break
+                    self.assertIsNotNone(y);self.assertIn('crosshair',loc('#drawing').evaluate('e=>getComputedStyle(e).cursor'))
+                    page.mouse.click(x,y);count(2);wait("historyLog.some(c=>c[0]==='rule'&&c[1].startsWith('tangent;'))")
+                    page.mouse.click(x,y);count(0);page.mouse.click(x,y);count(2)
+                    r=box('#drawing');click('#expandModel')
+                    self.assertGreater(box('#drawing')['width'],r['width']*1.6)
+                    self.assertTrue(loc('#curveTools').is_visible());self.assertEqual(loc('#wideCount').inner_text(),'Выбрано: 2')
+                    # In expanded mode the user can finish the same draft, including on a narrow layout.
+                    page.set_viewport_size({'width':575,'height':535})
+                    self.assertTrue(loc('#asideHome #drawing').is_visible());click('#wideAccept');self.assertTrue(loc('#body3').is_visible())
+                    self.assertEqual(loc('#expandModel').get_attribute('aria-expanded'),'false')
+                    click('#head2');self.assertEqual(modes(),['selected']);click('#head1');click('[data-method=view]')
+                    self.assertEqual(modes(),['visible','outer']);self.assertFalse(loc('#curveTools').is_visible())
+                    click('[data-mode=outer]');loc('#filename').fill('Контур');click('#head1');click('[data-method=curves]')
+                    click('#pick1 [data-discard]');click('#head2')
+                    self.assertEqual(modes(),['visible','outer']);self.assertFalse(loc('#fileEdit').is_visible())
+                    click('#head3');click('#go')
+                    wait("historyLog.some(c=>c[0]==='export')")
+                    data=page.evaluate("historyLog.filter(c=>c[0]==='export').pop()[1].split(';')")
+                    self.assertEqual((data[0],data[1],data[3]),('view','outer',''))
+                    # The three bottom hit areas sit above the footer and survive the rounded clip of the host.
+                    for direction,x,y in [(6,287,533),(7,12,528),(8,563,528)]:
+                        self.assertEqual(page.evaluate('p=>document.elementFromPoint(...p)?.dataset.r',[x,y]),str(direction))
+                        page.mouse.click(x,y)
+                    self.assertEqual(page.evaluate("eventsSeen.filter(t=>t.startsWith('size|'))"),['size|6','size|7','size|8'])
+                    self.assertEqual(errors,[]);page.close()
             browser.close()

@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-09 — DXF export V1.18
+
+Hold the right mouse button in the preview, point at a command and release. The command to the left is F8. You can expand the preview and resize the window from its bottom edge or corners. Tangent and connected curves have shortcuts above the model. For face and current-view projections, step 02 only offers visible edges or the outer outline.
+
 ## 2026-12-09 — DXF export V1.17
 
 One SmartBook Neo menu displays the open NX model. Rotate it, align it with F8, select a face or individual curves, and set the DXF revision in the same window. V1.17 is available through the NX script updater. [Guide](docs/en/export-dxf.md#latest-release).

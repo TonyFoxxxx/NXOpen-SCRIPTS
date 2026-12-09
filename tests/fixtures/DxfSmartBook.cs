@@ -53,6 +53,12 @@ public partial class Journal
                     {Console.WriteLine("WebView2 controller cannot attach to an alternate Win32 desktop; the hosted WebView2 fixture runs separately.");return 77;}
                     throw;}
                 host=Window("Поверхность");Bounds b;Need(GetWindowRect(host,out b)&&b.W>450&&b.H>320,"read enlarged bounds");
+                // A real bottom strip belongs to the dialog HWND, not to Chromium's scrolling child.
+                int y=b.bottom-2;
+                foreach(int[] hit in new int[][]{new int[]{b.left+13,16},new int[]{b.left+b.W/2,15},new int[]{b.right-14,17}}){
+                    IntPtr at=(IntPtr)((hit[0]&65535)|((y&65535)<<16));
+                    Need(SendMessageW(host,0x84,IntPtr.Zero,at).ToInt32()==hit[1],"native lower resize direction "+hit[1]);
+                }
                 int w=b.W-37,h=b.H-31;
                 SendMessageW(host,0x231,IntPtr.Zero,IntPtr.Zero);
                 Need(SetWindowPos(host,IntPtr.Zero,0,0,w,h,0x16),"manual resize");

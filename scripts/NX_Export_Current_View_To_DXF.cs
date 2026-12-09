@@ -1,5 +1,5 @@
 ﻿// Экспорт DXF
-// SCRIPT_VERSION: V1.17
+// SCRIPT_VERSION: V1.18
 // Рабочий файл: NX_Export_Current_View_To_DXF.cs
 // Siemens NX / Designcenter • Windows • Alt+F8
 // Ортогональная проекция по плоской грани или текущему виду; масштаб 1:1.
@@ -20,7 +20,7 @@ using NXOpen.Preferences;
 
 public class NX_Export_Current_View_To_DXF
 {
-    private const string SCRIPT_VERSION = "V1.17";
+    private const string SCRIPT_VERSION = "V1.18";
     private static readonly string Title = "Экспорт DXF — " + SCRIPT_VERSION + " — "
         + Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
     private enum ExportMode { Cancel, VisibleEdges, OuterContour, SelectedCurves }
@@ -296,7 +296,7 @@ public class NX_Export_Current_View_To_DXF
             NXObject src=Proto(o);IntPtr ev=IntPtr.Zero;uf.Eval.Initialize2(src.Tag,out ev);
             try{double[] lim=new double[2];uf.Eval.AskLimits(ev,lim);var pts=new List<double[]>();double[] p=Eval(ev,lim[0]);pts.Add(p);
                 for(int j=0;j<4;j++){double a=lim[0]+(lim[1]-lim[0])*j/4,z=lim[0]+(lim[1]-lim[0])*(j+1)/4;double[] q=Eval(ev,z);Stroke(ev,a,p,z,q,0,tol*tol,pts);p=q;}
-                b.Append('[').Append(Id(o)).Append(",[");for(int i=0;i<pts.Count;i++){if(i!=0)b.Append(',');double[] v=pts[i];b.Append(Vector(Map(m,v[0],v[1],v[2])));}b.Append("]]");
+                b.Append('[').Append(Id(o)).Append(",[");for(int i=0;i<pts.Count;i++){if(i!=0)b.Append(',');double[] v=pts[i];b.Append(Vector(Map(m,v[0],v[1],v[2])));}b.Append(o is Edge?"],1]":"],0]");
             }finally{if(ev!=IntPtr.Zero)uf.Eval.Free(ev);}}
         private string Chunk(NXObject root){
             var b=new StringBuilder("{\"faces\":[");NXObject src=Proto(root);var m=Transform(root);var box=new double[6];uf.Modl.AskBoundingBox(src.Tag,box);
@@ -312,10 +312,12 @@ public class NX_Export_Current_View_To_DXF
             NXObject picked=Obj(q[1]);string kind=q[0];if(kind=="single"){if(!(picked is Edge)&&!(picked is Curve))throw new InvalidOperationException("Укажите ребро или самостоятельную кривую.");return "["+Num(Id(picked))+"]";}
             NXObject o=Proto(picked);Part p=(Part)o.OwningPart;var fac=p.ScRuleFactory;var edge=o as Edge;var c=o as ICurve;var face=o as Face;
             var rules=new List<SelectionIntentRule>();ScCollector col=null;
-            double gap=0,ang=0;uf.Modl.AskDistanceTolerance(out gap);uf.Modl.AskAngleTolerance(out ang);
-            if(p.PartUnits!=part.PartUnits)gap*=p.PartUnits==BasePart.Units.Inches?1.0/25.4:25.4;
+            double gap=p.Preferences.Modeling.DistanceToleranceData,ang=p.Preferences.Modeling.AngleToleranceData;
             try{
-                if(kind=="connected"||kind=="tangent"){
+                if(kind=="convex"){
+                    if(edge==null)throw new InvalidOperationException("Для одинаковой выпуклости укажите ребро тела, а не отдельную кривую.");
+                    rules.Add(fac.CreateRuleEdgeMultipleSeedTangent(new[]{edge},ang,true));}
+                else if(kind=="connected"||kind=="tangent"){
                     if(c==null)throw new InvalidOperationException("Для этого правила укажите ребро или кривую.");
                     for(int n=0;n<2;n++){bool from=n==0;
                         if(kind=="connected"){if(edge!=null)rules.Add(fac.CreateRuleEdgeChain(edge,null,from));else rules.Add(fac.CreateRuleCurveChain(c,null,from,gap));}
@@ -360,7 +362,7 @@ public class NX_Export_Current_View_To_DXF
                 finally{view.SetRotationTranslationScale(original,origin,scale);}}
             if(op=="export"&&q.Length==8){
                 var mode=q[1]=="visible"?ExportMode.VisibleEdges:q[1]=="outer"?ExportMode.OuterContour:q[1]=="selected"?ExportMode.SelectedCurves:ExportMode.Cancel;
-                if(mode==ExportMode.Cancel||!(q[0]=="face"||q[0]=="view"||q[0]=="curves")||(q[0]=="curves"&&mode!=ExportMode.SelectedCurves))throw new InvalidOperationException("Выберите способ и состав контура.");
+                if(mode==ExportMode.Cancel||!(q[0]=="face"||q[0]=="view"||q[0]=="curves")||((q[0]=="curves")!=(mode==ExportMode.SelectedCurves)))throw new InvalidOperationException("Выберите способ и состав контура.");
                 Face face=null;Matrix3x3 matrix=Camera(q[4]);if(q[0]=="face"){face=Obj(q[2]) as Face;List<Matrix3x3> previous;bool found=false;
                     if(face!=null&&confirmedFaces.TryGetValue(Id(face),out previous))foreach(var v in previous){var a=Values(v);var b=Values(matrix);double err=0;for(int j=0;j<9;j++)err+=Math.Abs(a[j]-b[j]);if(err<1e-10){matrix=v;found=true;break;}}
                     if(!found)throw new InvalidOperationException("Подтвердите плоскую грань заново.");}
@@ -779,7 +781,7 @@ public class NX_Export_Current_View_To_DXF
             if(cmd=="ready"&&a.Length==4){
                 if(!ready){
                     int sw,sh;
-                    if(!hasSize&&Int32.TryParse(a[2],out sw)&&Int32.TryParse(a[3],out sh)
+                    if(p.page!="live"&&!hasSize&&Int32.TryParse(a[2],out sw)&&Int32.TryParse(a[3],out sh)
                         &&sw>=320&&sh>=230&&sw<=16384&&sh<=16384){wantedW=sw;wantedH=sh;hasSize=true;WindowSize.Write(sw,sh);if(quick!=null&&presented)FitSavedSize();}
                     if(sizePending){SendSize();sizePending=false;}ready=true;KillTimer(window,(UIntPtr)23);PostMessageW(window,FocusWeb,IntPtr.Zero,IntPtr.Zero);
                 }return;
@@ -954,10 +956,22 @@ public class NX_Export_Current_View_To_DXF
             try{if(GetWindowRect(window,out b))frame.Fit(window,b.W,b.H,Math.Max(2,Px(current!=null&&current.page=="live"?26:22,dpi)),0xCFCAD8);}
             finally{fitting=false;}
         }
+        private int ResizeRim(){return Math.Max(2,Px(5,dpi));}
+        private int FrameHit(Rect b,int x,int y){
+            int rim=ResizeRim(),corner=Px(23,dpi);
+            bool left=x<rim,right=x>=b.W-rim,top=y<rim,bottom=y>=b.H-rim;
+            if((left||top)&&x<corner&&y<corner)return 13;
+            if((right||top)&&x>=b.W-corner&&y<corner)return 14;
+            if((left||bottom)&&x<corner&&y>=b.H-corner)return 16;
+            if((right||bottom)&&x>=b.W-corner&&y>=b.H-corner)return 17;
+            return left?10:right?11:top?12:bottom?15:1;
+        }
         private void SizeWeb(){Rect r;GetClientRect(window,out r);if(r.W<=0||r.H<=0)return;
             if(quick!=null)quick.Layout();
-            if(container!=IntPtr.Zero)SetWindowPos(container,IntPtr.Zero,quick==null?0:r.W+2,0,r.W,r.H,0x14);
-            if(controller!=IntPtr.Zero)Check(Method<BoundsOp>(controller,6)(controller,r));}
+            int rim=ResizeRim(),width=Math.Max(1,r.W-2*rim),height=Math.Max(1,r.H-2*rim);
+            if(container!=IntPtr.Zero)SetWindowPos(container,IntPtr.Zero,quick==null?rim:r.W+2,rim,width,height,0x14);
+            Rect client=new Rect{right=width,bottom=height};
+            if(controller!=IntPtr.Zero)Check(Method<BoundsOp>(controller,6)(controller,client));}
         private void Limits(IntPtr l)
         {
             var limits=(MinMax)Marshal.PtrToStructure(l,typeof(MinMax));var area=Work(MonitorFromWindow(window,2));
@@ -989,10 +1003,16 @@ public class NX_Export_Current_View_To_DXF
                     if(msg==0x2b&&quick.Draw(l))return (IntPtr)1;
                     if(msg==0x111&&l!=IntPtr.Zero&&((w.ToInt64()>>16)&65535)==0){
                         int action=FirstPage.Action((int)(w.ToInt64()&65535));if(action!=0){QuickAction(action);return (IntPtr)1;}}
-                    if(msg==0x84&&presented){Rect b;GetWindowRect(hwnd,out b);int x=unchecked((short)l.ToInt64())-b.left,y=unchecked((short)(l.ToInt64()>>16))-b.top;
-                        int m=Px(6,dpi);int hit=x<m?(y<m?13:y>=b.H-m?16:10):x>=b.W-m?(y<m?14:y>=b.H-m?17:11):y<m?12:y>=b.H-m?15:y<Px(42,dpi)?2:1;
-                        SetWindowLongPtrW(hwnd,0,(IntPtr)hit);return (IntPtr)1;}
                 }
+                if(msg==0x84&&presented){Rect b;if(GetWindowRect(hwnd,out b)){
+                    int x=unchecked((short)l.ToInt64())-b.left,y=unchecked((short)(l.ToInt64()>>16))-b.top;
+                    int hit=FrameHit(b,x,y);if(hit==1&&quick!=null&&y<Px(42,dpi))hit=2;
+                    SetWindowLongPtrW(hwnd,0,(IntPtr)hit);return (IntPtr)1;}}
+                if(msg==0x14&&quick==null){
+                    Rect area;GetClientRect(hwnd,out area);IntPtr brush=GetStockObject(18);
+                    uint old=SetDCBrushColor(w,0x00FAF6F7u);
+                    try{PaintRim(w,ref area,brush);}finally{SetDCBrushColor(w,old);}
+                    SetWindowLongPtrW(hwnd,0,(IntPtr)1);return (IntPtr)1;}
                 if(msg==0x18){frame.Show(presented&&w!=IntPtr.Zero);return IntPtr.Zero;}
                 if(msg==3||msg==0x47){if(presented)frame.Move(hwnd);if(controller!=IntPtr.Zero)Check(Method<NoArgs>(controller,23)(controller));return IntPtr.Zero;}
                 if(msg==5){SizeWeb();if(!placing){if(!manualSize)FitFrame();else if(!sizeTimerPending){sizeTimerPending=true;SetTimer(hwnd,(UIntPtr)24,25,IntPtr.Zero);}}return IntPtr.Zero;}
@@ -1358,6 +1378,9 @@ public class NX_Export_Current_View_To_DXF
         [DllImport("user32.dll",ExactSpelling=true)]private static extern IntPtr GetWindow(IntPtr hwnd,uint cmd);
         [DllImport("user32.dll",ExactSpelling=true)]private static extern bool GetMonitorInfoW(IntPtr monitor,ref MonitorData data);
         [DllImport("user32.dll",ExactSpelling=true)]private static extern IntPtr MonitorFromWindow(IntPtr hwnd,uint flags);
+        [DllImport("gdi32.dll",ExactSpelling=true)]private static extern IntPtr GetStockObject(int index);
+        [DllImport("gdi32.dll",ExactSpelling=true)]private static extern uint SetDCBrushColor(IntPtr dc,uint colour);
+        [DllImport("user32.dll",ExactSpelling=true,EntryPoint="FillRect")]private static extern int PaintRim(IntPtr dc,ref Rect area,IntPtr brush);
         [DllImport("user32.dll",ExactSpelling=true)]private static extern bool GetClientRect(IntPtr hwnd,out Rect rect);
         [DllImport("user32.dll",ExactSpelling=true)] private static extern bool GetCursorPos(out PixelPoint point);
         [DllImport("user32.dll",ExactSpelling=true)]private static extern bool ReleaseCapture();
@@ -1415,14 +1438,39 @@ h1,h2,h3,p,figure{margin:0}h1,h2{font-size:clamp(1.5rem,2.1vw,1.88rem);line-heig
 .choice:disabled{background:#faf9fb;color:#898491;border-color:#e8e5eb}.choice:disabled>.ic:first-child{color:#93909b}.choice:disabled .end{border-color:#e2dfe6}.flow:has(.picktools:not([hidden])) .stepbody{padding-bottom:15px}.picktools .platecard{margin-top:10px}.picktools .modelinfo{display:none}.picktools .platehead{padding-block:8px}.picktools .drawing{height:155px}.picktools .aside-note{display:none}#asideHome{min-width:0}.drawing[data-interact=""edges""][data-surface=""yes""] .facepick{pointer-events:visiblePainted;cursor:pointer}.drawing[data-interact=""edges""][data-surface=""yes""] .facepick:hover{fill:#dfd4ea}#changeView{min-height:38px;flex:none}.dock #changeView:not([hidden])+.dockhint{margin-left:4px}#fileEdit{margin:0 0 3px}@media(max-width:650px){.dock:has(#changeView:not([hidden])) .dockhint{display:none}#changeView{margin-right:auto;min-height:35px;font-size:.76rem}}.refmark::before{content:"""";width:4px;height:4px;border-radius:50%;display:inline-block;margin:0 6px 2px 0;background:#ad9fbe}
 /* The HWND is the reference window itself, not the reference desktop behind it. */
 html,body{height:100%;overflow:hidden;background:var(--bg)}.scene{min-height:0;height:100%;padding:0}.window{width:100%;height:100%;max-height:none;box-shadow:none;border:0;border-radius:0}
-.bar{user-select:none}.drawing{touch-action:none;cursor:grab}.drawing:active{cursor:grabbing}.drawing:focus-visible{outline-offset:-1px}.viewlink{border:0;background:transparent;color:var(--accent2);padding:3px 4px;font-size:inherit;border-radius:4px;text-decoration:underline;text-underline-offset:2px}.viewlink:hover{background:var(--lav)}.modelinfo strong{overflow-wrap:anywhere}.sidegrab{position:fixed;z-index:10}.sidegrab[data-r=""1""],.sidegrab[data-r=""2""]{width:4px;top:8px;bottom:8px;cursor:ew-resize}.sidegrab[data-r=""1""]{left:0}.sidegrab[data-r=""2""]{right:0}.sidegrab[data-r=""3""],.sidegrab[data-r=""6""]{height:4px;left:8px;right:8px;cursor:ns-resize}.sidegrab[data-r=""3""]{top:0}.sidegrab[data-r=""6""]{bottom:0}.sidegrab.corner{width:10px;height:10px}.sidegrab[data-r=""4""]{top:0;left:0;cursor:nwse-resize}.sidegrab[data-r=""5""]{top:0;right:0;cursor:nesw-resize}.sidegrab[data-r=""7""]{bottom:0;left:0;cursor:nesw-resize}.sidegrab[data-r=""8""]{bottom:0;right:0;cursor:nwse-resize}
+.bar{user-select:none}.drawing{touch-action:none}.drawing:focus-visible{outline-offset:-1px}.viewlink{border:0;background:transparent;color:var(--accent2);padding:3px 4px;font-size:inherit;border-radius:4px;text-decoration:underline;text-underline-offset:2px}.viewlink:hover{background:var(--lav)}.modelinfo strong{overflow-wrap:anywhere}.sidegrab{position:fixed;z-index:10}.sidegrab[data-r=""1""],.sidegrab[data-r=""2""]{width:4px;top:8px;bottom:8px;cursor:ew-resize}.sidegrab[data-r=""1""]{left:0}.sidegrab[data-r=""2""]{right:0}.sidegrab[data-r=""3""],.sidegrab[data-r=""6""]{height:4px;left:8px;right:8px;cursor:ns-resize}.sidegrab[data-r=""3""]{top:0}.sidegrab[data-r=""6""]{bottom:0}.sidegrab.corner{width:10px;height:10px}.sidegrab[data-r=""4""]{top:0;left:0;cursor:nwse-resize}.sidegrab[data-r=""5""]{top:0;right:0;cursor:nesw-resize}.sidegrab[data-r=""7""]{bottom:0;left:0;cursor:nesw-resize}.sidegrab[data-r=""8""]{bottom:0;right:0;cursor:nwse-resize}
+
+/* Only the inner content scrolls. HTML never requests new frame bounds on a tab change. */
+html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;height:100%;overflow:hidden}
+.scene,.window{min-width:0;min-height:0;max-width:100%;max-height:100%;width:100%;height:100%;padding:0;overflow:hidden}
+.scroller{flex:1 1 0;min-width:0;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable}
+@supports not (scrollbar-gutter:stable){.scroller{overflow-y:scroll}}
+.dockwrap{min-width:0}.sidegrab{z-index:900;touch-action:none;user-select:none;pointer-events:auto}
+.sidegrab[data-r=""1""],.sidegrab[data-r=""2""]{width:6px;top:19px;bottom:19px}
+.sidegrab[data-r=""3""],.sidegrab[data-r=""6""]{height:7px;left:22px;right:22px}
+.sidegrab.corner{width:24px;height:22px}.sidegrab[data-r=""8""]::after{content:"""";position:absolute;right:4px;bottom:3px;width:10px;height:10px;background:repeating-linear-gradient(135deg,transparent 0 3px,#a29aab 3px 4px);clip-path:polygon(100% 0,100% 100%,0 100%);pointer-events:none}
+.platehead .plate-actions{display:flex;align-items:center;gap:6px}.toolbtn,.rulekeys button,.markmenu button{border:1px solid var(--line);background:#fff;color:var(--ink);font:inherit}
+.toolbtn{width:31px;height:30px;display:grid;place-items:center;border-radius:8px}.toolbtn svg{width:16px;height:16px}
+.rulekeys{display:flex;flex-wrap:wrap;gap:5px}.rulekeys button{border-radius:7px;padding:5px 8px;line-height:1.2;font-size:.76rem}
+.rulekeys button[aria-pressed=true]{border-color:#84768f;box-shadow:inset 0 0 0 1px #84768f}
+.rulekeys button:hover,.toolbtn:hover,.markmenu button:hover,.markmenu button.active{background:var(--lav);border-color:var(--lavline)}
+.ruletools{padding:8px 13px 10px;border-top:1px solid var(--fine);display:grid;gap:6px;min-width:0}.ruletools label{font-size:.79rem;font-weight:620}.ruletools .selectbar{min-height:31px;font-size:.82rem}.ruletools .optlist{max-height:145px}
+.preview-pick{display:flex;flex-wrap:wrap;gap:7px;align-items:center;padding:8px 13px;border-top:1px solid var(--fine)}.widehelp{padding:8px 13px;font-size:.81rem;color:var(--soft)}.preview-pick small{margin-right:auto;color:var(--soft)}
+.layout.zoomplate{display:block}.zoomplate .flow{display:none}.zoomplate .aside{position:static}
+.zoomplate .drawing{height:clamp(185px,calc(100dvh - 295px),1000px)}.zoomplate:has(.ruletools:not([hidden])) .drawing{height:clamp(165px,calc(100dvh - 435px),900px)}
+@media(max-height:550px){.zoomplate .aside-note,.zoomplate .modelinfo{display:none}.zoomplate .drawing{height:clamp(140px,calc(100dvh - 230px),490px)}.zoomplate:has(.ruletools:not([hidden])) .drawing{height:clamp(135px,calc(100dvh - 315px),425px)}}
+.markmenu{position:fixed;z-index:850;display:grid;grid-template:repeat(3,32px)/repeat(3,32px);padding:3px;gap:1px;margin:0;border:1px solid #bcb6c5;background:#faf9fc;border-radius:7px;box-shadow:0 4px 14px #27203230;user-select:none;touch-action:none}
+.markmenu button,.markmenu .hub{display:grid;place-items:center;padding:3px;border-radius:4px}.markmenu button{border-color:transparent;background:transparent}.markmenu button.active{border-color:#bbaacb}.markmenu svg{width:24px;height:24px;pointer-events:none}.markmenu .hub{color:#655d6c;pointer-events:none}
+.markhint{position:fixed;z-index:851;max-width:calc(100% - 16px);background:#fff;color:#29262f;border:1px solid var(--line);padding:3px 7px;border-radius:5px;font-size:12px;pointer-events:none}
+
+.drawing,.drawing:active,.markmenu[data-pointer]{cursor:url(""data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2232%22%20height%3D%2232%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M1%2016h11m8%200h11M16%201v11m0%208v11M12%207a10%2010%200%200%200-5%205m0%208a10%2010%200%200%200%205%205m8%200a10%2010%200%200%200%205-5%22%20stroke%3D%22white%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22%2F%3E%3Cpath%20d%3D%22M1%2016h11m8%200h11M16%201v11m0%208v11M12%207a10%2010%200%200%200-5%205m0%208a10%2010%200%200%200%205%205m8%200a10%2010%200%200%200%205-5%22%20stroke%3D%22%2319191c%22%20stroke-width%3D%221.25%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22%2F%3E%3C%2Fsvg%3E"") 16 16,crosshair}.drawing[data-hit=""edge""]{cursor:url(""data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2232%22%20height%3D%2232%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M1%2016h11m8%200h11M16%201v11m0%208v11M12%207a10%2010%200%200%200-5%205m0%208a10%2010%200%200%200%205%205m8%200a10%2010%200%200%200%205-5M21%204h8v7h-6V8h-3z%22%20stroke%3D%22white%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22%2F%3E%3Cpath%20d%3D%22M1%2016h11m8%200h11M16%201v11m0%208v11M12%207a10%2010%200%200%200-5%205m0%208a10%2010%200%200%200%205%205m8%200a10%2010%200%200%200%205-5M21%204h8v7h-6V8h-3z%22%20stroke%3D%22%2319191c%22%20stroke-width%3D%221.25%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22%2F%3E%3C%2Fsvg%3E"") 16 16,crosshair}.drawing[data-hit=""face""]{cursor:url(""data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2232%22%20height%3D%2232%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M1%2016h11m8%200h11M16%201v11m0%208v11M12%207a10%2010%200%200%200-5%205m0%208a10%2010%200%200%200%205%205m8%200a10%2010%200%200%200%205-5M20%208l5-5%206%203-5%205z%22%20stroke%3D%22white%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22%2F%3E%3Cpath%20d%3D%22M1%2016h11m8%200h11M16%201v11m0%208v11M12%207a10%2010%200%200%200-5%205m0%208a10%2010%200%200%200%205%205m8%200a10%2010%200%200%200%205-5M20%208l5-5%206%203-5%205z%22%20stroke%3D%22%2319191c%22%20stroke-width%3D%221.25%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22%2F%3E%3C%2Fsvg%3E"") 16 16,crosshair}
 </style>
 </head>
 <body data-key=""@NONCE@"">
 <svg class=""icons"" xmlns=""http://www.w3.org/2000/svg"" aria-hidden=""true""><defs><symbol id=""i-layers"" viewBox=""0 0 24 24""><path d=""m3.5 9 8.5-5 8.5 5-8.5 5-8.5-5Z""/><path d=""m3.5 13.2 8.5 5 8.5-5""/></symbol><symbol id=""i-x"" viewBox=""0 0 24 24""><path d=""m6.5 6.5 11 11m0-11-11 11""/></symbol><symbol id=""i-face"" viewBox=""0 0 24 24""><path d=""m3.5 13 6.7-8.5 10.4 4.4-6.8 8.7-10.3-4.6Z""/><path d=""m4 16.5 10 4 6.3-8""/></symbol><symbol id=""i-curves"" viewBox=""0 0 24 24""><path d=""M5 17c2.9-8.7 8.1-3 14-11""/><rect x=""2.8"" y=""15"" width=""4.1"" height=""4.1"" rx="".6""/><rect x=""17.1"" y=""3.8"" width=""4.1"" height=""4.1"" rx="".6""/></symbol><symbol id=""i-eye"" viewBox=""0 0 24 24""><path d=""M2.2 12s3.5-6.3 9.8-6.3 9.8 6.3 9.8 6.3-3.5 6.3-9.8 6.3S2.2 12 2.2 12Z""/><circle cx=""12"" cy=""12"" r=""2.7""/></symbol><symbol id=""i-visible"" viewBox=""0 0 24 24""><path d=""M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5Zm0 0L12 12l8.5-4.5M12 12v9""/></symbol><symbol id=""i-outer"" viewBox=""0 0 24 24""><path d=""M5 6h8.2l1.8 2.4h3a3 3 0 0 1 3 3v1.1a3 3 0 0 1-3 3h-3l-1.8 2.4H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z""/></symbol><symbol id=""i-down"" viewBox=""0 0 24 24""><path d=""m6 9 6 6 6-6""/></symbol><symbol id=""i-check"" viewBox=""0 0 24 24""><path d=""m5 12 4.1 4.1L19 6.8""/></symbol><symbol id=""i-lock"" viewBox=""0 0 24 24""><rect x=""5.8"" y=""10"" width=""12.4"" height=""10"" rx=""2.2""/><path d=""M8.7 10V7a3.3 3.3 0 0 1 6.6 0v3""/></symbol><symbol id=""i-ruler"" viewBox=""0 0 24 24""><path d=""m3.3 15.3 12-12 5.4 5.4-12 12-5.4-5.4Z""/><path d=""m11.8 7 2 2m-5.6 1.6 2 2""/></symbol><symbol id=""i-file"" viewBox=""0 0 24 24""><path d=""M5.5 4a1.6 1.6 0 0 1 1.6-1.6h6.1L18.8 8v12a1.6 1.6 0 0 1-1.6 1.6H7.1A1.6 1.6 0 0 1 5.5 20Z""/><path d=""M13 2.9v5.4h5.4M8.8 13.2h6.5m-6.5 3h4.4""/></symbol><symbol id=""i-info"" viewBox=""0 0 24 24""><circle cx=""12"" cy=""12"" r=""8.6""/><path d=""M12 11.4v5m0-8.8v.3""/></symbol><symbol id=""i-folder"" viewBox=""0 0 24 24""><path d=""M3 6.8a1.8 1.8 0 0 1 1.8-1.9h4.4l2.2 2.2h7A1.6 1.6 0 0 1 20 8.8v8.3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z""/></symbol><symbol id=""i-export"" viewBox=""0 0 24 24""><path d=""M12 4v10m-4-4 4 4 4-4M4.5 14.5v4A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5v-4""/></symbol></defs></svg>
 <div class=""scene"">
 <article class=""window"" aria-label=""@TITLE@"">
-<header class=""bar""><span class=""appmark""><svg class=""ic "" aria-hidden=""true""><use href=""#i-layers""></use></svg></span><span class=""appname"">Экспорт DXF</span><span class=""version"">@VERSION@</span><span class=""author"" id=""author"">@AUTHOR@</span><span class=""spacer""></span><span class=""refmark"">SmartBook Neo</span><button class=""round"" type=""button"" id=""close"" aria-label=""Закрыть"" title=""Закрыть""><svg class=""ic "" aria-hidden=""true""><use href=""#i-x""></use></svg></button></header>
+<header class=""bar""><span class=""appmark""><svg class=""ic "" aria-hidden=""true""><use href=""#i-layers""></use></svg></span><span class=""appname"">Экспорт DXF</span><span class=""version"">@VERSION@</span><span class=""author"" id=""author"">@AUTHOR@</span><span class=""spacer""></span><button class=""round"" type=""button"" id=""close"" aria-label=""Закрыть"" title=""Закрыть""><svg class=""ic "" aria-hidden=""true""><use href=""#i-x""></use></svg></button></header>
 <main class=""scroller"" id=""scroll"">
 <div class=""layout"" id=""layout"">
 <div class=""flow"" id=""flow"">
@@ -1430,13 +1478,13 @@ html,body{height:100%;overflow:hidden;background:var(--bg)}.scene{min-height:0;h
 <h1>Каким способом вывести контур DXF?</h1>
 <p class=""lead"">Выберите, откуда взять геометрию для проекции.</p>
 <div class=""choices"" aria-label=""Способ построения""><button type=""button"" class=""choice"" data-method=""face"" aria-pressed=""false""><svg class=""ic "" aria-hidden=""true""><use href=""#i-face""></use></svg><span>По грани</span><span class=""end"" aria-hidden=""true""><svg class=""ic "" aria-hidden=""true""><use href=""#i-check""></use></svg></span></button><button type=""button"" class=""choice"" data-method=""curves"" aria-pressed=""false""><svg class=""ic "" aria-hidden=""true""><use href=""#i-curves""></use></svg><span>По кривым</span><span class=""end"" aria-hidden=""true""><svg class=""ic "" aria-hidden=""true""><use href=""#i-check""></use></svg></span></button><button type=""button"" class=""choice"" data-method=""view"" aria-pressed=""false""><svg class=""ic "" aria-hidden=""true""><use href=""#i-eye""></use></svg><span>По текущему виду</span><span class=""end"" aria-hidden=""true""><svg class=""ic "" aria-hidden=""true""><use href=""#i-check""></use></svg></span></button></div>
-<div class=""picktools"" id=""pick1"" hidden><p class=""intro"" id=""pickHelp1""></p><div id=""ruleBox1"" class=""selectwrap"" hidden><label id=""ruleLabel1"">Правило выбора</label><button class=""selectbar"" type=""button"" id=""ruleBtn1"" aria-labelledby=""ruleLabel1 ruleVal1"" aria-haspopup=""listbox"" aria-expanded=""false"" aria-controls=""ruleList1""><span id=""ruleVal1"">Single Curve</span><svg class=""ic "" aria-hidden=""true""><use href=""#i-down""></use></svg></button><ul class=""optlist"" id=""ruleList1"" role=""listbox"" aria-labelledby=""ruleLabel1"" hidden></ul></div><div id=""slot1""></div><p class=""pickcount"" id=""pickCount1"" aria-live=""polite""></p><div class=""miniactions""><button type=""button"" class=""smallbtn"" data-accept>Принять выбор</button><button type=""button"" class=""mutelink"" data-discard>Отменить выбор</button></div></div><p class=""notice"" id=""note1"" role=""status"" hidden></p>
+<div class=""picktools"" id=""pick1"" hidden><p class=""intro"" id=""pickHelp1""></p><div id=""slot1""></div><p class=""pickcount"" id=""pickCount1"" aria-live=""polite""></p><div class=""miniactions""><button type=""button"" class=""smallbtn"" data-accept>Принять выбор</button><button type=""button"" class=""mutelink"" data-discard>Отменить выбор</button></div></div><p class=""notice"" id=""note1"" role=""status"" hidden></p>
 </div></section>
 <section class=""stage"" id=""stage2""><button class=""stephead"" id=""head2"" type=""button"" data-open=""2"" aria-expanded=""false"" aria-controls=""body2"" disabled><span class=""num"" aria-hidden=""true"">02</span><span class=""stepname"">Состав контура</span><span class=""sum"" id=""sum2""></span><svg class=""ic"" aria-hidden=""true""><use href=""#i-lock""></use></svg></button><div id=""body2"" class=""stepbody"" hidden>
 <h2>Что вывести в DXF?</h2><p class=""lead"" id=""dirText""></p>
 <div class=""choices"" aria-label=""Состав контура""><button type=""button"" class=""choice"" data-mode=""visible"" aria-pressed=""false""><svg class=""ic "" aria-hidden=""true""><use href=""#i-visible""></use></svg><span>Все видимые рёбра</span><span class=""end"" aria-hidden=""true""><svg class=""ic "" aria-hidden=""true""><use href=""#i-check""></use></svg></span></button><button type=""button"" class=""choice"" data-mode=""outer"" aria-pressed=""false""><svg class=""ic "" aria-hidden=""true""><use href=""#i-outer""></use></svg><span>Только внешний контур модели</span><span class=""end"" aria-hidden=""true""><svg class=""ic "" aria-hidden=""true""><use href=""#i-check""></use></svg></span></button><button type=""button"" class=""choice"" data-mode=""selected"" aria-pressed=""false""><svg class=""ic "" aria-hidden=""true""><use href=""#i-curves""></use></svg><span>Только выбранные кривые</span><span class=""end"" aria-hidden=""true""><svg class=""ic "" aria-hidden=""true""><use href=""#i-check""></use></svg></span></button></div>
 <div class=""details"" id=""setInfo"" hidden><p id=""modeDetail""></p><div class=""miniactions"" id=""setActions"" hidden><button type=""button"" class=""smallbtn"" id=""editSet"">Изменить выбор в NX…</button><span class=""subtle"" id=""setCount""></span></div></div>
-<div class=""picktools"" id=""pick2"" hidden><p class=""intro"" id=""pickHelp2""></p><div id=""ruleBox2"" class=""selectwrap"" hidden><label id=""ruleLabel2"">Правило выбора</label><button class=""selectbar"" type=""button"" id=""ruleBtn2"" aria-labelledby=""ruleLabel2 ruleVal2"" aria-haspopup=""listbox"" aria-expanded=""false"" aria-controls=""ruleList2""><span id=""ruleVal2"">Single Curve</span><svg class=""ic "" aria-hidden=""true""><use href=""#i-down""></use></svg></button><ul class=""optlist"" id=""ruleList2"" role=""listbox"" aria-labelledby=""ruleLabel2"" hidden></ul></div><div id=""slot2""></div><p class=""pickcount"" id=""pickCount2"" aria-live=""polite""></p><div class=""miniactions""><button type=""button"" class=""smallbtn"" data-accept>Принять выбор</button><button type=""button"" class=""mutelink"" data-discard>Отменить выбор</button></div></div><p class=""notice"" id=""note2"" role=""status"" hidden></p>
+<div class=""picktools"" id=""pick2"" hidden><p class=""intro"" id=""pickHelp2""></p><div id=""slot2""></div><p class=""pickcount"" id=""pickCount2"" aria-live=""polite""></p><div class=""miniactions""><button type=""button"" class=""smallbtn"" data-accept>Принять выбор</button><button type=""button"" class=""mutelink"" data-discard>Отменить выбор</button></div></div><p class=""notice"" id=""note2"" role=""status"" hidden></p>
 </div></section>
 <section class=""stage"" id=""stage3""><button class=""stephead"" id=""head3"" type=""button"" data-open=""3"" aria-expanded=""false"" aria-controls=""body3"" disabled><span class=""num"" aria-hidden=""true"">03</span><span class=""stepname"">Файл DXF</span><span class=""sum"" id=""sum3""></span><svg class=""ic"" aria-hidden=""true""><use href=""#i-lock""></use></svg></button><div id=""body3"" class=""stepbody"" hidden>
 <h2>Параметры файла</h2><p class=""lead"" id=""fileMode""></p><button type=""button"" class=""smallbtn"" id=""fileEdit"" hidden>Изменить выбор в NX…</button>
@@ -1445,17 +1493,20 @@ html,body{height:100%;overflow:hidden;background:var(--bg)}.scene{min-height:0;h
 <p class=""notice"" id=""note3"" role=""status"" hidden></p></div></section>
 </div>
 <div id=""asideHome""><aside class=""aside"" id=""aside"" aria-label=""Предпросмотр контура"">
-<figure class=""platecard""><figcaption class=""platehead""><div><div class=""over"">Предпросмотр</div><h2 id=""drawTitle"">Модель детали</h2></div><span class=""scale"" title=""Масштаб экспорта""><svg class=""ic "" aria-hidden=""true""><use href=""#i-ruler""></use></svg>1:1</span></figcaption>
-<div class=""viewport""><canvas id=""drawing"" class=""drawing"" tabindex=""0"" role=""application"" aria-label=""Деталь NX. Вращение мышью, Shift для сдвига, колесо для масштаба, F8 для выравнивания.""></canvas></div>
+<figure class=""platecard""><figcaption class=""platehead""><div><div class=""over"">Предпросмотр</div><h2 id=""drawTitle"">Модель детали</h2></div><div class=""plate-actions""><span class=""scale"" title=""Масштаб экспорта""><svg class=""ic "" aria-hidden=""true""><use href=""#i-ruler""></use></svg>1:1</span><button id=""expandModel"" type=""button"" class=""toolbtn"" aria-label=""Развернуть предпросмотр"" title=""Развернуть предпросмотр"" aria-expanded=""false""><svg class=""ic"" viewBox=""0 0 24 24"" aria-hidden=""true""><path id=""expandIcon"" d=""M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5""/></svg></button></div></figcaption>
+<div id=""curveTools"" class=""ruletools selectwrap"" hidden><label id=""ruleLabel"">Правило выбора кривых</label><div class=""rulekeys"" role=""group"" aria-label=""Частые правила""><button type=""button"" data-rule=""single"">Одна кривая</button><button type=""button"" data-rule=""tangent"">По касательной</button><button type=""button"" data-rule=""connected"">Связанные</button></div><button class=""selectbar"" type=""button"" id=""ruleBtn"" aria-labelledby=""ruleLabel ruleVal"" aria-haspopup=""listbox"" aria-expanded=""false"" aria-controls=""ruleList""><span id=""ruleVal"">Все правила</span><svg class=""ic"" aria-hidden=""true""><use href=""#i-down""/></svg></button><ul class=""optlist"" id=""ruleList"" role=""listbox"" aria-labelledby=""ruleLabel"" hidden></ul></div>
+<div class=""viewport""><canvas id=""drawing"" class=""drawing"" tabindex=""0"" role=""application"" aria-label=""Деталь NX. Вращение мышью, Shift для сдвига, колесо для масштаба, F8 для выравнивания. Удерживайте правую кнопку для меню вида.""></canvas></div>
 <div class=""legend""><span class=""swatch"" id=""swatch""></span><span id=""legend"">Модель в текущем виде</span><button id=""viewToggle"" class=""viewlink"" type=""button"" hidden>К модели</button><span id=""axisLabel"">XYZ</span></div>
+<p id=""wideHelp"" class=""widehelp"" aria-live=""polite"" hidden></p><div id=""widePick"" class=""preview-pick"" hidden><small id=""wideCount""></small><button class=""smallbtn"" type=""button"" id=""wideAccept"">Принять выбор</button><button class=""smallbtn"" type=""button"" id=""wideDiscard"">Отменить выбор</button></div>
 <div class=""modelinfo""><span class=""fileglyph""><svg class=""ic "" aria-hidden=""true""><use href=""#i-file""></use></svg></span><div><strong id=""partname"">…</strong><small>Открытая модель NX</small></div></div></figure>
-<p class=""aside-note""><svg class=""ic "" aria-hidden=""true""><use href=""#i-info""></use></svg><span id=""asideNote"">Колесо — масштаб · F8 — выровнять вид.</span></p></aside></div>
+<p class=""aside-note""><svg class=""ic "" aria-hidden=""true""><use href=""#i-info""></use></svg><span id=""asideNote"">Колесо — масштаб · ПКМ — меню вида · F8 — выровнять вид.</span></p></aside></div>
 </div>
 <section class=""endpanel"" id=""done"" hidden><span class=""bigicon""><svg class=""ic "" aria-hidden=""true""><use href=""#i-check""></use></svg></span><h2 tabindex=""-1"" id=""doneTitle"">Заменить существующий DXF?</h2><p>Файл с таким именем уже есть в папке проекта.</p><div class=""resultline""><strong id=""doneFile""></strong><br><span id=""doneInfo""></span></div><button class=""smallbtn"" id=""backToFile"" type=""button"">Вернуться к параметрам</button><button class=""smallbtn"" id=""again"" type=""button"">Заменить файл</button></section>
 </main>
 <footer class=""dockwrap"" id=""dock""><div class=""dock""><button class=""smallbtn"" id=""changeView"" type=""button"" hidden>Сменить вид</button><div class=""dockhint""><svg class=""ic "" aria-hidden=""true""><use href=""#i-info""></use></svg><span id=""footText"" aria-live=""polite"">Выберите способ построения</span></div><button class=""btn"" id=""cancel"" type=""button"">Отмена</button><button class=""btn export"" id=""go"" type=""button"" disabled><svg class=""ic "" aria-hidden=""true""><use href=""#i-export""></use></svg>Вывести DXF</button></div></footer>
 <div class=""sr"" id=""live"" aria-live=""polite""></div>
 </article></div>
+<div id=""markMenu"" class=""markmenu"" role=""menu"" aria-label=""Управление видом"" hidden></div><div class=""markhint"" id=""markHint"" role=""status"" hidden></div>
 <script>
 'use strict';
 (() => {
@@ -1466,13 +1517,14 @@ html,body{height:100%;overflow:hidden;background:var(--bg)}.scene{min-height:0;h
   const modes={visible:'Все видимые рёбра',outer:'Только внешний контур модели',selected:'Только выбранные кривые'};
   const modeHints={visible:'Внешние рёбра и видимые отверстия; скрытые линии исключены.',outer:'Только наружный периметр. Внутренние линии и отверстия исключены.',selected:'Только указанные кривые и рёбра, включая разомкнутые.'};
   const rules=[
-    ['single','Single Curve','Одиночная кривая'],['connected','Connected Curves','Связанные кривые'],['tangent','Tangent Curves','Касательные кривые'],['feature','Feature Curves','Кривые элемента'],['face','Face Edges','Рёбра грани'],['outer','Outer Edges of Faces','Внешние рёбра грани'],['rib','Rib Top Face Edges','Верхние рёбра нервюры'],['sheet','Sheet Edges','Рёбра листового тела'],['body','Body Edges','Рёбра тела'],['region','Region Boundary Curves','Граница области']
+    ['single','Single Curve','Одиночная кривая'],['connected','Connected Curves','Связанные кривые'],['tangent','Tangent Curves','Касательные кривые'],['feature','Feature Curves','Кривые элемента'],['face','Face Edges','Рёбра грани'],['outer','Outer Edges of Faces','Внешние рёбра грани'],['rib','Rib Top Face Edges','Верхние рёбра нервюры'],['sheet','Sheet Edges','Рёбра листового тела'],['body','Body Edges','Рёбра тела'],['region','Region Boundary Curves','Граница области'],['convex','Tangent Edges · Same Convexity','Касательные рёбра одной выпуклости']
   ];
   const blank=()=>({method:null,face:false,mode:null,curves:new Set(),stage:1,pick:null,draft:new Set(),draftFace:false,rule:'single',name:'',year:0,list:null,screen:'menu',notes:['','','','']});
-  let s=blank();
-  const narrow=matchMedia('(max-width:650px)'), ruleRow=()=>rules.find(x=>x[0]===s.rule), ruleBlock=()=>s.pick?.at??1;
+  let s=blank(),expanded=false;
+  const narrow=matchMedia('(max-width:650px)'), ruleRow=()=>rules.find(x=>x[0]===s.rule);
   const firstOK=()=>s.method==='view'||s.method==='face'&&s.face||s.method==='curves'&&s.curves.size>0;
-  const secondOK=()=>firstOK()&&!!s.mode&&(s.mode!=='selected'||s.curves.size>0);
+  const validMode=m=>s.method==='curves'?m==='selected':(s.method==='view'||s.method==='face')&&(m==='visible'||m==='outer');
+  const secondOK=()=>firstOK()&&validMode(s.mode);
   const cleanName=()=>s.name.trim().replace(/\.dxf$/i,'').trimEnd();
   const whyName=()=>{const n=cleanName();return !n?'Введите имя файла.':/[<>:""/\\|?*\u0000-\u001f]/.test(n)||/[. ]$/.test(n)||/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(n)?'Это имя нельзя использовать в Windows. Уберите служебные символы или измените имя.':n.length>251?'Сократите имя файла.':''};
   const canExport=()=>loaded&&!exporting&&!busy&&s.stage===3&&secondOK()&&!s.pick&&!whyName();
@@ -1494,15 +1546,14 @@ html,body{height:100%;overflow:hidden;background:var(--bg)}.scene{min-height:0;h
     jump(2);
   }
   function pickMode(m){
-    restorePick();clearNotes();s.list=null;modelOnly=false;focusFace=0;viewHint="""";
+    if(!validMode(m))return;restorePick();clearNotes();s.list=null;modelOnly=false;focusFace=0;viewHint="""";
     const before=context();
     if(m==='selected'&&s.curves.size===0){s.mode='selected';startPick('edges',2,false,before);return;}
-    if(s.method==='curves'&&m!=='selected')s.method='view'; // Same direction, switch from manual to automatic geometry.
     s.mode=m;jump(3,true);
   }
   function finishPick(){
-    if(!s.pick)return;
-    const {type,at,wasEditing}=s.pick;
+    if(!s.pick)return;if(expanded)expandModel(false,false);
+    const {type,wasEditing}=s.pick;
     if(type==='face'?!s.draftFace:!s.draft.size)return;
     if(type==='face')s.face=s.draftFace;else s.curves=new Set(ordered(s.draft));
     s.pick=null;s.list=null;clearNotes();
@@ -1510,21 +1561,25 @@ html,body{height:100%;overflow:hidden;background:var(--bg)}.scene{min-height:0;h
     else{say('Плоская грань выбрана');jump(wasEditing&&secondOK()?3:2,wasEditing&&secondOK());}
   }
   function discardPick(){
-    if(!s.pick)return;
+    if(!s.pick)return;if(expanded)expandModel(false,false);
     const {type,at}=s.pick;restorePick();
     const previous=type==='face'?s.face:s.curves.size>0;
     s.notes[at]=(type==='face'?'Выбор грани отменён.':'Выбор кривых отменён.')+(previous?' Прежний выбор сохранён.':'');
-    if(at===2&&!previous&&!s.mode)s.mode='selected';
+    if(at===2&&s.method==='curves'&&!previous&&!s.mode)s.mode='selected';
     if(firstOK()&&at===1&&s.method==='curves'&&previous)s.stage=2;else s.stage=at;
     if(s.stage!==at){s.notes[s.stage]=s.notes[at];s.notes[at]='';}
     paint();say(s.notes[s.stage]);
   }
   function moveAside(){
-    const inline=narrow.matches&&s.pick&&s.screen==='menu';
+    const inline=!expanded&&narrow.matches&&s.pick&&s.screen==='menu';
+    $('layout').classList.toggle('zoomplate',expanded);
     const home=inline?$('slot'+s.pick.at):$('asideHome'),aside=$('aside');
     if(aside.parentNode!==home)home.append(aside);
     $('asideHome').hidden=!!inline;
   }
+  function expandModel(on,focus=true){expanded=on;s.list=null;moveAside();const b=$('expandModel'),label=on?'Свернуть предпросмотр':'Развернуть предпросмотр';
+    b.title=label;b.setAttribute('aria-label',label);b.setAttribute('aria-expanded',String(on));$('expandIcon').setAttribute('d',on?'M4 9h5V4m11 5h-5V4M4 15h5v5m11-5h-5v5':'M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5');
+    paint();if(focus){(on?$('drawing'):b).focus({preventScroll:true});scrollToPanel($('aside'));}}
   const acceptsSurface=()=>s.pick?.type==='edges'&&['face','outer','body','region','sheet','rib'].includes(s.rule);
   // NX view matrix rows = screen right, up and toward the observer (right handed).
   function modelViewport(canvas,options){
@@ -1537,10 +1592,11 @@ html,body{height:100%;overflow:hidden;background:var(--bg)}.scene{min-height:0;h
     function whirl(x,y){const a=camera.slice(0,3),b=camera.slice(3,6),c=camera.slice(6),cx=Math.cos(x),sx=Math.sin(x),cy=Math.cos(y),sy=Math.sin(y);
       const right=unit(a.map((e,i)=>e*cx+c[i]*sx)),tow=c.map((e,i)=>e*cx-a[i]*sx),up=unit(b.map((e,i)=>e*cy+tow[i]*sy));
       camera=[...right,...up,...unit(cross(right,up))];camGen++;}
+    let style='shaded',edgesOn=true;
     function bounds(a){for(let i=0;i<a.length;i++){const j=i%3;lo[j]=Math.min(lo[j],a[i]);hi[j]=Math.max(hi[j],a[i]);}}
     function ingest(data){contourCache=null;for(const [id,plane,raw,tri] of data.faces){const pts=Float64Array.from(raw);
       const f={id,plane,pts,tri:Int32Array.from(tri),screen:new Float64Array(pts.length)};bounds(pts);faces.push(f);faceMap.set(id,f);}
-      for(const [id,raw] of data.edges){if(edgeMap.has(id))continue;const pts=Float64Array.from(raw),e={id,pts,screen:new Float64Array(pts.length)};
+      for(const [id,raw,solid] of data.edges){if(edgeMap.has(id))continue;const pts=Float64Array.from(raw),e={id,pts,solid:!!solid,screen:new Float64Array(pts.length)};
         bounds(pts);edges.push(e);edgeMap.set(id,e);}}
     function fit(){if(!Number.isFinite(lo[0]))return;origin=lo.map((x,i)=>(x+hi[i])/2);radius=Math.max(1e-14,Math.hypot(...lo.map((x,i)=>(hi[i]-x)/2)));
       let ex=0,ey=0;for(const group of [faces,edges])for(const e of group){const a=e.pts;for(let i=0;i<a.length;i+=3){let x=(a[i]-origin[0])/radius,y=(a[i+1]-origin[1])/radius,z=(a[i+2]-origin[2])/radius;ex=Math.max(ex,Math.abs(camera[0]*x+camera[1]*y+camera[2]*z));ey=Math.max(ey,Math.abs(camera[3]*x+camera[4]*y+camera[5]*z));}}
@@ -1550,7 +1606,7 @@ html,body{height:100%;overflow:hidden;background:var(--bg)}.scene{min-height:0;h
       p[i]=ox+dist*(m[0]*x+m[1]*y+m[2]*z);p[i+1]=oy-dist*(m[3]*x+m[4]*y+m[5]*z);p[i+2]=m[6]*x+m[7]*y+m[8]*z;}}
     function render(){
       frame=0;const box=canvas.getBoundingClientRect();if(!box.width||!box.height)return;
-      ratio=Math.min(2.5,Math.max(1.5,window.devicePixelRatio||1));const W=Math.max(2,Math.round(box.width*ratio)),H=Math.max(2,Math.round(box.height*ratio));
+      ratio=Math.min(Math.max(1.5,Math.min(2.5,window.devicePixelRatio||1)),Math.sqrt(3800000/(box.width*box.height)));const W=Math.max(2,Math.round(box.width*ratio)),H=Math.max(2,Math.round(box.height*ratio));
       if(W!==w||H!==h){w=canvas.width=W;h=canvas.height=H;depth=new Float32Array(w*h);ids=new Int32Array(w*h);img=ctx.createImageData(w,h);}
       depth.fill(-Infinity);ids.fill(0);img.data.fill(0);const pix=img.data;
       currentInput=options.state();const st=currentInput,m=lastM=st.flat&&st.locked?st.locked:camera;
@@ -1564,11 +1620,13 @@ html,body{height:100%;overflow:hidden;background:var(--bg)}.scene{min-height:0;h
           const minx=Math.max(0,Math.floor(Math.min(x,p[b],p[c]))),maxx=Math.min(w-1,Math.ceil(Math.max(x,p[b],p[c]))),miny=Math.max(0,Math.floor(Math.min(y,p[b+1],p[c+1]))),maxy=Math.min(h-1,Math.ceil(Math.max(y,p[b+1],p[c+1])));
           const nx=(uy*vz-uz*vy)*dist,ny=(uz*vx-ux*vz)*dist,nz=den,sign=nz<0?-1:1;
           const light=Math.max(0,Math.min(1,sign*(-.32*nx-.43*ny+.84*nz)/(Math.hypot(nx,ny,nz)||1)));
-          const shade=Math.round(38*light),red=(marked?174:over?187:184)+shade,green=(marked?146:over?167:181)+shade,blue=(marked?197:over?202:192)+shade;
+          const shade=Math.round(38*light);let red=(marked?174:over?187:184)+shade,green=(marked?146:over?167:181)+shade,blue=(marked?197:over?202:192)+shade;
+          if(!marked&&!over&&style==='studio'){const l=Math.pow(light,.8),spec=34*Math.pow(light,12);red=106+93*l+spec;green=115+90*l+spec;blue=124+86*l+spec;}
+          if(!marked&&!over&&style==='analysis'){const d=Math.hypot(nx,ny,nz)||1;red=96+143*Math.abs(nx/d);green=96+143*Math.abs(ny/d);blue=96+143*Math.abs(nz/d);}
           for(let yy=miny;yy<=maxy;yy++){const dy=yy+.5-y;for(let xx=minx;xx<=maxx;xx++){
             const dx=xx+.5-x,t=(dx*vy-dy*vx)/den,u=(ux*dy-uy*dx)/den;if(t< -1e-8||u< -1e-8||t+u>1.00000001)continue;
             const i=yy*w+xx,v=z+t*uz+u*vz;if(v<depth[i])continue;depth[i]=v;ids[i]=f.id;
-            if(!st.flat){let j=4*i;pix[j]=red;pix[j+1]=green;pix[j+2]=blue;pix[j+3]=255;}
+            if(!st.flat&&style!=='wire'){let j=4*i;pix[j]=red;pix[j+1]=green;pix[j+2]=blue;pix[j+3]=255;}
           }}
         }
       }
@@ -1605,12 +1663,13 @@ html,body{height:100%;overflow:hidden;background:var(--bg)}.scene{min-height:0;h
       ctx.strokeStyle='#514959';ctx.lineWidth=1.15*ratio;ctx.lineJoin='round';ctx.stroke();screenEdges=[];}
     function clearAt(x,y,z){const ix=Math.round(x-.5),iy=Math.round(y-.5);return ix>=0&&iy>=0&&ix<w&&iy<h&&z+.0035>=depth[iy*w+ix];}
     function line(e,accent,st){const p=e.screen,all=st.flat&&st.mode==='selected';screenEdges.push(e);
-      ctx.strokeStyle=accent?'#8a62a6':st.flat?'#4c4757':'#898292';ctx.lineWidth=ratio*(accent?2.45:st.flat?1.45:.95);ctx.lineCap='round';ctx.lineJoin='round';ctx.beginPath();
+      if(!st.flat&&!edgesOn&&style!=='wire'&&!accent&&faceMap.size&&e.solid)return;
+      ctx.strokeStyle=e.id===hover&&!st.flat?'#ed4936':accent?'#8a62a6':st.flat?'#4c4757':'#898292';ctx.lineWidth=ratio*(accent?2.45:st.flat?1.45:.95);ctx.lineCap='round';ctx.lineJoin='round';ctx.beginPath();
       for(let i=3;i<p.length;i+=3){const x=p[i-3],y=p[i-2],z=p[i-1],dx=p[i]-x,dy=p[i+1]-y,dz=p[i+2]-z;let a=0,b=1;
         function clip(P,Q){if(!P)return Q>=0;const t=Q/P;if(P<0)a=Math.max(a,t);else b=Math.min(b,t);return a<=b;}
         if(!clip(-dx,x+2)||!clip(dx,w+2-x)||!clip(-dy,y+2)||!clip(dy,h+2-y))continue;
         const n=Math.max(1,Math.ceil(Math.max(Math.abs(dx),Math.abs(dy))*(b-a)/1.5));let run=false;
-        for(let h0=0;h0<n;h0++){const t=a+(b-a)*h0/n,t2=a+(b-a)*(h0+1)/n,mid=(t+t2)/2,visible=all||clearAt(x+dx*mid,y+dy*mid,z+dz*mid);
+        for(let h0=0;h0<n;h0++){const t=a+(b-a)*h0/n,t2=a+(b-a)*(h0+1)/n,mid=(t+t2)/2,visible=all||(!st.flat&&style==='wire')||clearAt(x+dx*mid,y+dy*mid,z+dz*mid);
           if(visible){if(!run)ctx.moveTo(x+dx*t,y+dy*t);ctx.lineTo(x+dx*t2,y+dy*t2);}run=visible;}
       }ctx.stroke();}
     function guides(m){ctx.save();ctx.scale(ratio,ratio);const W=w/ratio,H=h/ratio;ctx.strokeStyle='#c5c1ce';ctx.lineWidth=.9;ctx.beginPath();
@@ -1623,28 +1682,80 @@ html,body{height:100%;overflow:hidden;background:var(--bg)}.scene{min-height:0;h
       const f=ids[i]||0;let best=8*ratio,edge=0,edgeZ=0,ex=x,ey=y;
       for(const e of screenEdges){const p=e.screen;for(let j=3;j<p.length;j+=3){const ax=p[j-3],ay=p[j-2],az=p[j-1],dx=p[j]-ax,dy=p[j+1]-ay;
         const len=dx*dx+dy*dy,t=len?Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/len)):0,px=ax+t*dx,py=ay+t*dy,z=az+t*(p[j+2]-az),d=Math.hypot(x-px,y-py);
-        if(d<=best&&(clearAt(px,py,z)||clearAt(px+1,py,z)||clearAt(px,py+1,z))){best=d;edge=e.id;edgeZ=z;ex=px;ey=py;}}}
+        if(d<=best&&((!currentInput.flat&&style==='wire')||clearAt(px,py,z)||clearAt(px+1,py,z)||clearAt(px,py+1,z))){best=d;edge=e.id;edgeZ=z;ex=px;ey=py;}}}
       function world(px,py,z){const sx=(px-ox)/dist,sy=(oy-py)/dist,m=lastM;return [0,1,2].map(j=>origin[j]+radius*(m[j]*sx+m[3+j]*sy+m[6+j]*z));}
       return {face:f,plane:!!faceMap.get(f)?.plane,edge,point:f?world(x,y,depth[i]):[0,0,0],edgePoint:edge?world(ex,ey,edgeZ):[0,0,0]};}
-    canvas.addEventListener('contextmenu',ev=>ev.preventDefault());
-    canvas.addEventListener('pointerdown',ev=>{if(gesture||!hasData)return;ev.preventDefault();canvas.focus({preventScroll:true});canvas.setPointerCapture(ev.pointerId);
-      gesture={id:ev.pointerId,startX:ev.clientX,startY:ev.clientY,x:ev.clientX,y:ev.clientY,button:ev.button,pan:ev.button===2||ev.shiftKey,moved:false};});
+    // NX-like marking palette: capture the button that opened it; release resolves by screen position.
+    const menu=$('markMenu'),hint=$('markHint'),cells=new Map();let mark=null;
+    const shapes={
+      studio:'<path fill=""#bb9382"" d=""M3 7q8-5 18 0v10q-2 4-9 5-7-1-9-5z""/><path fill=""#8b9c79"" d=""m3 7 9-4 9 4-9 4z""/><path d=""m3 10 9 4 9-4m-18 3 9 4 9-4m-9-2v12""/>',
+      shaded:'<path fill=""#d4d2d4"" d=""M3 6q9-6 18 0v13q-9 5-18 0z""/><path fill=""#ecebee"" d=""M3 6q9-6 18 0-9 6-18 0z""/><path d=""M12 9v12"" opacity="".42""/>',
+      edges:'<path fill=""#d9d7db"" d=""m3 7 9-5 9 5v11l-9 5-9-5z""/><path fill=""#faf9fc"" stroke=""#cc7c22"" stroke-width=""1.7"" d=""m3 7 9-5 9 5-9 5z""/><path d=""M12 12v10""/>',
+      snap:'<rect x=""2"" y=""3"" width=""20"" height=""18"" rx=""1"" fill=""white""/><path d=""M5 16h12m-3-3 3 3-3 3M7 17V7l-2 3m2-3 3 3""/><path stroke-dasharray=""1 2"" d=""M3 6h17""/>',
+      fit:'<path d=""M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5m-13-8L3 3m13 5 5-5M8 16l-5 5m13-5 5 5""/>',
+      wire:'<g fill=""none""><path d=""m3 7 9-5 9 5v11l-9 5-9-5zM3 7l9 5 9-5m-9 5v11m-9-5 9-5 9 5m-9-5V2""/></g>',
+      analysis:'<defs><linearGradient id=""markSpectrum""><stop stop-color=""#ec9c48""/><stop offset="".3"" stop-color=""#ebe856""/><stop offset="".55"" stop-color=""#61c885""/><stop offset="".77"" stop-color=""#5a9fd3""/><stop offset=""1"" stop-color=""#ac79d1""/></linearGradient></defs><path fill=""url(#markSpectrum)"" d=""M2 8l10-5 10 5v11q-10 7-20 0z""/><path fill=""#e1dfe3"" d=""m2 8 10-5 10 5-10 5z""/>' ,
+      hub:'<path d=""M1 12h8m6 0h8M12 1v8m0 6v8M4.5 8.5a8 8 0 0 1 4-4m7 0a8 8 0 0 1 4 4m-15 7a8 8 0 0 0 4 4m7 0a8 8 0 0 0 4-4""/>'
+    };
+    const cmds=[['studio','Студийная закраска'],['shaded','Полная закраска'],['edges','Показать / скрыть рёбра граней'],['snap','Выровнять вид · F8'],['hub',''],null,['fit','Вписать деталь · Home'],['wire','Каркас'],['analysis','Цвет по нормалям']];
+    for(const item of cmds){if(!item){menu.append(document.createElement('span'));continue;}
+      const [cmd,label]=item,hub=cmd==='hub',b=document.createElement(hub?'span':'button');if(hub){b.className='hub';b.setAttribute('aria-hidden','true');}
+      else{b.type='button';b.dataset.cmd=cmd;b.title=label;b.setAttribute('aria-label',label);b.setAttribute('role','menuitem');cells.set(cmd,b);}
+      const graphic=svg('svg',{viewBox:'0 0 24 24',fill:'none',stroke:'#4c4851','stroke-width':'1.15','stroke-linejoin':'round','stroke-linecap':'round','aria-hidden':'true'});
+      graphic.innerHTML=shapes[cmd];b.append(graphic);menu.append(b);}
+    function viewCommand(cmd){if(cmd==='snap'){options.snap();return;}if(cmd==='fit'){fit();return;}
+      if(!cells.has(cmd))return;options.orbit();if(cmd==='edges'){if(style==='wire')style='shaded';edgesOn=!edgesOn;}else{style=cmd;if(cmd==='shaded')edgesOn=false;else if(cmd==='studio')edgesOn=true;}
+      canvas.dataset.shading=style;canvas.dataset.faceEdges=String(edgesOn);queue();}
+    const menuOpen=()=>mark!==null;
+    function feedback(b){for(const el of cells.values())el.classList.toggle('active',el===b);hint.hidden=!b;
+      if(b){hint.textContent=b.title;const r=menu.getBoundingClientRect(),hr=hint.getBoundingClientRect();
+        hint.style.left=Math.max(4,Math.min(innerWidth-hr.width-4,r.left))+'px';
+        hint.style.top=(r.bottom+hr.height+6<innerHeight?r.bottom+3:r.top-hr.height-3)+'px';}}
+    function openMark(x,y,id){if(mark||gesture||!hasData)return false;clearHover();
+      mark={x,y,id,armed:false};menu.hidden=false;menu.toggleAttribute('data-pointer',id!==null);
+      const mr=menu.getBoundingClientRect();menu.style.left=Math.max(2,Math.min(innerWidth-mr.width-2,x-mr.width/2))+'px';
+      menu.style.top=Math.max(2,Math.min(innerHeight-mr.height-2,y-mr.height/2))+'px';feedback(null);return true;}
+    function target(x,y){const b=document.elementFromPoint(x,y)?.closest('[data-cmd]');return b&&menu.contains(b)?b:null;}
+    function closeMark(){if(!mark)return;const id=mark.id;mark=null;menu.hidden=true;feedback(null);
+      if(id!==null&&canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);}
+    canvas.addEventListener('contextmenu',ev=>ev.preventDefault());menu.addEventListener('contextmenu',ev=>ev.preventDefault());
+    canvas.addEventListener('pointerdown',ev=>{if(ev.button!==2)return;ev.preventDefault();
+      if(openMark(ev.clientX,ev.clientY,ev.pointerId)){canvas.focus({preventScroll:true});canvas.setPointerCapture(ev.pointerId);}});
+    canvas.addEventListener('pointermove',ev=>{if(!mark||mark.id!==ev.pointerId)return;
+      if(Math.hypot(ev.clientX-mark.x,ev.clientY-mark.y)>=4)mark.armed=true;
+      feedback(mark.armed?target(ev.clientX,ev.clientY):null);});
+    canvas.addEventListener('pointerup',ev=>{if(!mark||mark.id!==ev.pointerId)return;
+      const b=ev.button===2&&Math.hypot(ev.clientX-mark.x,ev.clientY-mark.y)>=4?target(ev.clientX,ev.clientY):null;closeMark();if(b)viewCommand(b.dataset.cmd);});
+    for(const event of ['pointercancel','lostpointercapture'])canvas.addEventListener(event,e=>{if(mark?.id===e.pointerId)closeMark();});
+    window.addEventListener('blur',closeMark);window.addEventListener('resize',closeMark);
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)closeMark();});
+    document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&mark){ev.preventDefault();ev.stopImmediatePropagation();closeMark();canvas.focus({preventScroll:true});}},true);
+    canvas.addEventListener('keydown',ev=>{if(ev.key==='ContextMenu'||(ev.key==='F10'&&ev.shiftKey)){ev.preventDefault();const r=canvas.getBoundingClientRect();
+      if(openMark(r.left+r.width/2,r.top+r.height/2,null))cells.get('snap').focus({preventScroll:true});}});
+    menu.addEventListener('focusin',ev=>{if(mark?.id===null)feedback(ev.target.closest('[data-cmd]'));});
+    menu.addEventListener('click',ev=>{if(!mark||mark.id!==null)return;const b=ev.target.closest('[data-cmd]');if(b){closeMark();canvas.focus({preventScroll:true});viewCommand(b.dataset.cmd);}});
+    menu.addEventListener('focusout',e=>{if(mark&&mark.id===null&&!menu.contains(e.relatedTarget))closeMark();});
+    menu.addEventListener('keydown',ev=>{const steps={ArrowRight:1,ArrowLeft:-1,ArrowDown:3,ArrowUp:-3},step=steps[ev.key];if(!step)return;ev.preventDefault();
+      let i=[...menu.children].indexOf(document.activeElement);for(let n=0;n<9;n++){i=(i+step+9)%9;if(menu.children[i].dataset.cmd){menu.children[i].focus({preventScroll:true});break;}}});
+
+    canvas.addEventListener('pointerdown',ev=>{if(gesture||menuOpen()||ev.button===2||!hasData)return;ev.preventDefault();canvas.focus({preventScroll:true});canvas.setPointerCapture(ev.pointerId);
+      gesture={id:ev.pointerId,startX:ev.clientX,startY:ev.clientY,x:ev.clientX,y:ev.clientY,button:ev.button,pan:ev.shiftKey,moved:false};});
     canvas.addEventListener('pointermove',ev=>{if(gesture&&ev.pointerId===gesture.id){const g=gesture;
       if(!g.moved&&Math.hypot(ev.clientX-g.startX,ev.clientY-g.startY)<4)return;
       if(!g.moved){g.moved=true;if(!g.pan)options.orbit();hover=0;}
       const dx=ev.clientX-g.x,dy=ev.clientY-g.y;g.x=ev.clientX;g.y=ev.clientY;
       if(g.pan){pan[0]+=dx;pan[1]+=dy;}else whirl(dx*.009,-dy*.009);queue();}
-      else if(currentInput?.picking&&!frame){const p=pick(ev);const h=p?(options.faceMode()?p.face:p.edge):0;if(h!==hover){hover=h;queue();}}});
+      else if(!menuOpen()&&currentInput?.picking&&!frame){const p=pick(ev),type=p?options.hitType(p):'',h=type==='face'?p.face:type==='edge'?p.edge:0;canvas.dataset.hit=type;if(h!==hover){hover=h;queue();}}});
     const end=ev=>{const g=gesture;if(!g||ev.pointerId!==g.id)return;gesture=null;
       if(ev.type==='pointerup'&&!g.moved&&g.button===0){const p=pick(ev);if(p)options.pick(p);}if(canvas.hasPointerCapture(ev.pointerId))canvas.releasePointerCapture(ev.pointerId);};
     canvas.addEventListener('pointerup',end);canvas.addEventListener('pointercancel',end);canvas.addEventListener('lostpointercapture',()=>{gesture=null;});
-    canvas.addEventListener('pointerleave',()=>{if(hover){hover=0;queue();}});
+    function clearHover(){canvas.dataset.hit='';if(hover){hover=0;queue();}}canvas.addEventListener('pointerleave',clearHover);
     canvas.addEventListener('wheel',ev=>{ev.preventDefault();if(!hasData)return;const r=canvas.getBoundingClientRect(),old=zoom;
       zoom=Math.min(24,Math.max(.15,zoom*Math.exp(-ev.deltaY*(ev.deltaMode===1?.04:.0015))));const f=zoom/old;
       const x=centerZoom?pan[0]:ev.clientX-r.left-r.width/2,y=centerZoom?pan[1]:ev.clientY-r.top-r.height/2;pan=[x-(x-pan[0])*f,y-(y-pan[1])*f];queue();},{passive:false});
     canvas.addEventListener('keydown',ev=>{if(!hasData||ev.repeat)return;if(ev.key==='F8'){ev.preventDefault();ev.stopPropagation();options.snap();}else if(ev.key==='Home'){ev.preventDefault();fit();}});
     new ResizeObserver(queue).observe(canvas);
-    return {ingest,fit,queue,zoomPolicy:v=>{centerZoom=!!v;},matrix:()=>camera.slice(),generation:()=>camGen,set:m=>{camera=m.slice();camGen++;queue();},planar:id=>!!faceMap.get(id)?.plane};
+    return {ingest,fit,queue,clearHover,zoomPolicy:v=>{centerZoom=!!v;},matrix:()=>camera.slice(),generation:()=>camGen,set:m=>{camera=m.slice();camGen++;queue();},planar:id=>!!faceMap.get(id)?.plane};
   }
   const bridge=window.chrome.webview, key=document.body.dataset.key, requestMap=new Map();let sequence=0;
   function send(cmd){bridge.postMessage(key+'|'+cmd);}
@@ -1680,19 +1791,21 @@ html,body{height:100%;overflow:hidden;background:var(--bg)}.scene{min-height:0;h
     catch(e){if(s.pick===pick)reportErr(e);}finally{busy=false;paint();}}
   function draw(){
     showErrorActions();const a=s.pick?.type==='face',b=s.pick?.type==='edges',output=flat();
+    if(!s.pick)viewport.clearHover();
     $('drawTitle').textContent=a?'Выбор грани':b?'Выбор кривых':output?'Контур DXF':'Модель детали';
     $('legend').textContent=!loaded?loading:a?(s.draftFace?'Плоская грань выбрана':'Щёлкните по плоской грани'):b?'Выбрано: '+s.draft.size:output?modes[s.mode]:'Модель в текущем виде';
     $('axisLabel').textContent=output?'2D':'XYZ';$('swatch').classList.toggle('accent',!!s.pick||s.mode==='selected'&&output);
     const toggle=$('viewToggle');toggle.hidden=!secondOK()||!!s.pick;toggle.textContent=output?'К модели':'К контуру';toggle.setAttribute('aria-label',output?'Вернуться к вращению модели':'Показать контур DXF');
-    $('asideNote').textContent=output?'Предпросмотр по сетке. Размер 1:1 и точные кривые формирует NX.':(viewHint?viewHint+'. ':'')+'Потяните деталь, чтобы повернуть. Shift + перетаскивание — сдвиг, колесо — масштаб, F8 — выровнять вид.';
+    $('asideNote').textContent=output?'Предпросмотр по сетке. Размер 1:1 и точные кривые формирует NX.':(viewHint?viewHint+'. ':'')+'Потяните деталь, чтобы повернуть. Shift + перетаскивание — сдвиг, колесо — масштаб. Удерживайте ПКМ и отпустите над командой. Слева — F8.';
     viewport.queue();}
-  const viewport=modelViewport($('drawing'),{state:()=>({flat:flat(),locked:s.method==='face'?locked:null,face:s.pick?.type==='face'?s.draftFace:focusFace,mode:s.mode,picking:!!s.pick,chosen:s.pick?.type==='edges'?s.draft:s.curves}),
-    faceMode:()=>s.pick?.type==='face'||acceptsSurface(),pick:pickActual,snap,orbit:()=>{modelOnly=true;viewHint='';draw();}});
+  const emptySelection=new Set();
+  const viewport=modelViewport($('drawing'),{state:()=>({flat:flat(),locked:s.method==='face'?locked:null,face:s.pick?.type==='face'?s.draftFace:focusFace,mode:s.mode,picking:!!s.pick,chosen:s.pick?.type==='edges'?s.draft:s.method==='curves'?s.curves:emptySelection}),
+    hitType:p=>s.pick?.type==='face'?(p.plane?'face':''):acceptsSurface()&&(s.rule!=='region'||!p.edge)?(p.face?'face':''):(p.edge?'edge':''),pick:pickActual,snap,orbit:()=>{modelOnly=true;viewHint='';draw();}});
   $('viewToggle').addEventListener('click',()=>{modelOnly=!modelOnly;draw();$('drawing').focus({preventScroll:true});});
   function closeMenu(){send('cancel');}
   function base64(x){return btoa(Array.from(new TextEncoder().encode(x),n=>String.fromCharCode(n)).join(''));}
   async function submit(overwrite){if(exporting||!loaded||!secondOK()||whyName()||s.pick)return;
-    exporting=true;paint();try{const out=await req('export',[s.method,s.mode,s.face||0,[...s.curves].join(','),(s.method==='face'&&locked?locked:viewport.matrix()).join(','),s.year,base64(s.name),overwrite?'yes':'no'].join(';'));
+    exporting=true;paint();try{const out=await req('export',[s.method,s.mode,s.face||0,(s.mode==='selected'?[...s.curves].join(','):''),(s.method==='face'&&locked?locked:viewport.matrix()).join(','),s.year,base64(s.name),overwrite?'yes':'no'].join(';'));
       if(out.replace){replaceTarget=out.replace;s.screen='done';paint();$('doneTitle').focus();return;}
       if(out.accepted){handedOff=true;send('accepted');return;}throw Error('NX не подтвердил параметры.');}
     catch(e){s.screen='menu';reportErr(e);}finally{if(!handedOff)exporting=false;paint();}}
@@ -1729,35 +1842,43 @@ html,body{height:100%;overflow:hidden;background:var(--bg)}.scene{min-height:0;h
     $('layout').hidden=s.screen!=='menu';$('scroll').hidden=s.screen==='closed';$('done').hidden=s.screen!=='done';$('close').disabled=s.screen==='closed';
     enableTabs();
     for(const b of all('[data-method]'))b.setAttribute('aria-pressed',String(b.dataset.method===s.method));
-    for(const b of all('[data-mode]')){b.setAttribute('aria-pressed',String(b.dataset.mode===s.mode));b.disabled=false;}
+    for(const b of all('[data-mode]')){b.hidden=!validMode(b.dataset.mode);b.setAttribute('aria-pressed',String(b.dataset.mode===s.mode));b.disabled=false;}
     $('dirText').textContent=(s.method==='curves'?'По кривым — в текущем виде NX':direction())+' · Проекция 1:1';
     $('setInfo').hidden=!s.mode||!!s.pick;$('setActions').hidden=s.mode!=='selected';$('modeDetail').textContent=modeHints[s.mode]||'';$('setCount').textContent='Выбрано: '+s.curves.size;$('editSet').textContent=s.curves.size?'Изменить выбор в NX…':'Выбрать кривые в NX…';
     $('fileEdit').hidden=s.mode!=='selected';$('changeView').hidden=s.stage===1;
     $('fileMode').textContent=(modes[s.mode]||'')+(s.mode==='selected'?' · Выбрано: '+s.curves.size:'')+' · 1:1';
     const y=years[s.year]||['…','…'];$('yearVal').textContent=y[0]+' · '+y[1];$('yearBtn').setAttribute('aria-expanded',String(s.list==='yearList'));syncList('yearList',s.list==='yearList');
     if($('filename').value!==s.name)$('filename').value=s.name;
+    const pickingEdges=s.pick?.type==='edges';$('curveTools').hidden=!pickingEdges;
+    $('ruleVal').textContent=ruleRow()[2]+' · '+ruleRow()[1];$('ruleBtn').disabled=busy;$('ruleBtn').setAttribute('aria-expanded',String(s.list==='ruleList'));syncList('ruleList',s.list==='ruleList');
+    for(const key of all('[data-rule]')){key.setAttribute('aria-pressed',String(key.dataset.rule===s.rule));key.disabled=busy;}
+    $('widePick').hidden=!(expanded&&s.pick);if(expanded&&s.pick){const f=s.pick.type==='face';$('wideCount').textContent=f?(s.draftFace?'Выбрана 1 грань':'Укажите плоскую грань'):'Выбрано: '+s.draft.size;
+      $('wideAccept').disabled=busy||(f?!s.draftFace:!s.draft.size);$('wideDiscard').disabled=busy;}
     for(const at of [1,2]){
       const pick=$('pick'+at),on=s.pick?.at===at;pick.hidden=!on;
-      const label=$('ruleVal'+at),listId='ruleList'+at;label.textContent=ruleRow()[1]+' · '+ruleRow()[2];$('ruleBtn'+at).setAttribute('aria-expanded',String(s.list===listId));syncList(listId,s.list===listId);
-      if(on){const isFace=s.pick.type==='face';$('ruleBox'+at).hidden=isFace;
-        $('pickHelp'+at).textContent=isFace?'Щёлкните плоскую грань на модели в области предпросмотра и нажмите «Принять выбор». Взгляд будет направлен прямо на неё.':acceptsSurface()?'Щёлкните по грани детали, чтобы применить правило. Проверьте подсветку и нажмите «Принять выбор».':'Выберите правило, затем щёлкните нужные рёбра или кривые на модели. Повторный щелчок снимает выбор.';
+      if(on){const isFace=s.pick.type==='face';
+        $('pickHelp'+at).textContent=isFace?'Щёлкните плоскую грань на модели в области предпросмотра и нажмите «Принять выбор». Взгляд будет направлен прямо на неё.':s.rule==='convex'?'Укажите ребро тела. NX выберет касательные рёбра той же выпуклости.':s.rule==='tangent'?'Щёлкните одно ребро или кривую. NX продолжит цепочку по касательной в обе стороны. Проверьте подсветку и примите выбор.':acceptsSurface()?'Щёлкните по грани детали, чтобы применить правило. Проверьте подсветку и нажмите «Принять выбор».':'Выберите правило, затем щёлкните нужные рёбра или кривые на модели. Повторный щелчок снимает выбор.';
         $('pickCount'+at).textContent=isFace?(s.draftFace?'Выбрана 1 грань':'Грань не выбрана'):'Выбрано: '+s.draft.size;
         pick.querySelector('[data-accept]').disabled=busy||(isFace?!s.draftFace:!s.draft.size);}
     }
+    $('wideHelp').hidden=!(expanded&&s.pick);if(expanded&&s.pick)$('wideHelp').textContent=s.notes[s.pick.at]||$('pickHelp'+s.pick.at).textContent;
     for(const i of [1,2,3]){const n=$('note'+i);n.textContent=s.notes[i];n.hidden=!s.notes[i];}
     for(const b of all(""[data-method],[data-mode]""))b.disabled=busy||exporting;;
     moveAside();draw();footer();
     if(s.screen==='done')$('doneFile').textContent=replaceTarget; if(s.screen==='done')$('doneInfo').textContent=direction()+' · '+modes[s.mode]+(s.mode==='selected'?' ('+s.curves.size+')':'')+' · '+y[0]+' / '+y[1]+' · 1:1';
   }
   buildList('yearList',[],()=>s.year,()=>{});
-  for(const at of [1,2])buildList('ruleList'+at,rules.map(x=>x[1]+' · '+x[2]),()=>rules.findIndex(x=>x[0]===s.rule),i=>{s.rule=rules[i][0];s.list=null;s.notes[at]='';paint();$('ruleBtn'+at).focus({preventScroll:true});});
+  function setRule(id){if(busy||s.pick?.type!=='edges')return;s.rule=id;s.list=null;s.notes[s.pick.at]='';viewport.clearHover();paint();}
+  buildList('ruleList',rules.map(x=>x[2]+' · '+x[1]),()=>rules.findIndex(x=>x[0]===s.rule),i=>{setRule(rules[i][0]);$('ruleBtn').focus({preventScroll:true});});
+  all('[data-rule]').forEach(b=>b.onclick=()=>setRule(b.dataset.rule));
+  $('expandModel').onclick=()=>expandModel(!expanded);$('wideAccept').onclick=confirmGeometry;$('wideDiscard').onclick=discardPick;
   all('[data-method]').forEach(b=>b.addEventListener('click',()=>chooseMethod(b.dataset.method)));
   all('[data-mode]').forEach(b=>b.addEventListener('click',()=>pickMode(b.dataset.mode)));
   all('[data-open]').forEach(b=>b.addEventListener('click',()=>{const n=Number(b.dataset.open);if(s.stage===n)return;if(s.pick){const was=s.pick.at;restorePick();s.notes[was]='Изменения выбора не применены.';}jump(n===3&&!secondOK()?(firstOK()?2:1):n===2&&!firstOK()?1:n);}));
   all('[data-accept]').forEach(b=>b.addEventListener('click',confirmGeometry));all('[data-discard]').forEach(b=>b.addEventListener('click',discardPick));
   $('editSet').addEventListener('click',()=>startPick('edges',2,true));$('fileEdit').addEventListener('click',()=>startPick('edges',2,true));
   $('changeView').addEventListener('click',()=>{restorePick();clearNotes();jump(1);});
-  for(const pair of [['yearBtn','yearList'],['ruleBtn1','ruleList1'],['ruleBtn2','ruleList2']]){
+  for(const pair of [['yearBtn','yearList'],['ruleBtn','ruleList']]){
     const [b,l]=pair;$(b).addEventListener('click',()=>toggleList(l));$(b).addEventListener('keydown',ev=>{if(ev.key==='ArrowDown'){ev.preventDefault();if(!s.list)toggleList(l);}});
   }
   document.addEventListener('click',ev=>{if(s.list&&!ev.target.closest('.selectwrap')){s.list=null;paint();}});
@@ -1767,8 +1888,8 @@ html,body{height:100%;overflow:hidden;background:var(--bg)}.scene{min-height:0;h
   document.querySelector('.bar').addEventListener('pointerdown',e=>{if(e.button===0&&!e.target.closest('button')){e.preventDefault();send('drag');}});
   for(let i=1;i<=8;i++){const d=document.createElement('div');d.className='sidegrab'+([4,5,7,8].includes(i)?' corner':'');d.dataset.r=i;d.setAttribute('aria-hidden','true');d.onpointerdown=e=>{if(e.button===0){e.preventDefault();send('size|'+i);}};document.body.append(d);}
   document.addEventListener('keydown',ev=>{if(ev.key!=='Escape')return;ev.preventDefault();
-    if(s.list){const b=s.list==='yearList'?'yearBtn':'ruleBtn'+ruleBlock();s.list=null;paint();$(b).focus({preventScroll:true});}
-    else if(s.pick)discardPick();else if(s.screen==='done'){s.screen='menu';jump(3);}else if(s.screen==='menu')closeMenu();});
+    if(s.list){const b=s.list==='yearList'?'yearBtn':'ruleBtn';s.list=null;paint();$(b).focus({preventScroll:true});}
+    else if(expanded)expandModel(false);else if(s.pick)discardPick();else if(s.screen==='done'){s.screen='menu';jump(3);}else if(s.screen==='menu')closeMenu();});
   narrow.addEventListener('change',moveAside);paint();let booted=false;const boot=()=>{if(!booted){booted=true;readyMenu();}};requestAnimationFrame(()=>requestAnimationFrame(boot));setTimeout(boot,80);
 })();
 </script>
