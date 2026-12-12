@@ -1,5 +1,5 @@
 // PATTERN_CURVE — массив кривых по трём точкам в границы CAM.
-// SCRIPT_VERSION: V1.05
+// SCRIPT_VERSION: V1.06
 // Рабочее имя: PATTERN_CURVE.cs. Siemens NX / Designcenter, Windows x64.
 
 using System;
@@ -19,7 +19,7 @@ using V = PatternChains.V;
 
 public class PATTERN_CURVE
 {
-    private const string SCRIPT_VERSION = "V1.05";
+    private const string SCRIPT_VERSION = "V1.06";
     internal static readonly string Title = "PATTERN_CURVE — " + SCRIPT_VERSION + " — " +
         Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
 
@@ -1030,8 +1030,16 @@ input[type=checkbox]:checked{ background: Highlight; forced-color-adjust: none; 
 .actions.dock{ gap: 4px; }
 .actions .btn{ padding-inline: 7px; }
 .is-home .dialog-body{ padding: 15px 13px; }}
-@media (max-height:390px){.caption.bar{ min-height: 36px; }
-.dialog-body{ padding-block: 7px; }}
+@media (max-height:390px){
+  #workspace:not(.is-home) .caption.bar{ min-height: 36px; }
+  .dialog-body{ padding-block: 7px; }
+  .is-home .dialog-body{ padding-block: 6px; }
+}
+@media (max-height:279px){
+  .is-home .dialog-body{ gap: 5px; }
+  .is-home .dialog-body > h1{ margin-block: 0; font-size: 1.5rem; }
+  .is-home .route-choice{ padding-block: 4px; }
+}
 html,body,#workspace,#workspace.is-home{margin:0;padding:0;width:100%;height:100%;min-height:0;max-width:none;display:block;background:var(--bg);overflow:hidden}
 #workspace>.window{margin:0;width:100%;height:100%;max-width:none;max-height:none;border:0;border-radius:0;box-shadow:none}
 .dialog-body{flex:1;scrollbar-gutter:auto}.dialog-body>h1{font-size:1.88rem}

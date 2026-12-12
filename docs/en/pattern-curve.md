@@ -4,7 +4,7 @@
 
 ## Latest release
 
-**V1.05 · 2026-12-09.** The NX point picker now identifies the pattern origin or the next X or Y position in its title and above the point field. Cancelling a pick silently restores the setup panel with the last confirmed coordinates and scroll position.
+**V1.06 · 2026-12-13.** The start window now has a taller title bar with even spacing above and below the icon and close button. Both choices fit when you shrink the window.
 
 ## Launch
 

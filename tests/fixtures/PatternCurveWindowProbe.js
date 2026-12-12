@@ -6,6 +6,16 @@
   }
   const click = action => [...document.querySelectorAll('[data-action]')].find(b => b.dataset.action === action && b.getClientRects().length).click();
   function check(value, message) { if (!value) throw Error(message); }
+  function checkLauncher(){
+    const bar=$('dialog').querySelector('.caption').getBoundingClientRect();
+    for(const item of $('dialog').querySelectorAll('.appmark,#close-x')){
+      const box=item.getBoundingClientRect(),top=box.top-bar.top,bottom=bar.bottom-box.bottom;
+      check(Math.min(top,bottom)>=10 && Math.abs(top-bottom)<=1,'launcher padding '+top+' / '+bottom);
+    }
+    const panel=$('panel');
+    check(panel.querySelectorAll('.route-choice').length===2 && panel.scrollHeight<=panel.clientHeight &&
+          panel.scrollWidth<=panel.clientWidth,'launcher overflow '+innerWidth+'x'+innerHeight);
+  }
   async function points(){
     for(const i of [1,2,0]){
       click('point-'+i);await waitFor(()=>!busy && s.points[i]);
@@ -20,12 +30,24 @@
   try {
     await waitFor(() => $('dialog').getBoundingClientRect().width || s.page==='report');
     await new Promise(resolve=>setTimeout(resolve,300));
-    send('qa-size',s.page);
     if (s.page === 'report') {
+      send('qa-size',s.page);
       check($('dialog').hidden && $('report-text').textContent==='fixture report','report');
       send('qa','report'); click('close'); return;
     }
-    check(document.querySelectorAll('.route-choice').length===2,'launcher');
+    checkLauncher();
+    if(!window.testRestart){
+      const scale=devicePixelRatio;
+      send('qa-size','menu-2x');
+      await waitFor(()=>devicePixelRatio===scale*2 && innerWidth===465 && innerHeight===288);
+      checkLauncher();
+      send('qa-size','menu-min');
+      await waitFor(()=>devicePixelRatio===scale && innerWidth===332 && innerHeight===245);
+      checkLauncher();
+    }
+    send('qa-size','menu');
+    await waitFor(()=>innerWidth===398 && innerHeight===261);
+    checkLauncher();
     send('qa','menu');click('enter-curves');await waitFor(()=>!busy && s.page==='curves');
     click('curves');await waitFor(()=>!busy && s.geometry===1);
     send('qa-size','curves');await points();

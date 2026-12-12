@@ -4,15 +4,24 @@ using System.Runtime.InteropServices;
 // The Windows runner supplies the real WebView2. Only the CAM selections are supplied by the fixture.
 public partial class PATTERN_CURVE
 {
-    private const string SCRIPT_VERSION="V1.05";
-    private const string Title="PATTERN_CURVE — V1.05 — WebView2 fixture";
+    private const string SCRIPT_VERSION="V1.06";
+    private const string Title="PATTERN_CURVE — " + SCRIPT_VERSION + " — WebView2 fixture";
     private sealed class Session { }
     private static IntPtr owner;
     private static bool picked, applied;
     private sealed partial class Panel
     {
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate int SetZoom(IntPtr self,double zoom);
         internal void CheckWindowSize(string page)
         {
+            if(sizePage=="menu" && (page=="menu-2x" || page=="menu-min")){
+                // Exercise the real WebView2 at twice the pixel density, then restore zoom.
+                bool twice=page=="menu-2x";
+                Check(Method<SetZoom>(controller,8)(controller,twice?2.0:1.0));
+                SetWindowPos(window,IntPtr.Zero,0,0,Px(twice?930:332,dpi),Px(twice?576:245,dpi),0x16);
+                return;
+            }
             int w=page=="menu"?398:page=="curves"?435:page=="report"?485:508;
             int h=page=="menu"?261:page=="curves"?482:page=="report"?390:545;
             if(sizePage!=page)throw new Exception("Wrong window size key "+sizePage);
