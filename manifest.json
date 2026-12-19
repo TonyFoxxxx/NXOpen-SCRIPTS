@@ -88,10 +88,10 @@
       "id": "NX_Spiral_Pocket",
       "name": "Спиральная обработка карманов · тест",
       "file": "NX_Spiral_Pocket.cs",
-      "version": "V1.06",
+      "version": "V1.07",
       "path": "scripts/NX_Spiral_Pocket.cs",
-      "sha256": "44ddf2f7b4684f60e1ca21e2d6ad1eb510df19f0004884179820140792e75eae",
-      "description": "Новая SPIRAL_POCKET читает настройки из окна NX. Generate без второго окна. После обновления перезапустите NX и создайте новую операцию. Требуется NX Open Author.",
+      "sha256": "e104b79f699eeb56c000758535f38e71cdd3a246712346e4117f8e2114602431",
+      "description": "Исправлен расчёт с Tool Side → Inside. После перезапуска NX подключите журнал и повторите Generate в операции V1.06. Нужна лицензия NX Open Author.",
       "release_date": "2026-12-20"
     },
     {

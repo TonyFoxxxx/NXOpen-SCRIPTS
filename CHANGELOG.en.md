@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-20 — NX_Spiral_Pocket V1.07
+
+Fixed a false rejection of **Tool Side → Inside** on a closed outer boundary. The module uses the enclosing loop and excludes inner loops without modifying boundary settings. Restart NX and load the journal to regenerate an existing V1.06 operation. Verified repeated generation on a saved operation with one circular edge and **Plane → Specify**.
+
 ## 2026-12-20 — PATTERN_CURVE V1.07
 
 In **Кривые с модели** (model curves), choose **Без массива** to assign the original curves to Part, Blank or both without points or copies. The NX **Specify Plane** selector is back. Select a planar face or plane in the model and use **Plane Dialog** for offsets. [Guide](docs/en/pattern-curve.md#latest-release).

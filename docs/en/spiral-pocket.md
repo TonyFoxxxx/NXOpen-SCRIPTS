@@ -4,18 +4,18 @@
 
 ## Latest release
 
-**V1.06 · 2026-12-20 · Test release for Designcenter 2606 on Windows.**
+**V1.07 · 2026-12-20 · Test release for Designcenter 2606 on Windows.**
 
-A new **SPIRAL_POCKET** reads its settings directly from the operation each time you click **Generate**. No additional settings dialog opens. Geometry determines the spiral pattern. Use **Region Start Points** for manual entry placement.
+Fixed the **Material Side** error on a closed boundary with **Tool Side → Inside**. The tool and material lie on opposite sides of the loop. The module now uses loop containment to identify the pocket and preserves your boundary settings.
 
-**After upgrading**, save your work, restart NX and load the journal. Create a new operation to control the supported parameters from NX. Existing V1.04 or V1.05 operations can stay in the part. Copying one preserves its older behavior.
+**Upgrading from V1.06**. Save your work, restart NX and load the updated journal as described in steps 1–2. Open the existing **SPIRAL_POCKET** and click **Generate**. The selected edge and plane stay in place. For V1.04 or V1.05, create a new operation to use the NX dialog for settings.
 
 ## Getting started
 
 1. Open a metric CAM part in Manufacturing with the same work and displayed part. You need the stock `mill_planar` template and an NX Open Author license to load the unsigned DLL.
-2. Before generating a spiral in each NX session, clear the navigator selection and run `NX_Spiral_Pocket.cs` with **Journal → Play**. Look for confirmation in the NX status bar. The first run creates `QMSpiral106.dll` and `QM_SPIRAL.prt` in `%LOCALAPPDATA%\QMilling\NX2606\SpiralPocket\V1.06`. The journal leaves Siemens files unchanged and does not save your work part.
+2. Before generating a spiral in each NX session, clear the navigator selection and run `NX_Spiral_Pocket.cs` with **Journal → Play**. Look for confirmation in the NX status bar. The first run creates `QMSpiral107.dll` and `QM_SPIRAL.prt` in `%LOCALAPPDATA%\QMilling\NX2606\SpiralPocket\V1.07`. The journal leaves Siemens files unchanged and does not save your work part.
 3. Choose **Create Operation → QM_SPIRAL → SPIRAL_POCKET**. Set the program, method, tool and MCS. +Z must point out of the pocket. Use a right-hand, flat, cylindrical end mill without a corner radius.
-4. In **Specify Part Boundaries**, select the top edges of the pocket and islands. Set the outer loop to **Material Side → Inside**. You can also select a floor face with loops and explicitly set the boundary plane at the stock top. Leave **Blank**, **Check** and **Trim Boundaries** empty.
+4. In **Specify Part Boundaries**, select the top edges of the pocket and islands. For the outer edge, use **Boundary Type → Closed** and **Tool Side → Inside**. With **Plane → Specify**, set the boundary plane at the top of the cut. Alternatively, select a floor face with loops and set the same top plane. Regardless of the side setting, the spiral stays inside the outer loop and excludes all inner loops. Leave **Blank**, **Check** and **Trim Boundaries** empty.
 5. Set the bottom in **Specify Floor**. Review feeds, spindle speed, entry and clearance. Keep **Cut Pattern → Follow Part** and `PostToolPathExit = QM_SPIRAL_PLANAR`. Click **Generate** and verify the result in NX.
 
 ## Operation parameters
@@ -63,7 +63,7 @@ V1.04 and V1.05 operations with saved parameters continue to use them on **Gener
 
 Use NX Verify to check the spiral, cut levels, actual stock, remaining material, entries and retracts, holder and fixtures. Check the output from your machine postprocessor. Standalone curves provide no information about surrounding body heights. Only flat floors and vertical walls are supported.
 
-Automated tests in isolated NX 2606 sessions covered five shapes, three entry methods, first and repeated generation, tool and geometry changes, saving, reopening and compatibility with V1.03–V1.05. Coordinates from five sample `3_Axis_Fanuc` programs with Ramp on Shape were checked. Manual interaction with the NX dialog and machine trials remain untested.
+In NX 2606, we reproduced the V1.06 error on a single circular edge with **Plane → Specify**, saved the part and regenerated the same operation twice in a new session with V1.07. Automated tests in isolated NX 2606 sessions covered five shapes, three entry methods, first and repeated generation, tool and geometry changes, saving, reopening and compatibility with V1.03–V1.05. Coordinates from five sample `3_Axis_Fanuc` programs with Ramp on Shape were checked. Manual interaction with the NX dialog and machine trials remain untested.
 
 ### Developer build
 
