@@ -75,12 +75,95 @@ internal static class AssignedFixture
         catch(InvalidOperationException e){Check(e.Message=="Picker interrupted"&&PointDialog.Closed,"picker exception");}
         Check(p.Points.ToArray().Length==before&&j.Points[0].Value.X==0,"temporary point cleanup");
     }
+    // Batch NX cannot display a selection window. Only its callbacks are simulated.
+    internal sealed class PlaneDialog : IDisposable
+    {
+        public sealed class Field {
+            public string Label {get;set;}
+            public string LabelString {get;set;}
+            public string StepStatusAsString {get;set;}
+            public string BalloonTooltipText {get;set;}
+            public bool ShowShortcuts {get;set;}
+            public bool Enable {get;set;}
+            internal TaggedObject[] Objects;
+            public TaggedObject[] GetSelectedObjects(){return Objects;}
+            public void SetSelectedObjects(TaggedObject[] objects){Objects=objects;}
+        }
+        private readonly Dictionary<string,Field> fields=new Dictionary<string,Field>();
+        private Action init,shown;
+        private Func<int> ok;
+        private Func<object,int> update;
+        internal static int Answer;
+        internal static bool Closed;
+        internal static Tag Preview;
+        public PlaneDialog(string caption){Check(caption.StartsWith("Выберите плоскость"),"plane title");Closed=false;}
+        public PlaneDialog TopBlock {get{return this;}}
+        public string Label {get;set;}
+        public void AddItem(string kind,string id){
+            Check(kind==(id=="plane"?"Specify Plane":id=="repeatOffset"?"Button":"Label"),"plane block type "+id);
+            fields.Add(id,new Field());
+        }
+        public Field FindBlock(string id){return fields[id];}
+        public void AddInitializeHandler(Action callback){init=callback;}
+        public void AddDialogShownHandler(Action callback){shown=callback;}
+        public void AddOkHandler(Func<int> callback){ok=callback;}
+        public void AddUpdateHandler(Func<object,int> callback){update=callback;}
+        public void Dispose(){Closed=true;}
+        public PointDialog.Response LaunchInDialogMode(PointDialog.Mode mode){
+            init();shown();
+            var field=fields["plane"];
+            Check(field.ShowShortcuts && field.StepStatusAsString=="Required" && fields["methods"].Label.Contains("Plane Dialog"),"plane controls");
+            var work=Session.GetSession().Parts.Work;
+            var basis=work.Planes.CreatePlane(new Point3d(0,0,12.33),new Vector3d(0,0,-1),SmartObject.UpdateOption.AfterModeling);
+            field.Objects=new TaggedObject[]{basis};
+            if(Answer==0){
+                var shifted=work.Planes.CreatePlane(basis.Origin,basis.Normal,SmartObject.UpdateOption.AfterModeling);
+                shifted.SetMethod(PlaneTypes.MethodType.Distance);shifted.SetGeometry(new NXObject[]{basis});
+                shifted.SetExpression("1");shifted.Evaluate();field.Objects[0]=shifted;
+            }else if(Answer==3){
+                update(field);Check(fields["repeatOffset"].Enable,"offset available");
+                update(fields["repeatOffset"]);update(fields["repeatOffset"]);
+            }
+            Preview=field.Objects[0].Tag;
+            if(Answer==1||Answer==2)return Answer==1?PointDialog.Response.Cancel:PointDialog.Response.Back;
+            Check(ok()==0,"plane OK");return PointDialog.Response.Ok;
+        }
+    }
+    private static void TestDirect(Part p,string op){
+        var j=Job(op);
+        Array.Clear(j.Points,0,3);
+        var start=j.Session.SetUndoMark(Session.MarkVisibility.Visible,"direct test");
+        var circle=p.Curves.CreateArc(new Point3d(12,8,11.33),new Vector3d(1,0,0),new Vector3d(0,1,0),2,0,2*Math.PI);
+        j.Sources.Add(circle);
+        int curves=Curves(p),ops=Operations(p);
+        for(int answer=0;answer<4;answer++){
+            PlaneDialog.Answer=answer;
+            var before=j.Plane;
+            if(answer==1||answer==2)Check(!j.PickPlane() && before==j.Plane,"plane cancel/back");
+            else Check(j.PickPlane(),"plane confirmation");
+            Check(PlaneDialog.Closed && j.Uf.Obj.AskStatus(PlaneDialog.Preview)!=UFConstants.UF_OBJ_ALIVE,"preview cleanup");
+            var data=new UFCambnd.BoundaryData();j.Plane.SetDefinition(ref data);
+            Check(Math.Abs(data.origin[2]-11.33)<1e-6 && data.matrix[8]<-.999,"evaluated offset "+j.Plane.Description);
+        }
+        try{PatternEngine.Apply(j,1,1,true,true,false,true);}finally{Say(j.Report);}
+        var read=AssignedCatalog.Read(j);
+        Check(read.Rows.Count==2 && read.Rows.TrueForAll(a=>a.Closed&&a.Raw.Tags.Length==1&&a.Raw.Tags[0]==circle.Tag&&
+            a.Tanto==(a.Role==1)&&j.Plane.SamePlane(a.Raw.Definition)),"direct Part ON and Blank TANTO");
+        Check(Curves(p)==curves && Operations(p)==ops && j.Report.Contains("Без массива") && !j.Report.Contains("Точка X"),"no copies or points");
+        var again=Job(op);again.Sources.Add(circle);again.Plane=j.Plane;
+        PatternEngine.Apply(again,1,1,true,true,false,true);
+        Check(AssignedCatalog.Read(again).Rows.Count==2 && Curves(p)==curves,"direct reuse");
+        j.Session.UndoToMark(start,null);j.Session.DeleteUndoMark(start,null);
+        Check(AssignedCatalog.Read(j).Rows.Count==0,"undo direct");
+        Say("PASS direct assignment, offset and repeat, undo and no extra curves.");
+    }
     internal static void Run(){
         var s=Session.GetSession();PartLoadStatus load;
         var p=(Part)s.Parts.OpenBaseDisplay(Path.Combine(Environment.GetEnvironmentVariable("PC_QA"),"sample.prt"),out load);load.Dispose();
         if(!s.IsCamSessionInitialized())s.CreateCamSession();var uf=UFSession.GetUFSession();
         string op="PLANAR_PROFILING";var job=Job(op);
         TestPointPicking(Job(op),p);
+        TestDirect(p,op);
         var line=p.Curves.CreateLine(new Point3d(214,0,11.33),new Point3d(216,0,11.33));line.SetName("Engraving S");
         job.Sources.Add(line);job.Plane=new PlanarBoundaryPlane(p,uf,new Point3d(108,-108,11.33),new Vector3d(0,0,-1));
         PatternEngine.Apply(job,1,1,true,false,false,false);

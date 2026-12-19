@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-20 — PATTERN_CURVE V1.07
+
+In **Кривые с модели** (model curves), choose **Без массива** to assign the original curves to Part, Blank or both without points or copies. The NX **Specify Plane** selector is back. Select a planar face or plane in the model and use **Plane Dialog** for offsets. [Guide](docs/en/pattern-curve.md#latest-release).
+
 ## 2026-12-20 — NX_Spiral_Pocket V1.06
 
 The new **SPIRAL_POCKET** reads stepover, cut levels, feeds, stock, corner radius and entry from NX on **Generate** without a separate settings dialog. **Region Start Points** sets the entry location. After updating, restart NX, load the journal and create a new operation. Existing configured operations keep their saved parameters. [Guide](docs/en/spiral-pocket.md#latest-release).

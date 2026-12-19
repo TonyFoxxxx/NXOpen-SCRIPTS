@@ -16,6 +16,32 @@
     check(panel.querySelectorAll('.route-choice').length===2 && panel.scrollHeight<=panel.clientHeight &&
           panel.scrollWidth<=panel.clientWidth,'launcher overflow '+innerWidth+'x'+innerHeight);
   }
+  async function directCurves(){
+    function count(i,value){
+      const input=$('count-'+i);
+      input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+    check($('count-0') && $('apply').disabled,'array by default');
+    count(0,'10');count(1,'');
+    click('curve-direct');
+    check(!document.querySelector('[data-action^="point-"],.counts') && $('apply').disabled,'no points, curves required');
+    click('curves');await waitFor(()=>!busy && s.geometry===1);
+    check(!$('apply').disabled && !$('total') && !s.points.some(Boolean),'ready without a grid');
+    document.querySelector('[data-dest="0"]').click();
+    check($('apply').disabled,'destination required');
+    document.querySelector('[data-dest="1"]').click();
+    check(!$('apply').disabled,'blank only');
+    document.querySelector('[data-dest="0"]').click();click('pos-1-TANTO');
+    click('plane');await waitFor(()=>!busy && s.plane);
+    check(document.querySelector('.step .value').textContent===s.plane && !$('count-0'),'selected plane');
+    click('apply');await waitFor(()=>!busy);
+    check(!s.notice,'direct payload');
+    click('auto-plane');await waitFor(()=>!busy && !s.plane);
+    click('curve-array');
+    check($('count-0').value==='10' && $('count-1').value==='' && $('apply').disabled,'restore array inputs');
+    count(0,'1');count(1,'1');check(!$('apply').disabled,'1x1 needs no points');
+    count(0,'2');count(1,'2');check($('apply').disabled,'array needs points');
+  }
   async function points(){
     for(const i of [1,2,0]){
       click('point-'+i);await waitFor(()=>!busy && s.points[i]);
@@ -49,8 +75,10 @@
     await waitFor(()=>innerWidth===398 && innerHeight===261);
     checkLauncher();
     send('qa','menu');click('enter-curves');await waitFor(()=>!busy && s.page==='curves');
-    click('curves');await waitFor(()=>!busy && s.geometry===1);
+    await directCurves();
     send('qa-size','curves');await points();
+    click('curve-direct');click('curve-array');
+    check(!$('apply').disabled && s.points.every(Boolean),'restore array after changing mode');
     check(document.querySelector('.classic .circle-check'),'geometry checkmark');
     send('qa','curves');click('home');await waitFor(()=>!busy && s.page==='menu');
     click('enter-boundaries');await waitFor(()=>!busy && s.page==='boundaries');

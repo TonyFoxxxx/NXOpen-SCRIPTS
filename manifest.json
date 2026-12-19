@@ -98,11 +98,11 @@
       "id": "PATTERN_CURVE",
       "name": "PATTERN_CURVE",
       "file": "PATTERN_CURVE.cs",
-      "version": "V1.06",
+      "version": "V1.07",
       "path": "scripts/PATTERN_CURVE.cs",
-      "sha256": "245a3c63edfe6b90e18b513ca85eb64dcdf4352497dfd343f787491861874368",
-      "description": "Массив кривых с модели или назначенных границ Part и Blank внутри одной CAM-операции.",
-      "release_date": "2026-12-13"
+      "sha256": "72c894d7ecb7f339e859c3e5ca9be342b85360ae62f69220c84121384904a739",
+      "description": "Добавление кривых в Part и Blank без копий или массив кривых и границ в одной CAM-операции.",
+      "release_date": "2026-12-20"
     },
     {
       "id": "NX_PlanarMill_Select_Curves",

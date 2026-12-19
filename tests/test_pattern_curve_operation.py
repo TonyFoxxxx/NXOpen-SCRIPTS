@@ -28,7 +28,9 @@ class AssignedBoundariesTests(unittest.TestCase):
         self.assertEqual(src.count(append), 1)
         src = src.replace(append, append + " AssignedFixture.AfterAppend();")
         start = src.index('        Type uiType = Assembly.Load("NXOpenUI")', src.index("internal abstract class NxPicker"))
-        src = src[:start] + "        if (this is PatternPointPicker) { dialog = new AssignedFixture.PointDialog(title); return; }\n" + src[start:]
+        src = src[:start] + """        if (this is PatternPointPicker) { dialog = new AssignedFixture.PointDialog(title); return; }
+        if (this is PlaneUI) { dialog = new AssignedFixture.PlaneDialog(title); return; }
+""" + src[start:]
         src += "\n" + (ROOT / "tests/fixtures/PatternCurveOperation.cs").read_text(encoding="utf8")
         with tempfile.TemporaryDirectory(prefix="nx-pattern-operation-", ignore_cleanup_errors=True) as tmp:
             wd = Path(tmp)
