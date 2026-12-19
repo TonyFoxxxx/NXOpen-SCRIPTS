@@ -1,5 +1,5 @@
-// PATTERN_CURVE — массив кривых по трём точкам в границы CAM.
-// SCRIPT_VERSION: V1.06
+// PATTERN_CURVE — добавление кривых и создание массива границ CAM.
+// SCRIPT_VERSION: V1.07
 // Рабочее имя: PATTERN_CURVE.cs. Siemens NX / Designcenter, Windows x64.
 
 using System;
@@ -19,7 +19,7 @@ using V = PatternChains.V;
 
 public class PATTERN_CURVE
 {
-    private const string SCRIPT_VERSION = "V1.06";
+    private const string SCRIPT_VERSION = "V1.07";
     internal static readonly string Title = "PATTERN_CURVE — " + SCRIPT_VERSION + " — " +
         Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
 
@@ -44,8 +44,12 @@ public class PATTERN_CURVE
     {
         internal readonly string Text, Summary;
         internal readonly bool Success;
-        internal RunReport(string text, string summary, bool success) { Text=text; Summary=summary; Success=success; }
-        internal string Heading { get { return Success ? "Массив обработан" : "Не удалось добавить массив"; } }
+        internal readonly string Heading;
+        internal RunReport(string text, string summary, bool success, bool direct=false) {
+            Text=text; Summary=summary; Success=success;
+            Heading=direct ? (success ? "Границы обработаны" : "Не удалось добавить границы")
+                           : (success ? "Массив обработан" : "Не удалось добавить массив");
+        }
     }
 
     private static void ShowWorkflow(IntPtr owner,string[] args)
@@ -120,11 +124,13 @@ public class PATTERN_CURVE
                 return;
             }
             if(action!="apply")throw new ArgumentException("Неизвестное действие.");
-            job.Report="";job.Stage="Проверка параметров массива";
+            bool direct=false;
+            job.Report="";job.Stage="Проверка параметров";
             try{
-                if(job.Selected<0)throw new InvalidOperationException("Выберите CAM-операцию.");
-                string[] a=data.Split(';');if(a.Length!=8)throw new ArgumentException("Неверные параметры массива.");
+                string[] a=data.Split(';');if(a.Length!=8)throw new ArgumentException("Неверные параметры добавления границ.");
                 int nx=Number(a[0]),ny=Number(a[1]);bool auto=Bit(a[2]);bool[] dest={Bit(a[3]),Bit(a[4])};
+                direct=Page=="curves" && nx==1 && ny==1;
+                if(job.Selected<0)throw new InvalidOperationException("Выберите CAM-операцию.");
                 int[] modes={Mode(a[5]),Mode(a[6])};
                 if(Page=="curves"){
                     if(modes[0]<0||modes[1]<0)throw new ArgumentException("Укажите ON или TANTO для границ.");
@@ -134,9 +140,9 @@ public class PATTERN_CURVE
                     int[] ids=a[7].Length==0?new int[0]:Array.ConvertAll(a[7].Split(','),Number);
                     AssignedPattern.Apply(job,catalog,ids,nx,ny,auto,dest,modes);
                 }
-                Result=new RunReport(job.Report,job.Note,true);
+                Result=new RunReport(job.Report,job.Note,true,direct);
             }catch(Exception ex){
-                Result=new RunReport((String.IsNullOrEmpty(job.Report)?Title+"\r\nЭтап: "+job.Stage+"\r\n"+ErrorDetails(ex):job.Report),ex.Message,false);
+                Result=new RunReport((String.IsNullOrEmpty(job.Report)?Title+"\r\nЭтап: "+job.Stage+"\r\n"+ErrorDetails(ex):job.Report),ex.Message,false,direct);
             }
         }
         private static int Number(string s){int n;if(!Int32.TryParse(s,NumberStyles.None,CultureInfo.InvariantCulture,out n))throw new ArgumentException("Ожидалось целое неотрицательное число.");return n;}
@@ -922,6 +928,10 @@ h3{ font-size: .94rem; line-height: 1.3; font-weight: 625; letter-spacing: -.012
 .segment button:disabled, .position-pair button:disabled{ color: #8d8994; background: #f4f3f6; border-color: #e2dfe6; }
 .source-tabs{ flex-wrap: nowrap; width: 100%; }
 .source-tabs button{ flex: 1; min-height: 31px; }
+.curve-mode{ margin-bottom: 6px; }
+@media (hover:hover){
+  .curve-mode button:hover{ background: var(--hover); border-color: var(--hover-line); color: var(--hover-ink); }
+}
 .source-tabs .n{ font-size: .69rem; color: var(--muted); font-variant-numeric: tabular-nums; margin-left: 3px; }
 .contours{ margin-top: 5px; height: var(--list-height,auto); max-height: min(var(--list-height,128px),max(128px,calc(100vh - 100px))); overflow: auto; }
 .list-grip{ display: grid; place-items: center; height: 14px; cursor: ns-resize; touch-action: none; user-select: none; border-radius: 6px; }
@@ -1078,7 +1088,7 @@ function run(action,data=''){
 }
 const roles=['Part','Blank'],axis=['Начало','Точка по X','Точка по Y'];
 function prefs(){
-  if(!memory.has(s.page))memory.set(s.page,{op:null,counts:['2','2']});
+  if(!memory.has(s.page))memory.set(s.page,{op:null,counts:['2','2'],direct:false});
   const p=memory.get(s.page);
   if(p.op!==s.selected||p.rev!==s.rev){
     const first=s.roles.findIndex((available,i)=>available&&s.rows.some(r=>r.role===i&&!r.problem));
@@ -1265,13 +1275,15 @@ function pickedRows(p){return visibleRows(p).filter(r=>!r.problem&&p.checked.has
 function targets(p){return p.auto?roles.map((_,i)=>pickedRows(p).some(r=>r.role===i)):p.dest;}
 function positive(value){if(!/^\d+$/.test(value))return 0;const n=Number(value);return Number.isSafeInteger(n)&&n>0&&n<=2147483647?n:0;}
 const point=p=>p?'('+p.map(n=>number.format(n)).join(' / ')+')':'Не задана';
+// Keep the array inputs intact when assigning just the original model curves.
+const dimensions=p=>p.direct?[1,1]:p.counts.map(positive);
 function error(p){
   if(s.selected<0)return 'Выберите CAM-операцию.';
   if(!s.roles.some(Boolean))return 'В этой операции NX не предоставляет Part или Blank Boundaries.';
   if(s.page==='curves'?!s.geometry:!pickedRows(p).length)return s.page==='curves'?'Выберите исходные кривые в модели.':'Отметьте хотя бы один исходный контур.';
-  const [nx,ny]=p.counts.map(positive);
+  const [nx,ny]=dimensions(p);
   if(!nx||!ny||nx*ny>2147483647)return 'Введите положительные целые количества в пределах счётчика NX.';
-  if(!s.points[0])return 'Укажите начало массива.';
+  if(!s.points[0]&&(s.page==='boundaries'||nx>1||ny>1))return 'Укажите начало массива.';
   for(const [i,n] of [[1,nx],[2,ny]])if(n>1&&(!s.points[i]||s.points[i].every((v,k)=>v===s.points[0][k])))return 'Укажите следующую точку по '+(i===1?'X':'Y')+', отличную от начала.';
   if(nx>1&&ny>1){
     const x=s.points[1].map((v,i)=>v-s.points[0][i]),y=s.points[2].map((v,i)=>v-s.points[0][i]);
@@ -1282,9 +1294,12 @@ function error(p){
   return '';
 }
 function numbers(){
-  const p=prefs(),[nx,ny]=p.counts.map(positive),n=nx*ny,issue=error(p);
-  $('total').textContent='Позиций: '+(n&&n<=2147483647?number.format(n):'—');
-  for(let i=0;i<2;i++)$('count-'+i).setAttribute('aria-invalid',String(!positive(p.counts[i])||n>2147483647));
+  const p=prefs(),issue=error(p);
+  if(!p.direct){
+    const [nx,ny]=dimensions(p),n=nx*ny;
+    $('total').textContent='Позиций: '+(n&&n<=2147483647?number.format(n):'—');
+    for(let i=0;i<2;i++)$('count-'+i).setAttribute('aria-invalid',String(!positive(p.counts[i])||n>2147483647));
+  }
   $('hint').textContent=issue||s.info||'';$('apply').disabled=!!issue;
 }
 function operation(){
@@ -1339,12 +1354,15 @@ function bindListGrip(){
   };
   updateAria();
 }
-function curveCard(){
+function curveCard(p){
   function row(label,value,action,caption){
     return '<div class=""step classic""><span class=""step-info"">'+checkMark(!!value)+'<span>'+label+(value?'<small>'+eText(value)+'</small>':'')+'</span></span>'+button(action,caption,'pick-btn smallbtn')+'</div>';
   }
-  return section(heading('Исходная геометрия'),row('Кривые',s.geometry?'Выбрано: '+s.geometry:'','curves','Выбрать кривые')+
-    s.points.map((v,i)=>row(['Начало','Следующая по X','Следующая по Y'][i],v?point(v):'','point-'+i,['Указать начало','Указать X','Указать Y'][i])).join(''));
+  const mode='<div class=""segment source-tabs rulekeys curve-mode"" role=""group"" aria-label=""Как добавить кривые"">'+
+    button('curve-array','Массив по X и Y','','aria-pressed=""'+!p.direct+'""')+
+    button('curve-direct','Без массива','','aria-pressed=""'+p.direct+'""')+'</div>';
+  const points=p.direct?'':s.points.map((v,i)=>row(['Начало','Следующая по X','Следующая по Y'][i],v?point(v):'','point-'+i,['Указать начало','Указать X','Указать Y'][i])).join('');
+  return section(heading('Исходная геометрия'),mode+row('Кривые',s.geometry?'Выбрано: '+s.geometry:'','curves','Выбрать кривые')+points);
 }
 function counts(p){
   const inputs=p.counts.map((v,i)=>'<label>По '+(i?'Y':'X')+' <input id=""count-'+i+'"" type=""text"" inputmode=""numeric"" maxlength=""12"" autocomplete=""off"" value=""'+eText(v)+'"" aria-label=""Количество по '+(i?'Y':'X')+'""></label>').join('');
@@ -1376,12 +1394,13 @@ function render(){
     $('report-heading').textContent=s.heading;$('report-summary').textContent=s.summary;$('report-text').textContent=s.text;return;
   }
   if(home){
-    $('panel').innerHTML='<h1>Что скопировать?</h1>'+routeChoice('curves','Кривые с модели','Выбрать исходные кривые на детали в NX.')+
+    $('panel').innerHTML='<h1>Что добавить?</h1>'+routeChoice('curves','Кривые с модели','Добавить кривые как есть или создать массив.')+
       routeChoice('boundaries','Границы из операции','Взять уже назначенные кривые из Part или Blank.')+(s.notice?'<p class=""hint"">'+eText(s.notice)+'</p>':'');
     $('actions').replaceChildren();return;
   }
   const p=prefs(),curves=s.page==='curves';
-  $('panel').innerHTML='<h1>'+(curves?'Массив кривых':'Массив границ операции')+'</h1>'+operation()+(curves?curveCard():srcCard(p))+counts(p)+destination(p)+'<p id=""hint"" class=""hint"" aria-live=""polite""></p>';
+  $('panel').innerHTML='<h1>'+(curves?'Кривые с модели':'Массив границ операции')+'</h1>'+operation()+(curves?curveCard(p):srcCard(p))+
+    (p.direct?'':counts(p))+destination(p)+'<p id=""hint"" class=""hint"" aria-live=""polite""></p>';
   $('actions').innerHTML=button('home','Назад','btn left')+button('close','Закрыть','btn')+button('apply','Добавить в операцию','btn export','id=""apply""');numbers();
   if(!curves){
     const list=$('contour-list');list.dataset.group=[s.selected,s.rev,p.scope].join('/');
@@ -1396,11 +1415,15 @@ document.addEventListener('click',e=>{
   if(a.startsWith('enter-')){run('enter',a.slice(6));return;}
   if(a==='home'){run('home');return;}
   const p=prefs();
+  if(s.page==='curves'&&(a==='curve-direct'||a==='curve-array')){
+    p.direct=a==='curve-direct';render();
+    $('panel').querySelector('[data-action=""'+a+'""]').focus({preventScroll:true});return;
+  }
   if(a.startsWith('scope-')){p.scope=a.slice(6);s.notice='';render();return;}
   if(a.startsWith('pos-')){const [,r,m]=a.split('-');p.modes[r]=m;render();return;}
   if(a==='all'){const rows=visibleRows(p).filter(r=>!r.problem),remove=rows.every(r=>p.checked.has(r.id));rows.forEach(r=>remove?p.checked.delete(r.id):p.checked.add(r.id));render();return;}
   if(a.startsWith('point-')){run('point',[a.slice(6),...p.counts.map(v=>positive(v)>1?'1':'0')].join(','));return;}
-  if(a==='apply'){if(!error(p))run('apply',[...p.counts,p.auto?1:0,...p.dest.map(v=>v?1:0),...p.modes,pickedRows(p).map(r=>r.id).join(',')].join(';'));return;}
+  if(a==='apply'){if(!error(p))run('apply',[...dimensions(p),p.auto?1:0,...p.dest.map(v=>v?1:0),...p.modes,pickedRows(p).map(r=>r.id).join(',')].join(';'));return;}
   run(a);
 });
 document.addEventListener('change',e=>{
@@ -3275,7 +3298,7 @@ internal sealed class PatternJob
     }
     internal readonly List<Curve> Sources = new List<Curve>();
     internal readonly Point3d?[] Points = new Point3d?[3];
-    private int lastPlaneMethod;
+    private readonly PlaneOptions planeChoices = new PlaneOptions();
     internal PlanarBoundaryPlane Plane;
     internal int Selected = -1;
     internal bool HasPart, HasBlank, Finished, UndoUncertain;
@@ -3359,7 +3382,7 @@ internal sealed class PatternJob
 
     internal bool PickPlane()
     {
-        var selected = PlanarBoundaryPlane.Choose(Session, Part, Uf, ref lastPlaneMethod, Plane);
+        var selected = PlanarBoundaryPlane.Choose(Session, Part, Uf, "Выберите плоскость границ — " + PATTERN_CURVE.Title, planeChoices);
         if (selected == null) return false;
         Plane = selected;
         return true;
@@ -3724,17 +3747,22 @@ internal static class PatternEngine
         bool marked = false;
         try
         {
-            job.Stage = "Проверка геометрии массива";
+            bool direct = nx == 1 && ny == 1;
+            job.Stage = direct ? "Проверка исходных кривых" : "Проверка геометрии массива";
             double tol;
             uf.Modl.AskDistanceToleranceOfPart(part.Tag, out tol);
             if (!(tol > 0) || Double.IsInfinity(tol)) throw new InvalidOperationException("Не удалось прочитать допуск рабочей детали.");
-            V dx, dy;
-            Steps(job.Points, nx, ny, tol, out dx, out dy);
+            V dx = new V(), dy = new V();
+            if (!direct) Steps(job.Points, nx, ny, tol, out dx, out dy);
             if ((long)nx*ny*job.Sources.Count > Int32.MaxValue)
                 throw new ArgumentException("Число кривых превышает диапазон NX.");
-            log.AppendLine("Массив: " + nx + " × " + ny + " = " + ((long)nx*ny) + " позиций. Исходных кривых: " + job.Sources.Count + ".");
-            for (int k=0; k<3; k++) log.AppendLine(new[] {"Начало", "Точка X", "Точка Y"}[k] + ": " +
-                (job.Points[k].HasValue ? P(job.Points[k].Value) : "не используется"));
+            if (direct) log.AppendLine("Без массива. Исходных кривых: " + job.Sources.Count + ".");
+            else
+            {
+                log.AppendLine("Массив: " + nx + " × " + ny + " = " + ((long)nx*ny) + " позиций. Исходных кривых: " + job.Sources.Count + ".");
+                for (int k=0; k<3; k++) log.AppendLine(new[] {"Начало", "Точка X", "Точка Y"}[k] + ": " +
+                    (job.Points[k].HasValue ? P(job.Points[k].Value) : "не используется"));
+            }
             log.AppendLine("Плоскость: " + (job.Plane == null ? "Automatic" : job.Plane.Description));
             log.AppendLine("Назначение: " + String.Join(", ", Array.ConvertAll(Array.FindAll(targets, t => t.Enabled), t => t.Name + " — " + t.Mode)));
             var sources = new List<Source>();
@@ -3746,7 +3774,7 @@ internal static class PatternEngine
                 ends.Add(new PatternChains.Ends(src.A, src.B));
             }
             var chains = PatternChains.Build(ends, tol);
-            log.AppendLine("Контуров в одной позиции: " + chains.Count + ".");
+            log.AppendLine((direct ? "Исходных контуров: " : "Контуров в одной позиции: ") + chains.Count + ".");
             mark = job.Session.SetUndoMark(Session.MarkVisibility.Visible, "PATTERN_CURVE");
             marked = true;
             job.Stage = "Чтение границ операции";
@@ -3789,7 +3817,7 @@ internal static class PatternEngine
             for (int j=0; j<ny; j++)
             for (int i=0; i<nx; i++)
             {
-                job.Stage = "Позиция X " + (i+1) + ", Y " + (j+1);
+                job.Stage = direct ? "Добавление исходных контуров" : "Позиция X " + (i+1) + ", Y " + (j+1);
                 bool original = i == 0 && j == 0;
                 V d = Offset(dx, dy, i, j);
                 var position = TagsAt(part, uf, sources, original, d, tol, copies);
@@ -3825,7 +3853,8 @@ internal static class PatternEngine
                 job.Session.DeleteUndoMark(mark, null);
             marked = false;
             job.Finished = true;
-            job.Note = "Готово. Позиций: " + ((long)nx*ny) + ". Добавлено границ: " + (targets[0].Expected.Count+targets[1].Expected.Count) + ".";
+            job.Note = (direct ? "Готово. " : "Готово. Позиций: " + ((long)nx*ny) + ". ") +
+                       "Добавлено границ: " + (targets[0].Expected.Count+targets[1].Expected.Count) + ".";
             int revised = targets[0].Revise.Count + targets[1].Revise.Count;
             if (revised != 0) job.Note += " Обновлено контуров: " + revised + ".";
             log.AppendLine(job.Note);
@@ -3874,34 +3903,11 @@ internal sealed class PlanarBoundaryPlane
         uf.Mtx3.InitializeZ(new double[] { normal.X, normal.Y, normal.Z }, rotation);
     }
 
-    internal static PlanarBoundaryPlane Choose(Session session, Part part, UFSession uf, ref int lastMethod, PlanarBoundaryPlane previous)
+    internal static PlanarBoundaryPlane Choose(Session session, Part part, UFSession uf, string title, PlaneOptions options)
     {
-        // The native plane constructor returns an absolute origin and orientation. Only the solved plane is retained.
+        // Keep only the solved plane. Native preview objects and expressions belong to the picker.
         var mark = session.SetUndoMark(Session.MarkVisibility.Invisible, "Выбор плоскости границ");
-        try
-        {
-            int code = uf.Ui.LockUgAccess(UFConstants.UF_UI_FROM_CUSTOM);
-            if (code != UFConstants.UF_UI_LOCK_SET)
-                throw new InvalidOperationException("Конструктор плоскости NX занят (код " + code + ").");
-            try
-            {
-                int method = lastMethod, response;
-                double[] axes = previous == null ? new double[] {1,0,0,0,1,0,0,0,1} : (double[])previous.rotation.Clone();
-                double[] point = previous == null ? new double[3] : new[] {previous.origin.X,previous.origin.Y,previous.origin.Z};
-                Tag reference;
-                uf.Ui.SpecifyPlane("Specify boundary plane", ref method, 0, out response, axes, point, out reference);
-                if (response == UFConstants.UF_UI_CANCEL || response == UFConstants.UF_UI_BACK) return null;
-                if (response != UFConstants.UF_UI_OK) throw new InvalidOperationException("Конструктор плоскости NX вернул код " + response + ".");
-                var plane = new PlanarBoundaryPlane(part, uf, new Point3d(point[0],point[1],point[2]), new Vector3d(axes[6],axes[7],axes[8]));
-                lastMethod = method;
-                return plane;
-            }
-            finally
-            {
-                if (uf.Ui.UnlockUgAccess(UFConstants.UF_UI_FROM_CUSTOM) == UFConstants.UF_UI_UNLOCK_ERROR)
-                    throw new InvalidOperationException("NX не снял блокировку после выбора плоскости.");
-            }
-        }
+        try { using (var dialog = new PlaneUI(part,uf,title,options)) return dialog.Open(); }
         finally { session.UndoToMark(mark,null); session.DeleteUndoMark(mark,null); }
     }
 
@@ -3950,6 +3956,140 @@ internal sealed class PlanarBoundaryPlane
     {
         Plane actual = row.PlaneType == BoundarySet.PlaneTypes.UserDefined ? row.Plane : null;
         return actual != null && Matches(actual.Origin, actual.Normal);
+    }
+}
+
+internal sealed class PlaneOptions
+{
+    internal const string PlanePickPrompt = "Укажите плоскую грань или плоскость в модели.";
+    internal string LastMethod;
+    internal double? OffsetMm;
+}
+
+internal sealed class PlaneUI : NxPicker
+{
+    private object block, hint, repeat;
+    private readonly Part part;
+    private readonly UFSession uf;
+    private readonly string title;
+    private readonly PlaneOptions options;
+    private Exception callbackError, repeatError;
+    private bool changing;
+    private readonly double mmPerUnit;
+    private readonly double? previous;
+    private PlanarBoundaryPlane selected;
+    private string methodName;
+    private double? offset;
+
+    internal PlaneUI(Part work, UFSession api, string caption, PlaneOptions settings) : base(caption)
+    {
+        part = work; uf = api; title = caption; options = settings;
+        mmPerUnit = part.PartUnits == BasePart.Units.Inches ? 25.4 : 1.0;
+        if (options.LastMethod == "Distance" && options.OffsetMm.HasValue) previous = options.OffsetMm.Value / mmPerUnit;
+    }
+
+    internal PlanarBoundaryPlane Open()
+    {
+        Call(dialog,"AddItem","Specify Plane","plane");
+        Call(dialog,"AddItem","Label","hint");
+        Call(dialog,"AddItem","Label","methods");
+        if (previous.HasValue) Call(dialog,"AddItem","Button","repeatOffset");
+        On("AddInitializeHandler","Initialize");
+        On("AddDialogShownHandler","Shown");
+        On("AddOkHandler","Confirm");
+        if (previous.HasValue) On("AddUpdateHandler","Update");
+        string result = Launch();
+        if (callbackError != null) throw new InvalidOperationException("Конструктор плоскости NX: " + callbackError.GetBaseException().Message, callbackError);
+        if (result == "Cancel" || result == "Back") return null;
+        if (result != "Ok" || selected == null) throw new InvalidOperationException("NX не подтвердил плоскость: " + result);
+        options.LastMethod = methodName;
+        options.OffsetMm = offset;
+        return selected;
+    }
+
+    private void Initialize()
+    {
+        try
+        {
+            object top = dialog.GetType().GetProperty("TopBlock").GetValue(dialog, null);
+            Set(top,"Label",title);
+            block = Call(top,"FindBlock","plane");
+            hint = Call(top,"FindBlock","hint");
+            Set(block,"LabelString","Задайте плоскость границ");
+            Set(block,"StepStatusAsString","Required");
+            Set(block,"ShowShortcuts",true);
+            Set(block,"BalloonTooltipText",PlaneOptions.PlanePickPrompt);
+            Set(hint,"Label",PlaneOptions.PlanePickPrompt);
+            Set(Call(top,"FindBlock","methods"),"Label","Для смещения откройте Plane Dialog → At Distance.");
+            if (previous.HasValue)
+            {
+                repeat = Call(top,"FindBlock","repeatOffset");
+                Set(repeat,"Label","Повторить смещение " + previous.Value.ToString("G12",CultureInfo.CurrentCulture) + (mmPerUnit==1 ? " мм" : " in"));
+                Set(repeat,"Enable",false);
+            }
+        }
+        catch (Exception e) { callbackError=e; }
+    }
+    private void Shown()
+    {
+        if (callbackError != null) try { Call(dialog,"PerformCancel"); } catch (TargetInvocationException) { }
+    }
+    private Plane Current()
+    {
+        var objects = (TaggedObject[])Call(block,"GetSelectedObjects");
+        return objects != null && objects.Length == 1 ? objects[0] as Plane : null;
+    }
+    private int Update(object changed)
+    {
+        if (changing || repeat == null) return 0;
+        try
+        {
+            changing = true;
+            Plane basis = Current();
+            Set(repeat,"Enable",basis != null);
+            if (Object.Equals(changed,block)) repeatError=null;
+            if (basis != null && Object.Equals(changed,repeat))
+            {
+                basis.Evaluate();
+                NXObject[] refs = basis.Method == PlaneTypes.MethodType.Distance ? basis.GetGeometry() : new NXObject[] {basis};
+                if (refs == null || refs.Length == 0) throw new InvalidOperationException("Укажите опорную геометрию.");
+                Plane preview = part.Planes.CreatePlane(basis.Origin,basis.Normal,SmartObject.UpdateOption.AfterModeling);
+                preview.SetMethod(PlaneTypes.MethodType.Distance);
+                preview.SetGeometry(refs);
+                preview.SetExpression(previous.Value.ToString("R", CultureInfo.InvariantCulture));
+                preview.Evaluate();
+                Call(block,"SetSelectedObjects",(object)new TaggedObject[] {preview});
+                repeatError=null;
+                Set(hint,"Label","Проверьте смещение в модели и нажмите OK.");
+            }
+        }
+        catch (Exception e) { repeatError=e; Set(hint,"Label",e.Message); }
+        finally { changing=false; }
+        return 0;
+    }
+    private int Confirm()
+    {
+        try
+        {
+            if (callbackError != null) return 0;
+            if (repeatError != null) throw repeatError;
+            Plane value = Current();
+            if (value == null) throw new InvalidOperationException("Выберите плоскость в модели.");
+            value.Evaluate();
+            selected = new PlanarBoundaryPlane(part,uf,value.Origin,value.Normal);
+            methodName = value.Method.ToString();
+            if (value.Method == PlaneTypes.MethodType.Distance)
+            {
+                try
+                {
+                    if (value.Expression != null)
+                        offset = value.Expression.GetValueUsingUnits(Expression.UnitsOption.Base) * (value.OffsetFlip ? -1 : 1) * mmPerUnit;
+                }
+                catch (NXException) { offset = null; }
+            }
+        }
+        catch (Exception e) { callbackError=e; }
+        return 0;
     }
 }
 

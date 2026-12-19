@@ -4,13 +4,13 @@
 
 ## Latest release
 
-**V1.06 · 2026-12-13.** The start window now has a taller title bar with even spacing above and below the icon and close button. Both choices fit when you shrink the window.
+**V1.07 · 2026-12-20.** In **Кривые с модели** (model curves), choose **Без массива** to assign the original curves to Part, Blank or both without points or copies. The NX **Specify Plane** selector is back. Select a planar face or plane in the model and use **Plane Dialog** for offsets.
 
 ## Launch
 
 Preselect an operation in the Operation Navigator or select it from the journal. Choose «Кривые с модели» (model curves) or «Границы из операции» (assigned operation boundaries). When invoking the journal from another interactive journal, pass `--boundaries` or `--curves` to open that workflow directly.
 
-For either workflow, choose an identifiable point on the original position. At the X and Y prompts, pick the corresponding point one step from the origin along the requested direction. Confirm each point with OK. Esc returns to the setup panel.
+When creating an array, choose an identifiable point at the original position. At the X and Y prompts, pick the corresponding point one step from the origin along the requested direction. Confirm each point with OK. Esc returns to the setup panel.
 
 ## Assigned operation boundaries
 
@@ -24,10 +24,10 @@ The journal preserves curve membership, material side, Open/Closed and the bound
 ## Model curves
 
 1. In NX Manufacturing, select an operation in the Operation Navigator and launch **PATTERN_CURVE**. You can also choose the operation in the panel. Install it through the **NX_Update_Scripts** new-scripts filter or download the journal directly. [Journal file](../../scripts/PATTERN_CURVE.cs)
-2. Click **Выбрать кривые** (pick curves). The panel hides while NX takes the selection. Choose **Single Curve**, **Connected Curves**, **Tangent Curves** or **Feature Curves** and confirm with **OK**. When the panel returns, a checkmark and count identify the selected curves. Cancelling a replacement keeps the previous set. Separate contours become separate boundaries.
-3. Click **Указать начало** (pick origin). Pick the common origin, the next position along X and the next position along Y. NX point snaps include arc centres and curve endpoints. Each point has its own button for changing it. Cancelling a pick keeps the previous coordinates.
-4. Click the X or Y count and type its new value. The whole number is selected on click. Counts include the source position. **4 × 3** gives 12 positions and 11 copies. **1 × 3** forms a row along Y. A direction with a count of one needs no step point. **1 × 1** assigns just the source geometry.
-5. Leave the boundary plane on automatic, or click **Выбрать плоскость** to open the NX plane constructor directly. Confirm the plane in NX. To change it, use the same button. Cancelling keeps the last confirmed plane. **Авто** returns to automatic mode.
+2. In **Исходная геометрия**, select **Без массива** to use only the original curves. The point and count controls disappear. **Массив по X и Y** is the default. Switching back restores the points and counts you entered during this run.
+3. Click **Выбрать кривые** (pick curves). The panel hides while NX takes the selection. Choose **Single Curve**, **Connected Curves**, **Tangent Curves** or **Feature Curves** and confirm with **OK**. When the panel returns, a checkmark and count identify the selected curves. Cancelling a replacement keeps the previous set. Separate contours become separate boundaries.
+4. For **Массив по X и Y** only, enter the counts first. Each count includes the original position. **4 × 3** gives 12 positions and 11 copies of each curve. **1 × 3** needs only the origin and the next point along Y. Click **Указать начало** and follow the NX prompts for the active directions. **1 × 1** also assigns the original curves without asking for an origin.
+5. Leave the plane on automatic or click **Выбрать плоскость**. Select a planar face or a plane in the NX **Specify Plane** block. For an offset, open **Plane Dialog**, choose **At Distance** and set the distance. Confirm the plane and click **OK** in the selection window. You can reuse the last offset within this run. Cancel keeps the confirmed plane. **Авто** restores automatic selection.
 6. Check **Part Boundaries**, **Blank Boundaries** or both. Pick **ON** or **TANTO** for each checked type. Both default to **ON**. With both types enabled, the same curves are shared between Part and Blank. If the source contour is already assigned with a different position, the journal updates its position for that type.
 7. Click **Добавить в операцию** (add to operation). The setup panel closes and a separate report displays each boundary type, position and counts. Use **Копировать всё** to copy the full report.
 

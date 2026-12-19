@@ -22,7 +22,7 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 | [PlanarCHIK.cs](scripts/PlanarCHIK.cs) | V1.01 | Set Tool Position On for selected PLANAR_MILL boundaries and optionally apply a shared Stock value. | [All features](docs/en/planarchik.md) |
 | [NX_Planar_Add_Curves.cs](scripts/NX_Planar_Add_Curves.cs) | V1.12 | One boundary per curve in Part and/or Blank, ON/TANTO, plane offsets and a live theme and colour picker. | [All features](docs/en/planar-add-curves.md) |
 | [NX_Spiral_Pocket.cs](scripts/NX_Spiral_Pocket.cs) | V1.06 | Set up the spiral in the NX operation dialog. Requires NX Open Author. Test release. | [All features](docs/en/spiral-pocket.md) |
-| [PATTERN_CURVE.cs](scripts/PATTERN_CURVE.cs) | V1.06 | Pattern model curves or assigned Part and Blank boundaries within one CAM operation. | [All features](docs/en/pattern-curve.md) |
+| [PATTERN_CURVE.cs](scripts/PATTERN_CURVE.cs) | V1.07 | Assign model curves to Part and Blank without copies or pattern curves and boundaries in one CAM operation. | [All features](docs/en/pattern-curve.md) |
 | [NX_PlanarMill_Select_Curves.cs](scripts/NX_PlanarMill_Select_Curves.cs) | V1.25 | Engraving centerlines and D/2 dots for an existing or new PLANAR_MILL. | [Full guide](docs/en/planar-mill-curves.md) |
 | [NX_Engraving_Operation_Diagnostic.cs](scripts/NX_Engraving_Operation_Diagnostic.cs) | V1.01 | Engraving-operation settings snapshot with a text report and JSON export. | [All features](docs/en/engraving-operation-diagnostic.md) |
 | [NX_GOST_Smooth_Text.cs](scripts/NX_GOST_Smooth_Text.cs) | V1.01 | Create single-stroke GOST A text from lines and smooth splines using an external FON. | [All features](docs/en/gost-smooth-text.md) |
@@ -41,7 +41,11 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 
 Each guide covers features, use, settings, output files and limitations. See the [changelog](CHANGELOG.en.md) for release history.
 
-### Latest update — NX_Spiral_Pocket V1.06 · 2026-12-20
+### Latest update — PATTERN_CURVE V1.07 · 2026-12-20
+
+In **Кривые с модели** (model curves), choose **Без массива** to assign the original curves to Part, Blank or both without points or copies. The NX **Specify Plane** selector is back. Select a planar face or plane in the model and use **Plane Dialog** for offsets. [Guide](docs/en/pattern-curve.md#latest-release).
+
+### Also released — NX_Spiral_Pocket V1.06 · 2026-12-20
 
 The new **SPIRAL_POCKET** reads stepover, cut levels, feeds, stock, corner radius and entry from NX on **Generate** without a separate settings dialog. **Region Start Points** sets the entry location. After updating, restart NX, load the journal and create a new operation. Existing configured operations keep their saved parameters. [Guide](docs/en/spiral-pocket.md#latest-release).
 
