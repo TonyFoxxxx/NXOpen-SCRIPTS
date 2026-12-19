@@ -10,6 +10,26 @@ except ImportError:
 
 @unittest.skipUnless(sync_playwright,'Optional browser test: Playwright and Chromium')
 class Browser(unittest.TestCase):
+    def assert_live_palette(self, page):
+        # Sample the rendered controls, not the swatch or the theme attribute:
+        # the icon used to change while the large surfaces stayed lavender.
+        surfaces = ['#app', '.bar', 'th', 'tr.current td', '.dock', '#apply',
+                    '#filterUpdate', 'input:checked + .box', '.versions', '#appearance .dialogbar']
+        page.locator('#accentOpen').click()
+        def colors():
+            return page.evaluate('ss => ss.map(s => getComputedStyle(document.querySelector(s)).backgroundColor)', surfaces)
+        initial = colors()
+        palettes = []
+        for tone in ('green', 'orange', 'blue', 'neo'):
+            page.locator(f'#swatches [data-color="{tone}"]').click()
+            palettes.append(colors())
+            self.assertEqual(page.locator('tr.current td').evaluate_all(
+                'cells => new Set(cells.map(c => getComputedStyle(c).backgroundColor)).size'), 1)
+        for selector, shades in zip(surfaces, zip(*palettes)):
+            self.assertEqual(len(set(shades)), 4, selector)
+        self.assertEqual(palettes[-1], initial)
+        page.locator('#appearance [data-dismiss]').click()
+
     def test_r10_selection_dates_resize_retry_confirm_and_disk_install(self):
         fx=base.UpdaterTests();fx.setUp();self.addCleanup(fx.doCleanups);u=base.u
         ini=fx.root/'NX_Update_Scripts.ini';ini.write_text('[Paths]\nworking_folder='+str(fx.root))
@@ -45,6 +65,9 @@ class Browser(unittest.TestCase):
             self.assertEqual(rows.first.get_attribute('data-id'),'First');page.locator('[data-sort="release_date"]').click()
             self.assertEqual(rows.first.get_attribute('data-id'),'OldManual')
             page.locator('#filterUpdate').click();self.assertEqual(rows.count(),2)
+            self.assert_live_palette(page)
+            self.assertEqual(page.locator('#filterUpdate').get_attribute('aria-pressed'),'true')
+            self.assertTrue(row('First').locator('input').is_checked())
             page.locator('#filterNew').click();self.assertEqual(rows.count(),1);row('New').locator('.rowname').dblclick()
             self.assertTrue(row('New').locator('input').is_checked());self.assertIn('Скрыто: 1',page.locator('#breakdown').inner_text())
             page.locator('#apply').click();self.assertEqual(page.locator('#review li').count(),2)

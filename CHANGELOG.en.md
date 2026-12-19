@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-19 — Script updater V1.23
+
+Changing the accent color now immediately updates the window background, table header, selected row, scrollbar, controls and dialogs, even when all scripts are up to date. [Guide](docs/en/updater.md#latest-release).
+
 ## 2026-12-19 — Script updater V1.22
 
 Choose a script destination from the gear menu. The updater saves the path in its INI and scans the selected folder immediately. If the previous folder is unavailable, choose a new one directly in the catalog. Existing files stay in place. [Guide](docs/en/updater.md#latest-release).

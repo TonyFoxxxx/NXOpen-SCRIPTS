@@ -1,10 +1,12 @@
-# Script updater V1.22
+# Script updater V1.23
 
 [Русский](../updater.md) | **English** · [Script](../../scripts/NX_Update_Scripts.py) · [Installation and buttons](installation.md)
 
 ## Latest release
 
-**V1.22 · 2026-12-19.** Choose a script destination from the gear menu. The updater saves the path in its INI and scans the selected folder immediately. If the previous folder is unavailable, choose a new one directly in the catalog. Existing files stay in place.
+**V1.23 · 2026-12-19.** Changing the accent color now immediately updates the window background, table header, selected row, scrollbar, controls and dialogs, even when all scripts are up to date.
+
+All four palettes were checked in Chromium using the HTML embedded in the journal. This release has not been tested inside NX 2606.
 
 ## Launch and selection
 
@@ -22,9 +24,13 @@
 
 Changing folders does not copy or move existing scripts or reconfigure NX buttons. To use copies installed in a different folder, point their NX buttons there. With GitHub as the source, self-update still targets the running updater beside its own INI.
 
+## Accent color
+
+Click the gear. Under **«Цвет акцента» (Accent color)**, choose lavender, green, orange or blue. The preview is live. Filters and checkmarks stay in place. The color applies until you close the window. The next launch starts in lavender.
+
 ## Sources and INI
 
-[The GitHub catalog](../../manifest.json) is the default. The updater needs no INI for the standard destination. You can still edit the [example](../../config/NX_Update_Scripts.example.ini) to set the source or subfolder options. Reopen the updater after manual INI edits. Accent color applies to the current window only.
+[The GitHub catalog](../../manifest.json) is the default. The updater needs no INI for the standard destination. You can still edit the [example](../../config/NX_Update_Scripts.example.ini) to set the source or subfolder options. Reopen the updater after manual INI edits.
 
 If `[Source] type=folder` is explicitly set, script content comes from `update_folder`, but identities must still appear in the published GitHub catalog. Both modes require catalog access. Private/retired scripts are neither listed nor deleted. A different folder release has no GitHub date. Folder mode does not replace the running updater or download example INI files.
 
@@ -40,7 +46,7 @@ Numbering journal code and its INI/workbook are handled separately. You can conn
 
 ## Upgrading to V1.20
 
-V1.20 introduced extended versions such as V1.30.10. From V1.13–V1.19, select only the updater in the old window and install the current V1.22. Close and reopen it to load the full catalog. V1.12 and older require [one manual migration](installation.md).
+V1.20 introduced extended versions such as V1.30.10. From V1.13–V1.19, select only the updater in the old window and install the current V1.23. Close and reopen it to load the full catalog. V1.12 and older require [one manual migration](installation.md).
 
 ## Runtime and catalog
 
