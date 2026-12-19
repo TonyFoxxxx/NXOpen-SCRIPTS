@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-20 — PATTERN_CURVE V1.08
+
+In **Кривые с модели** (model curves), **Удалить существующие кривые** replaces the selected operation’s curve contours in Part, Blank or both. It is off by default and works with or without a pattern. The model curves remain in the part. [Guide](docs/en/pattern-curve.md#latest-release).
+
 ## 2026-12-20 — NX_Spiral_Pocket V1.08
 
 - **Ramp on Shape** now follows an inward spiral in the selected **Cut Direction**. Entry ends at the first cutting point at layer depth, with its last segment aligned to the initial cutting tangent. The calculation accounts for **Region Start Points**, walls and islands.

@@ -1,5 +1,5 @@
 // PATTERN_CURVE — добавление кривых и создание массива границ CAM.
-// SCRIPT_VERSION: V1.07
+// SCRIPT_VERSION: V1.08
 // Рабочее имя: PATTERN_CURVE.cs. Siemens NX / Designcenter, Windows x64.
 
 using System;
@@ -19,7 +19,7 @@ using V = PatternChains.V;
 
 public class PATTERN_CURVE
 {
-    private const string SCRIPT_VERSION = "V1.07";
+    private const string SCRIPT_VERSION = "V1.08";
     internal static readonly string Title = "PATTERN_CURVE — " + SCRIPT_VERSION + " — " +
         Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
 
@@ -123,7 +123,8 @@ public class PATTERN_CURVE
                 }
                 return;
             }
-            if(action!="apply")throw new ArgumentException("Неизвестное действие.");
+            bool replaceCurves=action=="replace" && Page=="curves";
+            if(action!="apply" && !replaceCurves)throw new ArgumentException("Неизвестное действие.");
             bool direct=false;
             job.Report="";job.Stage="Проверка параметров";
             try{
@@ -134,7 +135,7 @@ public class PATTERN_CURVE
                 int[] modes={Mode(a[5]),Mode(a[6])};
                 if(Page=="curves"){
                     if(modes[0]<0||modes[1]<0)throw new ArgumentException("Укажите ON или TANTO для границ.");
-                    PatternEngine.Apply(job,nx,ny,dest[0],dest[1],modes[0]==1,modes[1]==1);
+                    PatternEngine.Apply(job,nx,ny,dest[0],dest[1],modes[0]==1,modes[1]==1,replaceCurves);
                 }else{
                     if(catalog==null)throw new InvalidOperationException("Исходные границы операции не загружены.");
                     int[] ids=a[7].Length==0?new int[0]:Array.ConvertAll(a[7].Split(','),Number);
@@ -976,6 +977,13 @@ input:disabled{ opacity: .55; cursor: default; }
 .coord-rows{ margin-top: 7px; padding-top: 3px; border-top: 1px solid var(--fine); }
 .dest-row{ justify-content: space-between; }
 .route-note{ margin: 6px 0 0; line-height: 1.45; }
+.replace-curves{ border-top: 1px solid var(--fine); padding-top: 10px; margin-top: 4px; align-items: flex-start; }
+.replace-curves input{ margin-top: 1px; }
+.replace-curves small{ display: block; color: var(--soft); font-size: .76rem; margin-top: 2px; }
+@media (hover:hover){
+  .replace-curves:hover input:enabled{ border-color: var(--accent); }
+  .replace-curves:hover input:enabled + span{ color: var(--accent2); }
+}
 .hint{ color: var(--accent2); margin: 0 2px; }
 .hint:empty, .actions:empty{ display: none; }
 .actions{ flex: none; margin: 0 12px 12px; justify-content: flex-end; }
@@ -1093,7 +1101,7 @@ function prefs(){
   if(p.op!==s.selected||p.rev!==s.rev){
     const first=s.roles.findIndex((available,i)=>available&&s.rows.some(r=>r.role===i&&!r.problem));
     const role=first>=0?first:Math.max(0,s.roles.indexOf(true));
-    Object.assign(p,{op:s.selected,rev:s.rev,scope:String(role),checked:new Set(s.rows.filter(r=>!r.problem).map(r=>r.id)),auto:s.page==='boundaries',
+    Object.assign(p,{op:s.selected,rev:s.rev,scope:String(role),replace:false,checked:new Set(s.rows.filter(r=>!r.problem).map(r=>r.id)),auto:s.page==='boundaries',
       dest:s.roles.map((v,i)=>v&&i===role),modes:roles.map(()=>s.page==='curves'?'ON':'source')});
   }
   return p;
@@ -1381,7 +1389,11 @@ function destination(p){
       boxSelect('mode-'+r,'Положение контура '+role,[['source','Из контура'],['ON','ON'],['TANTO','TANTO']],p.modes[r],true,off);
     rows+='<div class=""dest-row"">'+label+pos+'</div>';
   });
-  if(!curves)rows+='<p class=""route-note"">Плоскость и тип Open/Closed берутся из исходной границы.</p>';
+  if(curves){
+    const names=roles.filter((_,i)=>active[i]).join(' и ');
+    rows+='<label class=""checkrow replace-curves""><input id=""replace-curves"" type=""checkbox""'+flag(p.replace,'checked')+flag(!names,'disabled')+
+      '><span>Удалить существующие кривые<small>'+(names?'Только из '+names+'. Кривые на модели останутся.':'Сначала отметьте Part или Blank.')+'</small></span></label>';
+  }else rows+='<p class=""route-note"">Плоскость и тип Open/Closed берутся из исходной границы.</p>';
   return section(heading(curves?'Границы операции':'Куда добавить',route),rows,'routing');
 }
 function render(){
@@ -1401,7 +1413,7 @@ function render(){
   const p=prefs(),curves=s.page==='curves';
   $('panel').innerHTML='<h1>'+(curves?'Кривые с модели':'Массив границ операции')+'</h1>'+operation()+(curves?curveCard(p):srcCard(p))+
     (p.direct?'':counts(p))+destination(p)+'<p id=""hint"" class=""hint"" aria-live=""polite""></p>';
-  $('actions').innerHTML=button('home','Назад','btn left')+button('close','Закрыть','btn')+button('apply','Добавить в операцию','btn export','id=""apply""');numbers();
+  $('actions').innerHTML=button('home','Назад','btn left')+button('close','Закрыть','btn')+button('apply',p.replace?'Заменить границы':'Добавить в операцию','btn export','id=""apply""');numbers();
   if(!curves){
     const list=$('contour-list');list.dataset.group=[s.selected,s.rev,p.scope].join('/');
     if(oldList&&oldList.dataset.group===list.dataset.group)list.scrollTop=oldScroll;
@@ -1423,7 +1435,11 @@ document.addEventListener('click',e=>{
   if(a.startsWith('pos-')){const [,r,m]=a.split('-');p.modes[r]=m;render();return;}
   if(a==='all'){const rows=visibleRows(p).filter(r=>!r.problem),remove=rows.every(r=>p.checked.has(r.id));rows.forEach(r=>remove?p.checked.delete(r.id):p.checked.add(r.id));render();return;}
   if(a.startsWith('point-')){run('point',[a.slice(6),...p.counts.map(v=>positive(v)>1?'1':'0')].join(','));return;}
-  if(a==='apply'){if(!error(p))run('apply',[...dimensions(p),p.auto?1:0,...p.dest.map(v=>v?1:0),...p.modes,pickedRows(p).map(r=>r.id).join(',')].join(';'));return;}
+  if(a==='apply'){
+    if(!error(p))run(s.page==='curves'&&p.replace?'replace':'apply',
+      [...dimensions(p),p.auto?1:0,...p.dest.map(v=>v?1:0),...p.modes,pickedRows(p).map(r=>r.id).join(',')].join(';'));
+    return;
+  }
   run(a);
 });
 document.addEventListener('change',e=>{
@@ -1431,10 +1447,15 @@ document.addEventListener('change',e=>{
   if(t.id==='operation'){if(t.value!=='-1')run('operation',t.value);return;}
   if(t.id==='route-mode'){if(p.auto&&t.value==='custom')p.dest=targets(p);p.auto=t.value==='inherit';}
   else if(t.id.startsWith('mode-'))p.modes[Number(t.id.slice(5))]=t.value;
-  else if(t.dataset.dest!==undefined)p.dest[Number(t.dataset.dest)]=t.checked;
+  else if(t.id==='replace-curves')p.replace=t.checked;
+  else if(t.dataset.dest!==undefined){
+    p.dest[Number(t.dataset.dest)]=t.checked;
+    if(!p.dest.some(Boolean))p.replace=false;
+  }
   else if(t.dataset.src!==undefined)t.checked?p.checked.add(Number(t.dataset.src)):p.checked.delete(Number(t.dataset.src));
   else return;
   render();
+  if(t.id==='replace-curves')$('replace-curves').focus({preventScroll:true});
 });
 document.addEventListener('input',e=>{if(!busy&&e.target.id.startsWith('count-')){prefs().counts[Number(e.target.id.slice(-1))]=e.target.value;s.notice='';numbers();}});
 let pressX=null;
@@ -1463,6 +1484,7 @@ window.chrome.webview.addEventListener('message',event=>{
   if('paste' in next){const t=document.activeElement;if(t.matches('.counts input')){t.setRangeText(next.paste,t.selectionStart,t.selectionEnd,'end');t.dispatchEvent(new Event('input',{bubbles:true}));}return;}
   if('copied' in next){showNotice(next.copied?'Отчёт скопирован':'Не удалось открыть буфер обмена.',1700);return;}
   const scroll=s.page===next.page?$('panel').scrollTop:0;
+  if(s.page==='curves'&&next.page!=='curves')prefs().replace=false;
   s=next;busy=false;document.body.removeAttribute('aria-busy');render();$('panel').scrollTop=scroll;
   showNotice(s.page==='menu'?'':s.notice,6000);
 });
@@ -3550,7 +3572,7 @@ internal static class PatternEngine
         internal readonly Dictionary<string,bool> Expected = new Dictionary<string,bool>();
         internal readonly HashSet<string> Existing = new HashSet<string>();
         internal readonly Dictionary<string,bool> Revise = new Dictionary<string,bool>();
-        internal int Reused;
+        internal int Reused, Removed;
         internal CamMaterialSide MaterialSide;
     }
 
@@ -3727,7 +3749,47 @@ internal static class PatternEngine
         finally { check.Destroy(); }
     }
 
-    internal static void Apply(PatternJob job, int nx, int ny, bool usePart, bool useBlank, bool partTanto = false, bool blankTanto = false)
+    // Remove only complete curve contours owned by this operation. Never edit a parent group
+    // or split a boundary containing edges, faces or unresolved geometry.
+    private static void RemoveCurveBoundaries(UFCambnd api, Tag operation, Target target)
+    {
+        if (!target.Enabled || target.Before.Inherited || target.Before.Boundaries.Count == 0) return;
+        var local = PatternSnapshot.Read(api, operation, target.Kind);
+        if (!local.SameAs(target.Before))
+            throw new InvalidOperationException(target.Name + ": состав границ изменился перед заменой.");
+        var keep = new PatternSnapshot.Saved();
+        var remove = new List<int>();
+        for (int i=0; i<local.Boundaries.Count; ++i)
+        {
+            var row = local.Boundaries[i];
+            if (row.Tags.Length > 0 && Array.TrueForAll(row.Tags, tag => tag != Tag.Null && NXObjectManager.Get(tag) is Curve))
+                remove.Add(i);
+            else keep.Boundaries.Add(row);
+        }
+        if (remove.Count == 0) return;
+        if (keep.Boundaries.Count == 0) api.DeleteBoundaries(operation, target.Kind);
+        else
+        {
+            // UF handles belong to the current boundary list. Recheck them after each deletion.
+            for (int k=remove.Count-1; k>=0; --k)
+            {
+                int i=remove[k], count;
+                IntPtr[] handles;
+                api.AskBoundaries(operation, target.Kind, out count, out handles);
+                if (i >= count || handles == null || handles.Length != count || handles[i] != local.Boundaries[i].Handle)
+                    throw new InvalidOperationException(target.Name + ": NX изменил список границ во время замены.");
+                api.DeleteBoundary(operation, target.Kind, handles[i]);
+            }
+        }
+        var remaining = PatternSnapshot.Read(api, operation, target.Kind);
+        if (!keep.SameAs(remaining))
+            throw new InvalidOperationException(target.Name + ": не удалось подтвердить состав оставшихся границ.");
+        // The original snapshot remains intact for rollback. Only the retained rows must survive the new assignment.
+        target.Effective = remaining;
+        target.Removed = remove.Count;
+    }
+
+    internal static void Apply(PatternJob job, int nx, int ny, bool usePart, bool useBlank, bool partTanto = false, bool blankTanto = false, bool replaceCurves = false)
     {
         job.CheckPart();
         if (job.Finished || job.UndoUncertain) throw new InvalidOperationException("Этот запуск завершён.");
@@ -3774,6 +3836,7 @@ internal static class PatternEngine
                 ends.Add(new PatternChains.Ends(src.A, src.B));
             }
             var chains = PatternChains.Build(ends, tol);
+            if (chains.Count == 0) throw new InvalidOperationException("Нет контуров для добавления в операцию.");
             log.AppendLine((direct ? "Исходных контуров: " : "Контуров в одной позиции: ") + chains.Count + ".");
             mark = job.Session.SetUndoMark(Session.MarkVisibility.Visible, "PATTERN_CURVE");
             marked = true;
@@ -3801,6 +3864,7 @@ internal static class PatternEngine
                     else defaults = available[k].CreateBoundaryMillingSet();
                     target.MaterialSide = defaults.ToolSide == BoundarySet.ToolSideTypes.OutsideOrRight
                         ? CamMaterialSide.CamMaterialSideOutRight : CamMaterialSide.CamMaterialSideInLeft;
+                    if (replaceCurves && !target.Before.Inherited) continue;
                     foreach (var row in available[k].BoundaryList.GetContents())
                     {
                         string key = Members(row);
@@ -3814,6 +3878,11 @@ internal static class PatternEngine
                 }
             }
             finally { builder.Destroy(); }
+            if (replaceCurves)
+            {
+                job.Stage = "Замена контуров из кривых";
+                foreach (var target in targets) RemoveCurveBoundaries(uf.Cambnd, op.Tag, target);
+            }
             for (int j=0; j<ny; j++)
             for (int i=0; i<nx; i++)
             {
@@ -3847,13 +3916,19 @@ internal static class PatternEngine
             job.Stage = "Повторное чтение границ";
             Verify(part, uf, op, targets, job.Plane);
             foreach (var target in targets) if (target.Enabled)
+            {
+                if (replaceCurves)
+                    log.AppendLine(target.Name + ": удалено прежних контуров из кривых " + target.Removed +
+                        (target.Before.Inherited ? ". Унаследованные границы сохранены." : "."));
                 log.AppendLine(target.Name + ": добавлено " + target.Expected.Count + ", уже назначено " + target.Reused + ", изменено положение: " + target.Revise.Count + ". Положение: " + target.Mode + ".");
+            }
             log.AppendLine("Создано копий кривых: " + copies.Count + ".");
-            if (Array.TrueForAll(targets,t => t.Expected.Count == 0 && t.Revise.Count == 0))
+            if (Array.TrueForAll(targets,t => t.Expected.Count == 0 && t.Revise.Count == 0 && t.Removed == 0))
                 job.Session.DeleteUndoMark(mark, null);
             marked = false;
             job.Finished = true;
             job.Note = (direct ? "Готово. " : "Готово. Позиций: " + ((long)nx*ny) + ". ") +
+                       (replaceCurves ? "Удалено границ: " + (targets[0].Removed+targets[1].Removed) + ". " : "") +
                        "Добавлено границ: " + (targets[0].Expected.Count+targets[1].Expected.Count) + ".";
             int revised = targets[0].Revise.Count + targets[1].Revise.Count;
             if (revised != 0) job.Note += " Обновлено контуров: " + revised + ".";

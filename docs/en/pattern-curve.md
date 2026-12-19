@@ -4,7 +4,7 @@
 
 ## Latest release
 
-**V1.07 · 2026-12-20.** In **Кривые с модели** (model curves), choose **Без массива** to assign the original curves to Part, Blank or both without points or copies. The NX **Specify Plane** selector is back. Select a planar face or plane in the model and use **Plane Dialog** for offsets.
+**V1.08 · 2026-12-20.** In **Кривые с модели** (model curves), **Удалить существующие кривые** replaces the selected operation’s curve contours in Part, Blank or both. It is off by default and works with or without a pattern. The model curves remain in the part.
 
 ## Launch
 
@@ -29,7 +29,8 @@ The journal preserves curve membership, material side, Open/Closed and the bound
 4. For **Массив по X и Y** only, enter the counts first. Each count includes the original position. **4 × 3** gives 12 positions and 11 copies of each curve. **1 × 3** needs only the origin and the next point along Y. Click **Указать начало** and follow the NX prompts for the active directions. **1 × 1** also assigns the original curves without asking for an origin.
 5. Leave the plane on automatic or click **Выбрать плоскость**. Select a planar face or a plane in the NX **Specify Plane** block. For an offset, open **Plane Dialog**, choose **At Distance** and set the distance. Confirm the plane and click **OK** in the selection window. You can reuse the last offset within this run. Cancel keeps the confirmed plane. **Авто** restores automatic selection.
 6. Check **Part Boundaries**, **Blank Boundaries** or both. Pick **ON** or **TANTO** for each checked type. Both default to **ON**. With both types enabled, the same curves are shared between Part and Blank. If the source contour is already assigned with a different position, the journal updates its position for that type.
-7. Click **Добавить в операцию** (add to operation). The setup panel closes and a separate report displays each boundary type, position and counts. Use **Копировать всё** to copy the full report.
+7. To replace existing assignments, check **Удалить существующие кривые**. The text below the checkbox shows which sets will change. Only local contours made entirely of curves are removed from the selected sets. The journal preserves model geometry, inherited contours and boundaries that include faces or edges. Choosing another operation clears the checkbox.
+8. Click **Заменить границы** (replace boundaries) to apply the change. With the checkbox off, **Добавить в операцию** (add to operation) keeps the existing contours. The setup panel closes and a separate report shows the number of contours removed and added for each selected set. Use **Копировать всё** to copy the report.
 
 ## Geometry and compatibility
 
@@ -37,6 +38,6 @@ The translation at zero-based indices `i, j` is `i × (X − origin) + j × (Y �
 
 The journal accepts work-part curves, including sketch segments. It reads boundary support from the selected operation's NX editor. PLANAR_MILL and PLANAR_PROFILING expose both Part and Blank. Some templates, including FACE_MILLING_MANUAL, expose only Blank. Each template also determines whether it accepts open boundaries.
 
-After applying, the journal reopens the editor and checks curve membership, Open/Closed, ON/TANTO and the selected manual plane. An existing matching source contour counts as already assigned. If NX rejects a boundary or loses a pre-existing boundary, the journal rolls back the run and checks the result. One **Ctrl+Z** undoes a successful addition.
+After applying, the journal reopens the editor and checks curve membership, Open/Closed, ON/TANTO and the selected manual plane. When appending, a matching source contour counts as already assigned. If NX rejects a boundary or loses a contour that should have been kept, the journal rolls back the run and checks the result. One **Ctrl+Z** undoes the entire addition or replacement.
 
 The interface requires the x64 Microsoft Edge WebView2 Runtime. The HTML and report are served from memory. The journal uses the NX-supplied loader when available and otherwise the verified loader shared with Export DXF. The WebView2 profile is shared with Export DXF. The launcher, setup panel and report remember their own sizes.

@@ -24,9 +24,10 @@ class AssignedBoundariesTests(unittest.TestCase):
             catch (Exception ex) { AssignedFixture.Say(ex.ToString()); throw; }
         }
         private static void InteractiveMain(string[] args)""")
-        append = "uf.Cambnd.AppendBndFromCurve(op.Tag,AssignedCatalog.Kinds[r],tags.Length,tags,ref w.Plane,app);"
-        self.assertEqual(src.count(append), 1)
-        src = src.replace(append, append + " AssignedFixture.AfterAppend();")
+        for append in ("uf.Cambnd.AppendBndFromCurve(op.Tag,AssignedCatalog.Kinds[r],tags.Length,tags,ref w.Plane,app);",
+                       "uf.Cambnd.AppendBndFromCurve(op.Tag, target.Kind, tags.Length, tags, ref definition, memberData);"):
+            self.assertEqual(src.count(append), 1)
+            src = src.replace(append, append + " AssignedFixture.AfterAppend();")
         start = src.index('        Type uiType = Assembly.Load("NXOpenUI")', src.index("internal abstract class NxPicker"))
         src = src[:start] + """        if (this is PatternPointPicker) { dialog = new AssignedFixture.PointDialog(title); return; }
         if (this is PlaneUI) { dialog = new AssignedFixture.PlaneDialog(title); return; }

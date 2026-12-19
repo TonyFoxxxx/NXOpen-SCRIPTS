@@ -157,6 +157,44 @@ internal static class AssignedFixture
         Check(AssignedCatalog.Read(j).Rows.Count==0,"undo direct");
         Say("PASS direct assignment, offset and repeat, undo and no extra curves.");
     }
+    private static void TestReplace(Part p,string op){
+        var s=Session.GetSession();
+        var start=s.SetUndoMark(Session.MarkVisibility.Visible,"replace fixture");
+        var a=p.Curves.CreateArc(new Point3d(2,3,11.33),new Vector3d(1,0,0),new Vector3d(0,1,0),1,0,2*Math.PI);
+        var b=p.Curves.CreateArc(new Point3d(8,3,11.33),new Vector3d(1,0,0),new Vector3d(0,1,0),1,0,2*Math.PI);
+        var c=p.Curves.CreateArc(new Point3d(14,3,11.33),new Vector3d(1,0,0),new Vector3d(0,1,0),1,0,2*Math.PI);
+        int curves=Curves(p),ops=Operations(p);
+        var seed=Job(op);seed.Sources.Add(a);
+        PatternEngine.Apply(seed,1,1,true,true);
+        var append=Job(op);append.Sources.Add(b);
+        PatternEngine.Apply(append,1,1,true,true);
+        var prior=AssignedCatalog.Read(append);
+        Check(prior.Rows.Count==4,"normal mode must append");
+        for(int r=0;r<2;r++){
+            var j=Job(op);j.Sources.Add(b);Array.Clear(j.Points,0,3);
+            PatternEngine.Apply(j,1,1,r==0,r==1,true,true,true);
+            var after=AssignedCatalog.Read(j);
+            Check(after.Before[1-r].SameAs(prior.Before[1-r]) && after.Rows.Count==3,"only selected destination");
+            Check(after.Rows.Exists(x=>x.Role==r && x.Tanto && x.Raw.Tags[0]==b.Tag) && j.Note.Contains("Удалено границ: 2."),"reselect an old curve");
+            Check(Curves(p)==curves && j.Uf.Obj.AskStatus(a.Tag)==UFConstants.UF_OBJ_ALIVE,"original geometry retained");
+            bool recycled,unavailable;s.UndoLastNVisibleMarks(1,out recycled,out unavailable);
+            Check(!unavailable && Curves(p)==curves,"one undo");prior.CheckCurrent(j);
+        }
+        var grid=Job(op);grid.Sources.Add(c);
+        grid.Plane=new PlanarBoundaryPlane(p,grid.Uf,new Point3d(0,0,11.33),new Vector3d(0,0,-1));
+        Remaining=3;bool interrupted=false;
+        try{PatternEngine.Apply(grid,2,2,true,true,true,false,true);}
+        catch(InvalidOperationException e){interrupted=e.Message=="Injected append interruption";}
+        Check(interrupted && !grid.UndoUncertain && !grid.Finished && Curves(p)==curves,"replacement rollback");
+        prior.CheckCurrent(grid);
+        PatternEngine.Apply(grid,2,2,true,true,true,false,true);
+        var result=AssignedCatalog.Read(grid);
+        Check(result.Rows.Count==8 && Curves(p)==curves+3 && Operations(p)==ops,"replace both with shared grid");
+        Check(result.Rows.TrueForAll(row=>row.Tanto==(row.Role==0) && grid.Plane.SamePlane(row.Raw.Definition) &&
+            row.Raw.Tags[0]!=a.Tag && row.Raw.Tags[0]!=b.Tag),"old assignments removed, new plane and positions verified");
+        s.UndoToMark(start,null);s.DeleteUndoMark(start,null);
+        Say("PASS curve replacement in one or both roles, shared grid, original geometry, single undo and rollback.");
+    }
     internal static void Run(){
         var s=Session.GetSession();PartLoadStatus load;
         var p=(Part)s.Parts.OpenBaseDisplay(Path.Combine(Environment.GetEnvironmentVariable("PC_QA"),"sample.prt"),out load);load.Dispose();
@@ -164,6 +202,7 @@ internal static class AssignedFixture
         string op="PLANAR_PROFILING";var job=Job(op);
         TestPointPicking(Job(op),p);
         TestDirect(p,op);
+        TestReplace(p,op);
         var line=p.Curves.CreateLine(new Point3d(214,0,11.33),new Point3d(216,0,11.33));line.SetName("Engraving S");
         job.Sources.Add(line);job.Plane=new PlanarBoundaryPlane(p,uf,new Point3d(108,-108,11.33),new Vector3d(0,0,-1));
         PatternEngine.Apply(job,1,1,true,false,false,false);
@@ -216,6 +255,12 @@ internal static class AssignedFixture
         check=AssignedCatalog.Read(faceJob);
         Check(check.Rows.Count==2&&check.Rows.TrueForAll(row=>row.Raw.Members[0].has_stock==1&&Math.Abs(row.Raw.Members[0].stock-.12)<1e-6),"model edge and custom stock");
         Say("PASS work-part edge and member stock copied.");
+        var replace=Job("PLANAR_MILL");replace.Sources.Add(circle);
+        PatternEngine.Apply(replace,1,1,true,false,false,false,true);
+        var mixed=AssignedCatalog.Read(replace).Rows;
+        Check(mixed.Count==2 && mixed.Exists(row=>row.Raw.Tags[0]==circle.Tag) &&
+              mixed.Exists(row=>row.Raw.Tags[0]==edges[0] && row.Raw.Members[0].has_stock==1 &&
+                Math.Abs(row.Raw.Members[0].stock-.12)<1e-6),"preserve edge and member stock during replacement");
         Say("ALL CHECKS PASSED");
     }
 }
