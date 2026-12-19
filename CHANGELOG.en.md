@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-20 — PATTERN_CURVE V1.09
+
+In **Кривые с модели** (model curves), the counts next to **Part Boundaries** and **Blank Boundaries** show how many contours the selected operation already has. They update when you switch operations so you can decide whether to replace existing contours. [Guide](docs/en/pattern-curve.md#latest-release).
+
 ## 2026-12-20 — NX_Spiral_Pocket V1.09
 
 In NX 2606, run the journal once in **Manufacturing**, choose **Да** (Yes) and restart NX. You can then create **SPIRAL_POCKET** from **Create Operation → QM_SPIRAL** in future sessions. Run the journal again and choose **Нет** (No) to turn this off. [Guide](docs/en/spiral-pocket.md#latest-release).

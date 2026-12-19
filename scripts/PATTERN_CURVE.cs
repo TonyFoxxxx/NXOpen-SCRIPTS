@@ -1,5 +1,5 @@
 // PATTERN_CURVE — добавление кривых и создание массива границ CAM.
-// SCRIPT_VERSION: V1.08
+// SCRIPT_VERSION: V1.09
 // Рабочее имя: PATTERN_CURVE.cs. Siemens NX / Designcenter, Windows x64.
 
 using System;
@@ -19,7 +19,7 @@ using V = PatternChains.V;
 
 public class PATTERN_CURVE
 {
-    private const string SCRIPT_VERSION = "V1.08";
+    private const string SCRIPT_VERSION = "V1.09";
     internal static readonly string Title = "PATTERN_CURVE — " + SCRIPT_VERSION + " — " +
         Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
 
@@ -88,7 +88,7 @@ public class PATTERN_CURVE
             Page=mode;
             if(!jobs.TryGetValue(mode,out job)){
                 job=new PatternJob();jobs.Add(mode,job);
-            }
+            }else if(mode=="curves"&&job.Selected>=0)job.ChooseOperation(job.Selected);
             job.CheckPart();
             job.OperationNames();
             Refresh();
@@ -158,6 +158,7 @@ public class PATTERN_CURVE
                 b.Append(",\"operations\":[");
                 var names=job.OperationNames();for(int i=0;i<names.Count;i++){if(i>0)b.Append(',');b.Append(J(names[i]));}
                 b.Append("],\"selected\":").Append(job.Selected).Append(",\"rev\":").Append(Page=="boundaries"?sourceRevision:0).Append(",\"roles\":[").Append(job.HasPart?"true":"false").Append(',').Append(job.HasBlank?"true":"false").Append(']');
+                if(Page=="curves")b.Append(",\"existing\":[").Append(Count(job.PartCount)).Append(',').Append(Count(job.BlankCount)).Append(']');
                 b.Append(",\"geometry\":").Append(job.Sources.Count).Append(",\"plane\":").Append(J(job.Plane==null?"":job.Plane.Description)).Append(",\"points\":[");
                 for(int i=0;i<3;i++){if(i>0)b.Append(',');var p=job.Points[i];if(p.HasValue)b.Append('[').Append(F(p.Value.X)).Append(',').Append(F(p.Value.Y)).Append(',').Append(F(p.Value.Z)).Append(']');else b.Append("null");}
                 b.Append("],\"rows\":[");
@@ -171,6 +172,7 @@ public class PATTERN_CURVE
             }
             return b.Append('}').ToString();
         }
+        private static string Count(int? n){return n.HasValue?n.Value.ToString(CultureInfo.InvariantCulture):"null";}
         private static string F(double n){return n.ToString("R",CultureInfo.InvariantCulture);}
     }
 
@@ -976,6 +978,8 @@ input:disabled{ opacity: .55; cursor: default; }
 .total{ margin-left: auto; font-size: .83rem; color: var(--accent2); font-weight: 600; font-variant-numeric: tabular-nums; }
 .coord-rows{ margin-top: 7px; padding-top: 3px; border-top: 1px solid var(--fine); }
 .dest-row{ justify-content: space-between; }
+.dest-row .boundary-count{ margin-left: 0; flex: none; min-width: 1.6rem; text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.boundary-count.has-rows{ color: var(--accent2); background: var(--lav); border-color: var(--lavline); }
 .route-note{ margin: 6px 0 0; line-height: 1.45; }
 .replace-curves{ border-top: 1px solid var(--fine); padding-top: 10px; margin-top: 4px; align-items: flex-start; }
 .replace-curves input{ margin-top: 1px; }
@@ -1377,6 +1381,12 @@ function counts(p){
   const points=s.page==='boundaries'?'<div class=""coord-rows"">'+s.points.map((v,i)=>'<div class=""point-row""><span class=""point-name"">'+axis[i]+'</span>'+checkMark(!!v)+'<span class=""point-val"">'+point(v)+'</span>'+button('point-'+i,v?'Изменить':'Указать','pick-btn smallbtn','aria-label=""'+axis[i]+'""')+'</div>').join('')+'</div>':'';
   return section(heading('Количество с учётом исходной позиции'),'<div class=""counts"">'+inputs+'<span class=""total"" id=""total""></span></div>'+points);
 }
+function boundaryCount(r){
+  const n=s.existing[r],value=Number.isInteger(n)?number.format(n):'—';
+  const hint=s.selected<0?'Выберите операцию':!s.roles[r]?'Набор недоступен в этой операции':
+    n===null?'NX не вернул количество границ':'Границ в '+roles[r]+' до применения: '+value;
+  return '<span class=""mode-tag boundary-count'+(n>0?' has-rows':'')+'"" title=""'+hint+'"" aria-label=""'+hint+'"">'+value+'</span>';
+}
 function destination(p){
   const curves=s.page==='curves',active=targets(p);
   const route=curves?'':boxSelect('route-mode','Назначение границ',[['inherit','Как в операции'],['custom','Выбрать вручную']],p.auto?'inherit':'custom',true);
@@ -1384,7 +1394,9 @@ function destination(p){
     (s.plane?button('auto-plane','Авто','pick-btn smallbtn'):'')+button('plane','Выбрать плоскость','pick-btn smallbtn')+'</div>':'';
   roles.forEach((role,r)=>{
     if(p.auto&&!active[r])return;
-    const off=!s.roles[r]||!active[r],label=p.auto?'<span class=""role-label"">'+role+' Boundaries</span>':'<label class=""checkrow""><input type=""checkbox"" data-dest=""'+r+'""'+flag(active[r],'checked')+flag(!s.roles[r],'disabled')+'>'+role+' Boundaries</label>';
+    const off=!s.roles[r]||!active[r],label=p.auto?'<span class=""role-label"">'+role+' Boundaries</span>':
+      '<label class=""checkrow""><input type=""checkbox"" data-dest=""'+r+'""'+flag(active[r],'checked')+flag(!s.roles[r],'disabled')+'>'+
+      '<span>'+role+' Boundaries</span>'+(curves?boundaryCount(r):'')+'</label>';
     const pos=curves?'<div class=""position-pair rulekeys"" role=""group"" aria-label=""Положение '+role+'"">'+['ON','TANTO'].map(k=>button('pos-'+r+'-'+k,k,'','aria-pressed=""'+(p.modes[r]===k)+'""'+flag(off,'disabled'))).join('')+'</div>':
       boxSelect('mode-'+r,'Положение контура '+role,[['source','Из контура'],['ON','ON'],['TANTO','TANTO']],p.modes[r],true,off);
     rows+='<div class=""dest-row"">'+label+pos+'</div>';
@@ -3324,6 +3336,7 @@ internal sealed class PatternJob
     internal PlanarBoundaryPlane Plane;
     internal int Selected = -1;
     internal bool HasPart, HasBlank, Finished, UndoUncertain;
+    internal int? PartCount, BlankCount;
     internal string Stage = "Выбор операции", Note = "", Report = "";
 
     internal PatternJob()
@@ -3357,11 +3370,16 @@ internal sealed class PatternJob
         if (index < 0 || index >= knownOperations.Count) throw new ArgumentOutOfRangeException("index");
         Selected = index;
         HasPart = HasBlank = false;
+        PartCount = BlankCount = null;
         var builder = Part.CAMSetup.CAMOperationCollection.CreateBuilder(knownOperations[index]);
         try
         {
-            HasPart = PatternEngine.BoundaryFor(builder, true) != null;
-            HasBlank = PatternEngine.BoundaryFor(builder, false) != null;
+            var part = PatternEngine.BoundaryFor(builder, true);
+            var blank = PatternEngine.BoundaryFor(builder, false);
+            HasPart = part != null;
+            HasBlank = blank != null;
+            if (HasPart) PartCount = PatternEngine.BoundaryCount(Uf.Cambnd, SelectedOperation, CamGeomType.CamPart, part);
+            if (HasBlank) BlankCount = PatternEngine.BoundaryCount(Uf.Cambnd, SelectedOperation, CamGeomType.CamBlank, blank);
             Note = HasPart || HasBlank ? "" : "В этой операции NX не предоставляет Part Boundaries или Blank Boundaries. Выберите другую операцию.";
         }
         finally { builder.Destroy(); }
@@ -3576,14 +3594,58 @@ internal static class PatternEngine
         internal CamMaterialSide MaterialSide;
     }
 
+    private static IEnumerable<Tag> GeometryParents(Operation op)
+    {
+        var visited = new HashSet<Tag>();
+        for (NCGroup parent = op.GetParent(CAMSetup.View.Geometry); parent != null && visited.Add(parent.Tag); parent = parent.GetParent())
+            yield return parent.Tag;
+    }
+
+    // Count contours, not their member curves. Do not read every member or its cutting data just to draw a badge.
+    private static int? LocalCount(UFCambnd api, Tag owner, CamGeomType kind)
+    {
+        int count; IntPtr[] handles;
+        api.AskBoundaries(owner, kind, out count, out handles);
+        if (count > 0) return count;
+        bool inherited;
+        api.IsInherited(owner, kind, out inherited);
+        return inherited ? (int?)null : 0;
+    }
+
+    internal static int? BoundaryCount(UFCambnd api, Operation op, CamGeomType kind, Boundary editor)
+    {
+        try
+        {
+            int? count = LocalCount(api, op.Tag, kind);
+            if (count.HasValue) return count;
+            foreach (Tag parent in GeometryParents(op))
+            {
+                count = LocalCount(api, parent, kind);
+                if (count.HasValue) return count;
+            }
+            return 0;
+        }
+        catch (NXException)
+        {
+            // Some editors (e.g. PLANAR_TEXT) have no UF list. Their initial empty row is a placeholder.
+            try
+            {
+                int count = 0;
+                foreach (var row in editor.BoundaryList.GetContents())
+                    if (row.BoundaryMemberList.Length > 0 || row.PointList.Size > 0 || row.SelectObject.Value != null) ++count;
+                return count;
+            }
+            catch (NXException) { return null; }
+        }
+    }
+
     private static PatternSnapshot.Saved Effective(UFSession uf, Operation op, Target target)
     {
         var local = target.Before;
         if (!local.Inherited || local.Boundaries.Count != 0) return local;
-        var visited = new HashSet<Tag>();
-        for (NCGroup parent = op.GetParent(CAMSetup.View.Geometry); parent != null && visited.Add(parent.Tag); parent = parent.GetParent())
+        foreach (Tag parent in GeometryParents(op))
         {
-            var saved = PatternSnapshot.Read(uf.Cambnd, parent.Tag, target.Kind);
+            var saved = PatternSnapshot.Read(uf.Cambnd, parent, target.Kind);
             if (saved.Boundaries.Count > 0) return saved;
             if (!saved.Inherited) break;
         }

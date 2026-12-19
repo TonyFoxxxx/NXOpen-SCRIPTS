@@ -4,7 +4,7 @@
 
 ## Latest release
 
-**V1.08 · 2026-12-20.** In **Кривые с модели** (model curves), **Удалить существующие кривые** replaces the selected operation’s curve contours in Part, Blank or both. It is off by default and works with or without a pattern. The model curves remain in the part.
+**V1.09 · 2026-12-20.** In **Кривые с модели** (model curves), the counts next to **Part Boundaries** and **Blank Boundaries** show how many contours the selected operation already has. They update when you switch operations so you can decide whether to replace existing contours.
 
 ## Launch
 
@@ -29,6 +29,9 @@ The journal preserves curve membership, material side, Open/Closed and the bound
 4. For **Массив по X и Y** only, enter the counts first. Each count includes the original position. **4 × 3** gives 12 positions and 11 copies of each curve. **1 × 3** needs only the origin and the next point along Y. Click **Указать начало** and follow the NX prompts for the active directions. **1 × 1** also assigns the original curves without asking for an origin.
 5. Leave the plane on automatic or click **Выбрать плоскость**. Select a planar face or a plane in the NX **Specify Plane** block. For an offset, open **Plane Dialog**, choose **At Distance** and set the distance. Confirm the plane and click **OK** in the selection window. You can reuse the last offset within this run. Cancel keeps the confirmed plane. **Авто** restores automatic selection.
 6. Check **Part Boundaries**, **Blank Boundaries** or both. Pick **ON** or **TANTO** for each checked type. Both default to **ON**. With both types enabled, the same curves are shared between Part and Blank. If the source contour is already assigned with a different position, the journal updates its position for that type.
+
+   The counts show existing boundaries before applying changes, with or without a pattern. A contour containing three curves counts as one. **0** means the set is empty. **—** means no operation is selected, the set is unavailable or NX could not provide the count. The totals include inherited contours and those containing edges or faces, which replacement preserves.
+
 7. To replace existing assignments, check **Удалить существующие кривые**. The text below the checkbox shows which sets will change. Only local contours made entirely of curves are removed from the selected sets. The journal preserves model geometry, inherited contours and boundaries that include faces or edges. Choosing another operation clears the checkbox.
 8. Click **Заменить границы** (replace boundaries) to apply the change. With the checkbox off, **Добавить в операцию** (add to operation) keeps the existing contours. The setup panel closes and a separate report shows the number of contours removed and added for each selected set. Use **Копировать всё** to copy the report.
 

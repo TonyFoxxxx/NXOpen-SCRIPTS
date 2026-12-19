@@ -22,7 +22,7 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 | [PlanarCHIK.cs](scripts/PlanarCHIK.cs) | V1.01 | Set Tool Position On for selected PLANAR_MILL boundaries and optionally apply a shared Stock value. | [All features](docs/en/planarchik.md) |
 | [NX_Planar_Add_Curves.cs](scripts/NX_Planar_Add_Curves.cs) | V1.12 | One boundary per curve in Part and/or Blank, ON/TANTO, plane offsets and a live theme and colour picker. | [All features](docs/en/planar-add-curves.md) |
 | [NX_Spiral_Pocket.cs](scripts/NX_Spiral_Pocket.cs) | V1.09 | Spiral pocket milling with optional automatic loading in NX 2606. Requires NX Open Author. Test release. | [All features](docs/en/spiral-pocket.md) |
-| [PATTERN_CURVE.cs](scripts/PATTERN_CURVE.cs) | V1.08 | Add or replace curve contours in Part and Blank and create patterns within one CAM operation. | [All features](docs/en/pattern-curve.md) |
+| [PATTERN_CURVE.cs](scripts/PATTERN_CURVE.cs) | V1.09 | Add or replace curve contours in Part and Blank and create patterns within one CAM operation. | [All features](docs/en/pattern-curve.md) |
 | [NX_PlanarMill_Select_Curves.cs](scripts/NX_PlanarMill_Select_Curves.cs) | V1.25 | Engraving centerlines and D/2 dots for an existing or new PLANAR_MILL. | [Full guide](docs/en/planar-mill-curves.md) |
 | [NX_Engraving_Operation_Diagnostic.cs](scripts/NX_Engraving_Operation_Diagnostic.cs) | V1.01 | Engraving-operation settings snapshot with a text report and JSON export. | [All features](docs/en/engraving-operation-diagnostic.md) |
 | [NX_GOST_Smooth_Text.cs](scripts/NX_GOST_Smooth_Text.cs) | V1.01 | Create single-stroke GOST A text from lines and smooth splines using an external FON. | [All features](docs/en/gost-smooth-text.md) |
@@ -41,7 +41,11 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 
 Each guide covers features, use, settings, output files and limitations. See the [changelog](CHANGELOG.en.md) for release history.
 
-### Latest update — NX_Spiral_Pocket V1.09 · 2026-12-20
+### Latest update — PATTERN_CURVE V1.09 · 2026-12-20
+
+In **Кривые с модели** (model curves), the counts next to **Part Boundaries** and **Blank Boundaries** show how many contours the selected operation already has. They update when you switch operations so you can decide whether to replace existing contours. [Guide](docs/en/pattern-curve.md#latest-release).
+
+### Also released — NX_Spiral_Pocket V1.09 · 2026-12-20
 
 In NX 2606, run the journal once in **Manufacturing**, choose **Да** (Yes) and restart NX. You can then create **SPIRAL_POCKET** from **Create Operation → QM_SPIRAL** in future sessions. Run the journal again and choose **Нет** (No) to turn this off. [Guide](docs/en/spiral-pocket.md#latest-release).
 

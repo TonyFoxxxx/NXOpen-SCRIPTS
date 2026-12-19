@@ -157,6 +157,29 @@ internal static class AssignedFixture
         Check(AssignedCatalog.Read(j).Rows.Count==0,"undo direct");
         Say("PASS direct assignment, offset and repeat, undo and no extra curves.");
     }
+    private static void TestCounts(Part p,string op){
+        var j=Job(op);
+        Check(j.PartCount==0 && j.BlankCount==0,"empty sets must ignore the editor placeholder");
+        var start=j.Session.SetUndoMark(Session.MarkVisibility.Visible,"counts fixture");
+        j.Sources.Add(p.Curves.CreateLine(new Point3d(2,0,11.33),new Point3d(3,0,11.33)));
+        j.Sources.Add(p.Curves.CreateLine(new Point3d(3,0,11.33),new Point3d(3,2,11.33)));
+        j.Sources.Add(p.Curves.CreateLine(new Point3d(3,2,11.33),new Point3d(4,2,11.33)));
+        PatternEngine.Apply(j,3,1,true,false);
+        var saved=AssignedCatalog.Read(j);
+        Check(saved.Rows.Count==3 && saved.Rows.TrueForAll(row=>row.Raw.Tags.Length==3),"three contours of three curves");
+        var view=Job(op);
+        Check(view.PartCount==3 && view.BlankCount==0,"count contours independent of member count");
+        int original=view.Selected;
+        view.ChooseOperation(view.Operations.FindIndex(o=>o.Name=="PLANAR_MILL"));
+        Check(view.PartCount==0 && view.BlankCount==0,"reset on operation change");
+        view.ChooseOperation(original);
+        Check(view.PartCount==3 && view.BlankCount==0,"read again on return");
+        saved.CheckCurrent(view);
+        j.Session.UndoToMark(start,null);j.Session.DeleteUndoMark(start,null);
+        view.ChooseOperation(original);
+        Check(view.PartCount==0 && view.BlankCount==0,"re-read empty operation after undo");
+        Say("PASS existing boundary counts, multi-curve contours, switching operations and undo.");
+    }
     private static void TestReplace(Part p,string op){
         var s=Session.GetSession();
         var start=s.SetUndoMark(Session.MarkVisibility.Visible,"replace fixture");
@@ -174,6 +197,8 @@ internal static class AssignedFixture
             var j=Job(op);j.Sources.Add(b);Array.Clear(j.Points,0,3);
             PatternEngine.Apply(j,1,1,r==0,r==1,true,true,true);
             var after=AssignedCatalog.Read(j);
+            var current=Job(op);
+            Check(current.PartCount==(r==0?1:2) && current.BlankCount==(r==1?1:2),"independent counts after replacement");
             Check(after.Before[1-r].SameAs(prior.Before[1-r]) && after.Rows.Count==3,"only selected destination");
             Check(after.Rows.Exists(x=>x.Role==r && x.Tanto && x.Raw.Tags[0]==b.Tag) && j.Note.Contains("Удалено границ: 2."),"reselect an old curve");
             Check(Curves(p)==curves && j.Uf.Obj.AskStatus(a.Tag)==UFConstants.UF_OBJ_ALIVE,"original geometry retained");
@@ -202,6 +227,7 @@ internal static class AssignedFixture
         string op="PLANAR_PROFILING";var job=Job(op);
         TestPointPicking(Job(op),p);
         TestDirect(p,op);
+        TestCounts(p,op);
         TestReplace(p,op);
         var line=p.Curves.CreateLine(new Point3d(214,0,11.33),new Point3d(216,0,11.33));line.SetName("Engraving S");
         job.Sources.Add(line);job.Plane=new PlanarBoundaryPlane(p,uf,new Point3d(108,-108,11.33),new Vector3d(0,0,-1));
@@ -211,6 +237,7 @@ internal static class AssignedFixture
         int curves=Curves(p),ops=Operations(p);var begin=s.SetUndoMark(Session.MarkVisibility.Visible,"100 test");
         try{AssignedPattern.Apply(again,cat,new[]{0},10,10,true,new[]{false,false},new[]{-1,-1});}finally{Say(again.Report);}
         var check=AssignedCatalog.Read(again);Check(check.Rows.Count==100 && Curves(p)==curves+99 && Operations(p)==ops,"100 positions, 99 curves, same operations");
+        var full=Job(op);Check(full.PartCount==100 && full.BlankCount==0,"100 existing Part contours");
         foreach(var src in check.Rows)Check(src.Problem==null && src.Role==0 && !src.Closed && !src.Tanto && src.Raw.Definition.plane_type==0 && src.Raw.Definition.matrix[8]<-.999,"Shape/ON/down");
         s.UndoToMark(begin,null);s.DeleteUndoMark(begin,null);
         Check(Curves(p)==curves && AssignedCatalog.Read(again).Rows.Count==1,"Undo restored grid");

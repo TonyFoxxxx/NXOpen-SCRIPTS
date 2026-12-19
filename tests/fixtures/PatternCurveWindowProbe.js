@@ -17,11 +17,25 @@
           panel.scrollWidth<=panel.clientWidth,'launcher overflow '+innerWidth+'x'+innerHeight);
   }
   async function directCurves(){
+    function checkCounts(...expected){
+      for(const [r,value] of expected.entries()){
+        const label=document.querySelector('[data-dest="'+r+'"]').closest('label');
+        const badge=label.querySelector('.boundary-count'),row=label.closest('.dest-row');
+        check(badge.textContent.replace(/\s/g,'')===value && badge.classList.contains('has-rows')===(Number(value)>0),'existing contours '+r+' = '+value);
+        check(badge.offsetWidth>0 && row.scrollWidth<=row.clientWidth+1 &&
+          badge.getBoundingClientRect().right<row.querySelector('.position-pair').getBoundingClientRect().left,'count layout '+r);
+      }
+    }
+    async function choose(index){
+      const op=$('operation');op.value=String(index);op.dispatchEvent(new Event('change',{bubbles:true}));
+      await waitFor(()=>!busy && s.selected===index);
+    }
     function count(i,value){
       const input=$('count-'+i);
       input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));
     }
     check($('count-0') && $('apply').disabled,'array by default');
+    checkCounts('31','0');
     const replace=()=>$('replace-curves'),scope=()=>document.querySelector('.replace-curves small').textContent;
     check(!replace().checked && scope().includes('Только из Part.'),'append by default');
     count(0,'10');count(1,'');
@@ -32,6 +46,7 @@
     replace().click();
     document.querySelector('[data-dest="0"]').click();
     check($('apply').disabled && replace().disabled && !replace().checked,'no destination resets replacement');
+    checkCounts('31','0');
     document.querySelector('[data-dest="1"]').click();
     check(!$('apply').disabled && !replace().disabled && scope().includes('Только из Blank.'),'blank only');
     document.querySelector('[data-dest="0"]').click();click('pos-1-TANTO');
@@ -41,14 +56,17 @@
     check(!s.notice,'direct payload '+s.notice);
     replace().click();
     check(replace().checked && scope().includes('Part и Blank') && $('apply').textContent==='Заменить границы','replace both');
+    checkCounts('31','0');
     click('apply');await waitFor(()=>!busy);
     check(!s.notice && replace().checked,'replace payload '+s.notice);
     click('auto-plane');await waitFor(()=>!busy && !s.plane);
     click('curve-array');
     check(replace().checked,'also available for grids');
-    const op=$('operation');op.value='1';op.dispatchEvent(new Event('change',{bubbles:true}));
-    await waitFor(()=>!busy && s.selected===1);
+    await choose(1);checkCounts('0','100');
     check(!replace().checked && $('apply').textContent==='Добавить в операцию','new operation resets replacement');
+    await choose(2);checkCounts('—','3100');
+    check(document.querySelector('[data-dest="0"]').disabled && scope().includes('Только из Blank.'),'unsupported Part');
+    await choose(0);checkCounts('31','0');
     check($('count-0').value==='10' && $('count-1').value==='' && $('apply').disabled,'restore array inputs');
     count(0,'1');count(1,'1');check(!$('apply').disabled,'1x1 needs no points');
     count(0,'2');count(1,'2');check($('apply').disabled,'array needs points');

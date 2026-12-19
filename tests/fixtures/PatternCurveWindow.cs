@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 // The Windows runner supplies the real WebView2. Only the CAM selections are supplied by the fixture.
 public partial class PATTERN_CURVE
 {
-    private const string SCRIPT_VERSION="V1.08";
+    private const string SCRIPT_VERSION="V1.09";
     private const string Title="PATTERN_CURVE — " + SCRIPT_VERSION + " — WebView2 fixture";
     private sealed class Session { }
     private static IntPtr owner;
@@ -47,7 +47,7 @@ public partial class PATTERN_CURVE
         internal void Action(string action,string data)
         {
             Notice="";
-            if(action=="enter"){Page=data;for(int i=0;i<3;i++)coords[i]="null";return;}
+            if(action=="enter"){Page=data;selected=0;for(int i=0;i<3;i++)coords[i]="null";return;}
             if(action=="home"){Page="menu";return;}
             if(action=="operation"){selected=int.Parse(data);return;}
             if(action=="curves"){
@@ -84,7 +84,9 @@ public partial class PATTERN_CURVE
             string rows=Page=="boundaries"?
                 "[{\"id\":0,\"ordinal\":1,\"role\":0,\"count\":1,\"closed\":false,\"mode\":\"ON\",\"label\":\"Engraving\",\"problem\":\"\"},"+
                 "{\"id\":1,\"ordinal\":1,\"role\":1,\"count\":1,\"closed\":false,\"mode\":\"ON\",\"label\":\"Engraving\",\"problem\":\"\"}]":"[]";
-            return "{\"page\":"+J(Page)+",\"notice\":"+J(Notice)+",\"rev\":1,\"operations\":[\"ENGRAVE\",\"FASKA\"],\"selected\":"+selected+",\"roles\":[true,true],\"points\":["+String.Join(",",coords)+"],\"geometry\":"+(picked?1:0)+",\"plane\":"+J(plane)+",\"rows\":"+rows+"}";
+            string counts=selected==0?"[31,0]":selected==1?"[0,100]":"[null,3100]";
+            string roles=selected==2?"[false,true]":"[true,true]";
+            return "{\"page\":"+J(Page)+",\"notice\":"+J(Notice)+",\"rev\":1,\"operations\":[\"ENGRAVE\",\"FASKA\",\"FACE_MILLING_MANUAL\"],\"selected\":"+selected+",\"roles\":"+roles+",\"existing\":"+counts+",\"points\":["+String.Join(",",coords)+"],\"geometry\":"+(picked?1:0)+",\"plane\":"+J(plane)+",\"rows\":"+rows+"}";
         }
     }
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]private static extern IntPtr FindWindowW(string cls,string name);

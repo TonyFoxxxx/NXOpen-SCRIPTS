@@ -98,9 +98,9 @@
       "id": "PATTERN_CURVE",
       "name": "PATTERN_CURVE",
       "file": "PATTERN_CURVE.cs",
-      "version": "V1.08",
+      "version": "V1.09",
       "path": "scripts/PATTERN_CURVE.cs",
-      "sha256": "5fafebb65653926af9c3a14258fd03bde41887dc93d6922965cc27b43563c20b",
+      "sha256": "fdcc2ec385bb0af4b7a88ec276dfdc6732c4ea405a84ddd237820f03f9b32767",
       "description": "Добавление и замена контуров из кривых в Part и Blank, создание массива в одной CAM-операции.",
       "release_date": "2026-12-20"
     },
