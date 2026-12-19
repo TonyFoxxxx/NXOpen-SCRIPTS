@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-19 — NX_Spiral_Pocket V1
+
+Test release for NX 2606. Select a pocket floor to calculate an Archimedean spiral, a rectangular spiral or passes around islands. Choose a helical, ramp or plunge entry and pick its location or use automatic placement. The XY preview shows the path before a locked CAM operation is created. [Guide](docs/en/spiral-pocket.md#latest-release).
+
 ## 2026-12-13 — PATTERN_CURVE V1.06
 
 The start window now has a taller title bar with even spacing above and below the icon and close button. Both choices fit when you shrink the window.

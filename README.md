@@ -21,6 +21,7 @@
 | [NX_Clean_Operation_Names.cs](scripts/NX_Clean_Operation_Names.cs) | V1 | Очистка служебных хвостов и нумерации в именах всех операций с сохранением Z. | [Все функции](docs/clean-operation-names.md) |
 | [PlanarCHIK.cs](scripts/PlanarCHIK.cs) | V1.01 | Tool Position On для границ выбранных PLANAR_MILL и единый припуск Stock по запросу. | [Все функции](docs/planarchik.md) |
 | [NX_Planar_Add_Curves.cs](scripts/NX_Planar_Add_Curves.cs) | V1.12 | По одной границе на кривую в Part и/или Blank, ON/TANTO, плоскость со смещением и живая палитра подсветки. | [Все функции](docs/planar-add-curves.md) |
+| [NX_Spiral_Pocket.cs](scripts/NX_Spiral_Pocket.cs) | V1 | Спиральная обработка плоских карманов с обходом островков, скруглениями в XY и выбором врезания. Тестовая версия. | [Все функции](docs/spiral-pocket.md) |
 | [PATTERN_CURVE.cs](scripts/PATTERN_CURVE.cs) | V1.06 | Массив кривых с модели или назначенных границ Part и Blank внутри одной CAM-операции. | [Все функции](docs/pattern-curve.md) |
 | [NX_PlanarMill_Select_Curves.cs](scripts/NX_PlanarMill_Select_Curves.cs) | V1.25 | Оси гравировки и точки D/2 для выбранной или новой PLANAR_MILL. | [Все функции](docs/planar-mill-curves.md) |
 | [NX_Engraving_Operation_Diagnostic.cs](scripts/NX_Engraving_Operation_Diagnostic.cs) | V1.01 | Снимок параметров операции гравировки, отчёт и JSON для диагностики. | [Все функции](docs/engraving-operation-diagnostic.md) |
@@ -40,7 +41,11 @@
 
 По ссылке **«Все функции»** доступны возможности скрипта, порядок запуска, настройки, создаваемые файлы и ограничения. Изменения между версиями перечислены в [CHANGELOG.md](CHANGELOG.md).
 
-### Последнее обновление — PATTERN_CURVE V1.06 · 13.12.2026
+### Последнее обновление — NX_Spiral_Pocket V1 · 19.12.2026
+
+Тестовая версия для NX 2606. По грани дна строится спираль Архимеда, прямоугольная спираль или проходы с обходом островков. Доступно винтовое, наклонное и вертикальное врезание с ручным или автоматическим выбором места. Перед созданием CAM-операции с фиксированной траекторией можно посмотреть путь в XY. [Руководство](docs/spiral-pocket.md#изменения-последней-версии).
+
+### Также опубликовано — PATTERN_CURVE V1.06 · 13.12.2026
 
 В стартовом окне «Что скопировать?» увеличили высоту шапки. У значка и кнопки закрытия теперь одинаковые отступы сверху и снизу. Оба варианта выбора видны даже при минимальном размере окна. [Руководство](docs/pattern-curve.md#изменения-последней-версии).
 
