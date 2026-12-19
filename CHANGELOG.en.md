@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-20 — NX_Spiral_Pocket V1.05
+
+**SPIRAL_POCKET** accepts automatic and user-defined boundary planes parallel to MCS XY. **Specify Floor** sets the bottom independently. In NX keep **Follow Part** and **Floor Only**. Select **Spiral Pocket · Авто** in the spiral editor. Restart NX, run the updated journal and reuse the V1.04 operation. [Guide](docs/en/spiral-pocket.md#latest-release).
+
 ## 2026-12-20 — NX_Spiral_Pocket V1.04
 
 Define the pocket and islands in **Part Boundaries** inside `SPIRAL_POCKET` and set the bottom using **Floor**. The first **Generate** opens spiral settings. Regeneration preserves NX system events. You can enter X and Y for the entry point. When upgrading from V1.03, restart NX and create a new operation. [Guide](docs/en/spiral-pocket.md#latest-release).
