@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-19 — NX_Spiral_Pocket V1.01
+
+New operations use 0.001 mm each for inside and outside tolerances. The journal verifies both after writing the path. This reduces the error when a postprocessor converts arcs to line segments. Recreate existing V1 operations to apply the fix. [Guide](docs/en/spiral-pocket.md#latest-release).
+
 ## 2026-12-19 — NX_Spiral_Pocket V1
 
 Test release for NX 2606. Select a pocket floor to calculate an Archimedean spiral, a rectangular spiral or passes around islands. Choose a helical, ramp or plunge entry and pick its location or use automatic placement. The XY preview shows the path before a locked CAM operation is created. [Guide](docs/en/spiral-pocket.md#latest-release).

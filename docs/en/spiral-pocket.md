@@ -4,7 +4,13 @@
 
 ## Latest release
 
-**V1 · 2026-12-19 · Test release for Designcenter 2606 on Windows.** Select a flat floor to create an Archimedean spiral, a rectangular spiral or contour passes around islands. Choose the entry method and location before calculating the path. The dialog provides an XY preview and a report with a **Копировать всё** (Copy all) button.
+**V1.01 · 2026-12-19 · Test release for Designcenter 2606 on Windows.** New operations use 0.001 mm each for inside and outside tolerances. The journal verifies both after writing the path. This reduces the error when a postprocessor converts arcs to line segments. Recreate existing V1 operations to apply the fix.
+
+In a test using a 60 mm diameter pocket and `3_Axis_Fanuc`, the minimum radial stock calculated from the posted coordinates changed from 0.0944 to 0.1034 mm with a 0.10 mm allowance. Other postprocessors can produce different results. Check your posted coordinates.
+
+## Features
+
+Select a flat floor to create an Archimedean spiral, a rectangular spiral or contour passes around islands. Choose the entry method and location before calculating the path. The dialog provides an XY preview and a report with a **Копировать всё** (Copy all) button.
 
 ## Before you start
 
@@ -44,4 +50,4 @@ The input stepover limit is 80% D. The rectangular pattern caps it at 66% D and 
 
 **The toolpath is a locked snapshot.** Recreate the operation after changing the model, tool, setup or settings. Run Verify with the actual stock before posting. Inspect entry and linking moves, holder and fixture clearances, and output from the intended postprocessor. The XY preview does not simulate 3D material removal.
 
-Batch tests in NX 2606 covered a circle, a rectangle, an L-shaped pocket, a pocket with an island and output from `3_Axis_Fanuc`. Interactive mouse picking and the machine-specific post need separate verification. On calculation errors, use **Отчёт…** (Report). Diagnostics stay in memory and are copied only on request.
+Batch tests in NX 2606 covered a circle, a square, a rectangle, an L-shaped pocket, a pocket with an island and output from `3_Axis_Fanuc`. Interactive mouse picking and the machine-specific post need separate verification. On calculation errors, use **Отчёт…** (Report). Diagnostics stay in memory and are copied only on request.

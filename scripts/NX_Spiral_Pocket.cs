@@ -1,5 +1,5 @@
-// NX_Spiral_Pocket — Спиральная обработка карманов · V1
-// SCRIPT_VERSION: V1
+// NX_Spiral_Pocket — Спиральная обработка карманов · V1.01
+// SCRIPT_VERSION: V1.01
 // Siemens Designcenter 2606 · C# journal · NX_Spiral_Pocket.cs
 // Planar 2.5D only. MCS +Z points out of the pocket. Right-hand flat end mills.
 // Internal floor loops are exclusions. No solid simulation, IPW or holder check.
@@ -634,6 +634,8 @@ internal class SPMotion {
     public SPMotion(SPCut xy,double z,double feed,CamPathMotionType kind,bool helix){XY=xy;Z=z;Feed=feed;Kind=kind;Helix=helix;}
 }
 internal sealed class SPJob {
+    // Per-operation UF_PARAM_TOL_IN_OUT, in mm. Posts can linearize native arcs.
+    const double ArcTolerance=.001;
     public Part Part;public NCGroup Program,Method,Geom;public CamTool Tool;public SPFrame Frame;
     public SPPlan Plan;public string Name;
     public double Clearance;public List<SPMotion> Moves=new List<SPMotion>();
@@ -700,6 +702,10 @@ internal sealed class SPJob {
         path.SetUde(first,ud);
     }
     public void Verify(Op op){
+        double[] tol=new double[2];
+        UFSession.GetUFSession().Param.Ask2dValue(op.Tag,109,tol);
+        if(Math.Abs(tol[0]-ArcTolerance)>1e-8||Math.Abs(tol[1]-ArcTolerance)>1e-8)
+            throw new Exception("NX не подтвердил допуски дуг. Проверьте параметры операции.");
         var read=op.GetPath();
         try{
             if(read.NumberOfToolpathEvents!=Moves.Count+1)throw new Exception("NX изменил количество движений.");
@@ -747,7 +753,7 @@ internal sealed class SPJob {
             " XY в MCS   "+Plan.Entry+"   ·   "+(c.Pick.HasValue?"Выбрано вручную":"Авто"));
         if(c.Entry!=2)t.AppendLine((c.Entry==0?"Радиус винта "+c.EntryR:"Длина хода "+c.Run)+" мм   ·   Наклон "+c.Angle+"°   ·   Азимут "+c.Az+"°");
         t.AppendLine("S "+c.Rpm+" об/мин   ·   F "+c.Feed+" мм/мин   ·   На входе "+c.Plunge+" мм/мин");
-        if(created)t.AppendLine("NX подтвердил группы, обороты, подачи, движения и блокировку пути.");
+        if(created)t.AppendLine("NX подтвердил группы, обороты, подачи, движения и блокировку пути. Допуски внутрь и наружу по "+ArcTolerance+" мм.");
         t.AppendLine("Программного сохранения детали нет. После изменений модели, MCS или фрезы создайте операцию заново.");
         t.Append("Перед выводом УП проверьте в NX съём материала, остатки, переходы и столкновения с деталью, оправкой и оснасткой.");
         return t.ToString();
@@ -774,6 +780,7 @@ internal sealed class SPJob {
             stage="Запись режимов и движений";
             uf.Param.SetIntValue(op.Tag,4008,0);uf.Param.SetDoubleValue(op.Tag,4005,c.Rpm);uf.Param.SetIntValue(op.Tag,4013,1);
             uf.Param.SetDoubleValue(op.Tag,4012,c.Rpm);uf.Param.SetIntValue(op.Tag,4015,1);
+            uf.Param.Set2dValue(op.Tag,109,new double[]{ArcTolerance,ArcTolerance});
             var path=op.CreateEmptyPath();
             Spindle(path,c.Rpm);double previousZ=Moves[0].Z;
             foreach(SPMotion m in Moves){
@@ -1129,7 +1136,7 @@ internal sealed class SPForm {
 }
 
 public class NX_Spiral_Pocket {
-    public const string SCRIPT_VERSION="V1";
+    public const string SCRIPT_VERSION="V1.01";
     public static readonly string Title="Спиральная обработка кармана — "+SCRIPT_VERSION+" — "+Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int MessageBoxW(IntPtr parent,string message,string title,uint flags);
     internal static void Message(string value,bool error){

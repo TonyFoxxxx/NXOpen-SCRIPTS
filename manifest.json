@@ -88,9 +88,9 @@
       "id": "NX_Spiral_Pocket",
       "name": "Спиральная обработка карманов · тест",
       "file": "NX_Spiral_Pocket.cs",
-      "version": "V1",
+      "version": "V1.01",
       "path": "scripts/NX_Spiral_Pocket.cs",
-      "sha256": "969dd1162d7ef3ed8a920943a5eb3e0cbaff77ae411634190f0105b93ed8262d",
+      "sha256": "f55d7eb6e8325bcb6b60ce5d07cc00e6f2812949dc9108b1f1f5c21cc1f51c29",
       "description": "Спираль по форме кармана с обходом островков. Выбор места и типа врезания, скруглений и шага.",
       "release_date": "2026-12-19"
     },
