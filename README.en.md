@@ -21,7 +21,7 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 | [NX_Clean_Operation_Names.cs](scripts/NX_Clean_Operation_Names.cs) | V1 | Clean copy/instance suffixes and counters in all operation names while preserving Z. | [All features](docs/en/clean-operation-names.md) |
 | [PlanarCHIK.cs](scripts/PlanarCHIK.cs) | V1.01 | Set Tool Position On for selected PLANAR_MILL boundaries and optionally apply a shared Stock value. | [All features](docs/en/planarchik.md) |
 | [NX_Planar_Add_Curves.cs](scripts/NX_Planar_Add_Curves.cs) | V1.12 | One boundary per curve in Part and/or Blank, ON/TANTO, plane offsets and a live theme and colour picker. | [All features](docs/en/planar-add-curves.md) |
-| [NX_Spiral_Pocket.cs](scripts/NX_Spiral_Pocket.cs) | V1.02 | Spiral milling of flat pockets with island avoidance, XY rounding and a selectable entry. Test release. | [All features](docs/en/spiral-pocket.md) |
+| [NX_Spiral_Pocket.cs](scripts/NX_Spiral_Pocket.cs) | V1.03 | SPIRAL_POCKET operation using MILL_BND Part Boundaries. Requires NX Open Author. Test release. | [All features](docs/en/spiral-pocket.md) |
 | [PATTERN_CURVE.cs](scripts/PATTERN_CURVE.cs) | V1.06 | Pattern model curves or assigned Part and Blank boundaries within one CAM operation. | [All features](docs/en/pattern-curve.md) |
 | [NX_PlanarMill_Select_Curves.cs](scripts/NX_PlanarMill_Select_Curves.cs) | V1.25 | Engraving centerlines and D/2 dots for an existing or new PLANAR_MILL. | [Full guide](docs/en/planar-mill-curves.md) |
 | [NX_Engraving_Operation_Diagnostic.cs](scripts/NX_Engraving_Operation_Diagnostic.cs) | V1.01 | Engraving-operation settings snapshot with a text report and JSON export. | [All features](docs/en/engraving-operation-diagnostic.md) |
@@ -41,7 +41,11 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 
 Each guide covers features, use, settings, output files and limitations. See the [changelog](CHANGELOG.en.md) for release history.
 
-### Latest update — Script updater V1.23 · 2026-12-19
+### Latest update — NX_Spiral_Pocket V1.03 · 2026-12-19
+
+Added `QM_SPIRAL → SPIRAL_POCKET`. Define the pocket in MILL_BND Part Boundaries, set entry and stepover in User Parameters and rebuild the path with Generate. Run the journal once per NX session. The DLL requires an NX Open Author license. [Guide](docs/en/spiral-pocket.md#latest-release).
+
+### Also released — Script updater V1.23 · 2026-12-19
 
 Changing the accent color now immediately updates the window background, table header, selected row, scrollbar, controls and dialogs, even when all scripts are up to date. [Guide](docs/en/updater.md#latest-release).
 

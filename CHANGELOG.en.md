@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-19 — NX_Spiral_Pocket V1.03
+
+Added `QM_SPIRAL → SPIRAL_POCKET`. Define the pocket in MILL_BND Part Boundaries, set entry and stepover in User Parameters and rebuild the path with Generate. Run the journal once per NX session. The DLL requires an NX Open Author license. [Guide](docs/en/spiral-pocket.md#latest-release).
+
 ## 2026-12-19 — Script updater V1.23
 
 Changing the accent color now immediately updates the window background, table header, selected row, scrollbar, controls and dialogs, even when all scripts are up to date. [Guide](docs/en/updater.md#latest-release).
