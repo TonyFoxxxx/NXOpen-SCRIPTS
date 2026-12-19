@@ -10,7 +10,7 @@ Windows with a supported NX / Designcenter installation, a writable script folde
 
 ## Install through the updater
 
-Create a writable script folder, normally `C:\ProgramData\NX_SCRIPTS`. [Download the journal](https://raw.githubusercontent.com/TonyFoxxxx/NXOpen-SCRIPTS/main/scripts/NX_Update_Scripts.py) as `NX_Update_Scripts.py` there. For a different folder, use the [INI settings](configuration.md). Start the file via **Tools → Journal → Play**. WebView2 loads the GitHub catalog automatically. Inspect the list, mark the scripts and confirm **Apply selected**. As a first check, install only `NX_Open_Project_Folder.cs`; clear other marked updates before confirming. The list refreshes automatically. Start the installed journal with a saved part open. [Updater behavior and self-update](updater.md).
+Create a writable script folder, normally `C:\ProgramData\NX_SCRIPTS`. [Download the journal](https://raw.githubusercontent.com/TonyFoxxxx/NXOpen-SCRIPTS/main/scripts/NX_Update_Scripts.py) as `NX_Update_Scripts.py` there. Start the file via **Tools → Journal → Play**. WebView2 loads the GitHub catalog automatically. [Use the gear](updater.md#script-destination) to change the destination. If the folder is unavailable, click **Choose folder…** in the catalog. Inspect the list, mark the scripts and confirm **Apply selected**. As a first check, install only `NX_Open_Project_Folder.cs`; clear other marked updates before confirming. The list refreshes automatically. Start the installed journal with a saved part open. [Updater behavior and self-update](updater.md).
 
 ## Buttons
 

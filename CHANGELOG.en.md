@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-19 — Script updater V1.22
+
+Choose a script destination from the gear menu. The updater saves the path in its INI and scans the selected folder immediately. If the previous folder is unavailable, choose a new one directly in the catalog. Existing files stay in place. [Guide](docs/en/updater.md#latest-release).
+
 ## 2026-12-19 — NX_Spiral_Pocket V1.02
 
 Fixed an InvalidCastException on startup when the geometry tree includes a group outside an MCS. The dialog now opens with or without an operation selected. If the selected operation lacks a usable MCS, choose one explicitly. [Guide](docs/en/spiral-pocket.md#latest-release).

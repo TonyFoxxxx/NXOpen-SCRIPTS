@@ -16,7 +16,7 @@
   <header class="bar">
     <span class="codemark" aria-hidden="true"><svg class="ic" focusable="false"><use href="#i-editor"/></svg></span><strong class="appname" id="appName">Обновление скриптов NX</strong>
     <span class="version" data-version>__VERSION__</span><span class="author" data-author>__AUTHOR__</span>
-    <span class="flex"></span><button type="button" class="round" id="accentOpen" aria-label="Цвет акцента" title="Цвет акцента" aria-haspopup="dialog" aria-controls="appearance"><svg class="ic"><use href="#i-gear"/></svg></button>
+    <span class="flex"></span><button type="button" class="round" id="accentOpen" aria-label="Настройки" title="Настройки · Папка скриптов и цвет акцента" aria-haspopup="dialog" aria-controls="appearance"><svg class="ic"><use href="#i-gear"/></svg></button>
     <span class="appmark" aria-hidden="true"><svg class="brandicon"><use href="#i-updater"/></svg></span>
     <button type="button" class="round closebtn" id="closeApp" aria-label="Закрыть" title="Закрыть"><svg class="ic"><use href="#i-close"/></svg></button>
   </header>
@@ -43,7 +43,7 @@
             <th scope="col" class="statecol" data-th="state" aria-sort="ascending"><button type="button" data-sort="state">Состояние</button></th></tr></thead>
             <tbody id="rows"></tbody>
           </table>
-          <div class="empty" id="empty" hidden><svg class="ic"><use href="#i-ok"/></svg><strong id="emptyText"></strong><button class="button" id="retry" type="button" hidden>Повторить проверку</button></div>
+          <div class="empty" id="empty" hidden><svg class="ic"><use id="emptyIcon" href="#i-ok"/></svg><strong id="emptyText"></strong><button class="primary" id="pickMissing" type="button" hidden>Выбрать папку…</button><button class="button" id="retry" type="button" hidden>Повторить проверку</button></div>
         </div>
         <div class="scrollrail" id="tableRail" role="scrollbar" tabindex="-1" aria-label="Прокрутка списка скриптов" aria-controls="tableScroll" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" hidden><span class="scrollthumb" id="tableThumb" aria-hidden="true"></span></div>
       </section>
@@ -62,12 +62,17 @@
 </div>
 <dialog id="confirm" aria-labelledby="confirmHeading"><div class="dialogbar"><span class="dialogname" data-sign></span></div>
   <div class="dialoginner"><div class="eyebrow">Подтверждение</div><h2 id="confirmHeading">Применить выбранное?</h2><p id="confirmSummary" class="confirm-summary"></p>
+  <p class="confirm-folder" id="confirmFolder"><svg class="ic"><use href="#i-folder"/></svg><span id="confirmPath"></span></p>
   <ul class="reviewlist" id="review"></ul><p class="hint" id="confirmHidden" hidden></p></div>
   <div class="dialogfoot"><button class="button" type="button" data-dismiss>Отмена</button><button class="primary" type="button" id="commit">Применить <svg class="ic"><use href="#i-arrow"/></svg></button></div>
 </dialog>
-<dialog id="appearance" aria-labelledby="appearanceHeading"><div class="dialogbar"><span class="dialogname" data-sign></span><span class="flex"></span><button class="round" type="button" data-dismiss aria-label="Закрыть выбор цвета"><svg class="ic"><use href="#i-close"/></svg></button></div>
-  <div class="dialoginner"><h2 id="appearanceHeading">Цвет акцента</h2>
-    <div class="accentline"><div class="swatches" id="swatches" role="group" aria-labelledby="appearanceHeading"></div><span class="accent-name" id="accentName" aria-hidden="true"></span></div>
+<dialog id="appearance" aria-labelledby="appearanceHeading"><div class="dialogbar"><span class="dialogname" data-sign></span><span class="flex"></span><button class="round" type="button" data-dismiss aria-label="Закрыть настройки"><svg class="ic"><use href="#i-close"/></svg></button></div>
+  <div class="dialoginner"><h2 id="appearanceHeading">Настройки</h2>
+    <h3 id="folderHeading">Папка сохранения скриптов</h3>
+    <div class="folderline"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg><output id="folderPath" aria-labelledby="folderHeading"></output><button class="button" id="pickFolder" type="button">Выбрать…</button></div>
+    <p class="folderhint">Уже установленные скрипты останутся на месте.</p>
+    <h3 id="accentHeading">Цвет акцента</h3>
+    <div class="accentline"><div class="swatches" id="swatches" role="group" aria-labelledby="accentHeading"></div><span class="accent-name" id="accentName" aria-hidden="true"></span></div>
   </div>
 </dialog>
 

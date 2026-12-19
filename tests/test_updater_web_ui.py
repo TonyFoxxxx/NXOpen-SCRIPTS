@@ -1,7 +1,7 @@
 """Optional Chromium integration against the very HTML served from the release journal."""
 import json, os, shutil, tempfile, threading, unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 import test_updater as base
 try:
     from playwright.sync_api import sync_playwright
@@ -56,6 +56,41 @@ class Browser(unittest.TestCase):
                 page.set_viewport_size(dict(width=width,height=height))
                 self.assertTrue(page.locator('#apply').is_visible());self.assertTrue(row('New').locator('time').is_visible())
                 self.assertLessEqual(page.evaluate('document.documentElement.scrollWidth-innerWidth'),1)
+            # Native selection is the only part stubbed. Use the production bridge,
+            # INI writer, scan, confirmation and disk installation on both roots.
+            folder=fx.root/'Новая папка для скриптов и операций NX';folder.mkdir()
+            row('OldManual').locator('.rowname').dblclick()
+            page.locator('#filterUpdate').click()
+            page.get_by_role('button',name='Настройки',exact=True).click()
+            self.assertEqual(page.locator('#folderPath').inner_text(),str(fx.root))
+            with patch.object(u,'choose_working_folder',side_effect=['',str(folder)]):
+                page.locator('#pickFolder').click();cycle()
+                self.assertTrue(row('OldManual').locator('input').is_checked())
+                self.assertEqual(page.locator('#folderPath').inner_text(),str(fx.root))
+                page.locator('#pickFolder').click();cycle()
+            self.assertFalse(page.locator('#appearance').is_visible())
+            self.assertEqual(rows.count(),4);self.assertEqual(page.locator('#nNew').inner_text(),'4')
+            self.assertEqual(page.locator('#rows input:checked').count(),0)
+            self.assertEqual(u.load_settings(session.path)['working_folder'],str(folder))
+            page.locator('#accentOpen').click()
+            page.set_viewport_size(dict(width=355,height=488))
+            self.assertEqual(page.locator('#folderPath').inner_text(),str(folder))
+            self.assertTrue(page.locator('#appearance').evaluate('e=>e.scrollWidth<=e.clientWidth'))
+            page.locator('#appearance [data-dismiss]').click()
+            page.set_viewport_size(dict(width=1240,height=784))
+            row('OldManual').locator('.rowname').dblclick();page.locator('#apply').click()
+            self.assertIn(str(folder),page.locator('#confirmPath').inner_text())
+            page.locator('#commit').click();cycle()
+            self.assertTrue((folder/'OldManual.py').exists())
+            self.assertEqual((fx.root/'OldManual.py').read_bytes(),base.source('V1.02'))
+            (folder/'OldManual.py').unlink();folder.rmdir()
+            host.start_job('scan',session.refresh);cycle()
+            self.assertTrue(page.locator('#pickMissing').is_visible())
+            self.assertFalse(page.locator('#report').is_visible())
+            with patch.object(u,'choose_working_folder',return_value=str(fx.root)):
+                page.locator('#pickMissing').click();cycle()
+            self.assertEqual(rows.count(),4)
+            self.assertEqual(page.locator('#nNew').inner_text(),'0')
             self.assertFalse(errors,errors)
             self.assertEqual(page.evaluate("Array.from(document.fonts,x=>x.status)"),['loaded','loaded'])
             br.close()

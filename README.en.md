@@ -37,11 +37,15 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 | [NX_Open_Project_Folder.cs](scripts/NX_Open_Project_Folder.cs) | V1.01 | Open the current PRT folder in Windows Explorer. | [All features](docs/en/open-project-folder.md) |
 | [NX_Open_Setup_Cards_Folder.py](scripts/NX_Open_Setup_Cards_Folder.py) | V1.01 | Open the current project's setup-sheet folder. | [All features](docs/en/open-setup-cards-folder.md) |
 | [NX_Mirror_Project.py](scripts/NX_Mirror_Project.py) | V1.30.10 | CAM-copy trial; historical-support access and one-body experiments with mandatory rollback. No components or automatic save. | [All features](docs/en/mirror-project.md) |
-| [NX_Update_Scripts.py](scripts/NX_Update_Scripts.py) | V1.21 | Install and update selected scripts from GitHub or a folder. | [All features](docs/en/updater.md) |
+| [NX_Update_Scripts.py](scripts/NX_Update_Scripts.py) | V1.22 | Install and update selected scripts from GitHub or a folder. | [All features](docs/en/updater.md) |
 
 Each guide covers features, use, settings, output files and limitations. See the [changelog](CHANGELOG.en.md) for release history.
 
-### Latest update — NX_Spiral_Pocket V1.02 · 2026-12-19
+### Latest update — Script updater V1.22 · 2026-12-19
+
+Choose a script destination from the gear menu. The updater saves the path in its INI and scans the selected folder immediately. If the previous folder is unavailable, choose a new one directly in the catalog. Existing files stay in place. [Guide](docs/en/updater.md#latest-release).
+
+### Also released — NX_Spiral_Pocket V1.02 · 2026-12-19
 
 Fixed an InvalidCastException on startup when the geometry tree includes a group outside an MCS. The dialog now opens with or without an operation selected. If the selected operation lacks a usable MCS, choose one explicitly. [Guide](docs/en/spiral-pocket.md#latest-release).
 
@@ -258,7 +262,7 @@ All **855 focused checks outside NX** pass, including **147 using C fixtures**. 
 1. Create a writable script folder. The default is `C:\ProgramData\NX_SCRIPTS`.
 2. [Download the updater](https://raw.githubusercontent.com/TonyFoxxxx/NXOpen-SCRIPTS/main/scripts/NX_Update_Scripts.py) into that folder as `NX_Update_Scripts.py`.
 3. In NX, open **Tools → Journal → Play**, select the updater and run it.
-4. Wait for the GitHub catalog to load. For a different working folder, set its path in the [INI](docs/en/configuration.md) before launch.
+4. To change the destination, open **Settings → Script destination → Choose…**. If the folder is unavailable, click **Choose folder…** in the catalog.
 5. Select the scripts you need and click **«Применить выбранное» (Apply selected)**.
 6. Configure them using their guides. For postprocessing, select TCL/DEF files through **«Пути к постпроцессорам» (Postprocessor paths)** and machine roots through **«Папки со станками…» (Machine folders)** in the destination window. Set a numbering range and register for the numbering script; the ESKD font installs from the journal when first applied.
 

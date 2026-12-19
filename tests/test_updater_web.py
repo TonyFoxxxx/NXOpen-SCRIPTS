@@ -28,6 +28,93 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(self.s.refresh()['rows'][0]['kind'],'current')
         self.assertEqual(self.ini.read_bytes(),before);self.assertEqual(other.read_bytes(),b'# private')
 
+    def test_switch_reloads_existing_paths_invalidates_selection_and_keeps_self_at_launch_path(self):
+        self.fx.add_script('First.py',version='V1.10')
+        self.fx.add_script(self.journal.name,version='V1.22')
+        self.journal.write_bytes(base.source('V1.21'))
+        old=self.root/'First.py';old.write_bytes(base.source('V1.03'))
+        new=self.root/'Другие скрипты';new.mkdir()
+        data=self.s.refresh()
+        self.assertTrue(self.s.change_folder(str(new)))
+        with self.assertRaises(ValueError):self.s.apply(data['epoch'],['First'])
+        state=self.s.refresh();rows={r['id']:r for r in state['rows']}
+        self.assertEqual(rows['First']['kind'],'install')
+        self.assertFalse(rows['First']['checked'])
+        self.assertTrue(rows['NX_Update_Scripts']['self'])
+        self.assertEqual(rows['NX_Update_Scripts']['target'],str(self.journal))
+        pending,_=self.s.apply(state['epoch'],['First','NX_Update_Scripts'])
+        self.assertEqual(pending['path'],str(self.journal))
+        self.assertEqual(self.journal.read_bytes(),base.source('V1.21'))
+        self.assertEqual(old.read_bytes(),base.source('V1.03'))
+        self.assertEqual(list(new.iterdir()),[new/'First.py'])
+        self.assertEqual(u.load_settings(str(self.journal))['working_folder'],str(new))
+        self.assertTrue(self.s.change_folder(str(self.root)))
+        self.assertEqual(next(r for r in self.s.refresh()['rows'] if r['id']=='First')['installed'],'V1.03')
+
+    def test_folder_picker_preserves_legacy_encoding_comments_and_unrelated_ini_bytes(self):
+        folder=self.root/'Станок 201';folder.mkdir()
+        legacy=self.root/u.LEGACY_CONFIG_FILENAME;self.ini.unlink()
+        for codec in ('utf-8-sig','cp1251','utf-16'):
+            with self.subTest(encoding=codec):
+                text='; Настройки\r\n[PATHS]\r\nWorking_Folder = .\r\nupdate_folder=remote\r\n[Personal]\r\nworking_folder=keep\r\n; Не удалять'
+                legacy.write_bytes(text.encode(codec))
+                self.s.settings=None
+                self.assertTrue(self.s.change_folder(str(folder)))
+                self.assertEqual(legacy.read_bytes(),text.replace(' = .',' = '+str(folder)).encode(codec))
+                self.assertFalse(self.ini.exists())
+                self.assertFalse(self.s.change_folder(str(folder)))
+
+    def test_missing_folder_repair_without_probe_files_or_catalog_access(self):
+        self.fx.add_script('First.py')
+        self.ini.unlink();new=self.root/'Теперь доступно';new.mkdir()
+        with patch.object(u,'DEFAULT_WORKING_FOLDER',str(self.root/'missing')):
+            with self.assertRaises(u.WorkingFolderError):self.s.refresh()
+            self.assertEqual(self.fx.calls,[])
+            self.assertFalse(self.ini.exists())
+            self.assertTrue(self.s.change_folder(str(new)))
+        self.assertEqual(self.s.refresh()['workingFolder'],str(new))
+        self.assertEqual(list(new.iterdir()),[])
+        self.assertEqual(set(self.root.iterdir()),{new,self.ini})
+        for ini in ('[Paths]\nworking_folder=\n','[Paths]\nupdate_folder=offline\n','[Other]\nkeep=1'):
+            self.ini.write_bytes(ini.encode())
+            with self.assertRaises(u.WorkingFolderError):self.s.refresh()
+            self.s.change_folder(str(new))
+            self.assertEqual(u.load_settings(str(self.journal))['working_folder'],str(new))
+
+    def test_picker_cancel_invalid_destination_and_stale_ini_leave_files_untouched(self):
+        self.fx.add_script('First.py')
+        data=self.s.refresh();before=self.ini.read_bytes()
+        host=u.WebWindow(Mock(),None,str(self.journal),session=self.s)
+        host.ready=True;host.phase='ready';host.send=Mock()
+        with patch.object(u,'choose_working_folder',return_value='') as picker:
+            host.command({'cmd':'chooseFolder','path':str(self.root/'untrusted')})
+            picker.assert_not_called()
+            host.command({'cmd':'chooseFolder'})
+            picker.assert_called_once_with(host.a,None,str(self.root))
+        self.assertFalse(host.job)
+        self.assertEqual(data['epoch'],self.s.epoch)
+        with self.assertRaises(u.WorkingFolderError):self.s.change_folder(str(self.ini))
+        with self.assertRaises(u.WorkingFolderError):self.s.change_folder(str(self.root/'missing'))
+        self.assertEqual(self.ini.read_bytes(),before)
+        second=self.root/'second';second.mkdir()
+        self.ini.write_bytes(before+b'\n; manual edit\n')
+        with self.assertRaisesRegex(ValueError,'INI'):self.s.change_folder(str(second))
+        self.assertEqual(self.ini.read_bytes(),before+b'\n; manual edit\n')
+        self.assertFalse(list(self.root.rglob('*.pending')))
+
+    @unittest.skipUnless(os.name=='nt','Windows Shell dialog on the runner private desktop')
+    def test_windows_folder_picker_uses_real_shell_and_does_not_create_a_probe(self):
+        api=u._Windows();u.checked(api.CoInitializeEx(None,2))
+        try:
+            before=set(self.root.iterdir())
+            u.check_working_folder(str(self.root),require_write=True)
+            with u._folder_dialog(api,str(self.root)) as picker:
+                flags=u.U32()
+                u._shell_check(u.com(picker,10,u.I,[ctypes.POINTER(u.U32)],ctypes.byref(flags)))
+                self.assertEqual(flags.value & 0x68,0x68)
+            self.assertEqual(set(self.root.iterdir()),before)
+        finally:api.CoUninitialize()
+
     def test_queue_rejects_local_change_duplicate_unknown_removed_or_stale_id(self):
         a=self.fx.add_script('First.py');self.fx.add_script('Second.py')
         first=self.root/a['file'];first.write_bytes(u.pack_script(base.source('V1'),a['file']))

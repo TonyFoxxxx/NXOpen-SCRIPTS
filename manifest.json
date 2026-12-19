@@ -269,9 +269,9 @@
       "id": "NX_Update_Scripts",
       "name": "Апдейтер скриптов",
       "file": "NX_Update_Scripts.py",
-      "version": "V1.21",
+      "version": "V1.22",
       "path": "scripts/NX_Update_Scripts.py",
-      "sha256": "f0a0e71530ea77f37eb74fe8dfd4bb059fe1dcd86832951e99a9b265c4305cc5",
+      "sha256": "044740b318bc3dfd557b42f3657d5cbb5e5db806c3b48053b624e99c4bbd1f1a",
       "description": "Установка и обновление скриптов из GitHub или папки; настройка нумерации отдельно от обновления кода.",
       "config": {
         "path": "config/NX_Update_Scripts.example.ini",
@@ -279,7 +279,7 @@
         "location": "script",
         "sha256": "b60c5de3bbeaca2edfc5c6ea632883f4d5ed148c7c86a67169ffdb1e68de04b5"
       },
-      "release_date": "2026-12-09"
+      "release_date": "2026-12-19"
     }
   ]
 }

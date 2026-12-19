@@ -42,7 +42,8 @@ function mount(){
  const refreshRail=attachTableScroll($('tableScroll'),$('tableRail'),$('tableThumb'),document.defaultView);
  let pending=[],returnTo=null,compactOpen=false,phase='loading',epoch=0,lastResult='',reportData=null;
  const channel=window.chrome.webview,post=(cmd,more={})=>channel.postMessage(JSON.stringify({cmd,...more}));
- const locked=()=>phase!=='ready';
+ let workingFolder='',folderError='',picking=false;
+ const locked=()=>phase!=='ready'||picking;
  document.title=SIGN;
  document.querySelectorAll('[data-author]').forEach(el=>el.textContent=AUTHOR);
  document.querySelectorAll('[data-version]').forEach(el=>el.textContent=META.version);
@@ -57,7 +58,12 @@ function mount(){
   document.querySelectorAll('th[data-th]').forEach(el=>el.removeAttribute('aria-sort'));
   document.querySelectorAll('[data-sort]').forEach(el=>{const on=el.dataset.sort===s.sort;el.classList.toggle('sorted',on);el.classList.toggle('desc',on&&s.dir<0);if(on)el.closest('th').setAttribute('aria-sort',s.dir>0?'ascending':'descending');el.title=el.dataset.sort==='release_date'?'Дата выпуска доступной версии · сортировать':('Сортировать: '+el.textContent)});
   $('empty').hidden=!!rows.length;$('retry').hidden=phase!=='error';$('emptyText').textContent=!s.catalogOK?'Каталог GitHub недоступен':s.filter==='install'?'Новых скриптов нет':s.filter==='update'?'Нет доступных обновлений':'Каталог пуст';
-  if(phase==='loading')$('emptyText').textContent='Загрузка каталога…';if(phase==='error')$('emptyText').textContent='Не удалось проверить каталог';if(resetTop)$('tableScroll').scrollTop=0;detail();foot();refreshRail();
+  if(phase==='loading')$('emptyText').textContent='Загрузка каталога…';if(phase==='error')$('emptyText').textContent=folderError||'Не удалось проверить каталог';
+  const needsFolder=phase==='error'&&!!folderError;
+  $('pickMissing').hidden=!needsFolder;
+  $('empty').classList.toggle('folder-error',needsFolder);
+  $('emptyIcon').setAttribute('href',needsFolder?'#i-folder':phase==='error'?'#i-lock':'#i-ok');
+  if(resetTop)$('tableScroll').scrollTop=0;detail();foot();refreshRail();
  }
  document.querySelectorAll('[data-filter]').forEach(b=>b.addEventListener('click',()=>{if(locked())return;lastResult='';setFilter(s,b.dataset.filter);redraw(true)}));
  document.querySelectorAll('[data-sort]').forEach(b=>b.addEventListener('click',()=>{if(locked())return;setSort(s,b.dataset.sort);redraw(true)}));
@@ -72,13 +78,31 @@ function mount(){
  function openDialog(d,trigger){returnTo=trigger;d.showModal()}
  function handleClose(){pending=[];if(returnTo&&!returnTo.disabled)returnTo.focus({preventScroll:true});else if(!app.hidden)$('filterUpdate').focus({preventScroll:true});returnTo=null}
  [confirm,appearance,$('report')].forEach(d=>{d.addEventListener('close',handleClose);d.querySelectorAll('[data-dismiss]').forEach(b=>b.addEventListener('click',()=>d.close()));d.addEventListener('click',e=>{const a=d.getBoundingClientRect();if(e.target===d&&(e.clientX<a.left||e.clientX>a.right||e.clientY<a.top||e.clientY>a.bottom))d.close()})});
- $('apply').addEventListener('click',()=>{const c=counts(s);if(locked()||!c.n||confirm.open)return;pending=s.rows.filter(r=>s.chosen.has(r.id)&&op(r)).map(r=>r.id);$('confirmSummary').textContent='Обновить: '+c.up+' · Установить: '+c.add;$('review').innerHTML=reviewMarkup(s,pending);$('confirmHidden').hidden=!c.hidden;$('confirmHidden').textContent=c.hidden?'Скрыто фильтром: '+c.hidden+'. Эти скрипты тоже выбраны.':'';openDialog(confirm,$('apply'));confirm.querySelector('[data-dismiss]').focus()});
+ $('apply').addEventListener('click',()=>{const c=counts(s);if(locked()||!c.n||confirm.open)return;pending=s.rows.filter(r=>s.chosen.has(r.id)&&op(r)).map(r=>r.id);$('confirmSummary').textContent='Обновить: '+c.up+' · Установить: '+c.add;$('review').innerHTML=reviewMarkup(s,pending);
+  const targets=new Set(s.rows.filter(r=>pending.includes(r.id)).map(r=>r.target.slice(0,Math.max(r.target.lastIndexOf('/'),r.target.lastIndexOf(String.fromCharCode(92)))+1)));
+  $('confirmPath').textContent=targets.size===1?[...targets][0]:[...targets].join(' · ');
+  $('confirmFolder').hidden=!$('confirmPath').textContent;$('confirmHidden').hidden=!c.hidden;$('confirmHidden').textContent=c.hidden?'Скрыто фильтром: '+c.hidden+'. Эти скрипты тоже выбраны.':'';openDialog(confirm,$('apply'));confirm.querySelector('[data-dismiss]').focus()});
  $('commit').addEventListener('click',()=>{if(locked()||!confirm.open||!pending.length)return;const ids=pending.slice();confirm.close();busy('applying');post('apply',{epoch,ids})});
  function updateAccent(){root.dataset.accent=s.accent;$('accentName').textContent=COLORS[s.accent][0];document.querySelectorAll('[data-color]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.color===s.accent)))}
  $('swatches').innerHTML=Object.entries(COLORS).map(([id,v])=>'<button type="button" class="swatch" data-color="'+id+'" aria-label="'+v[0]+'" title="'+v[0]+'" style="--sw:'+v[1]+'"><i></i></button>').join('');
  $('swatches').addEventListener('click',e=>{const b=e.target.closest('button[data-color]');if(!b||!Object.prototype.hasOwnProperty.call(COLORS,b.dataset.color))return;s.accent=b.dataset.color;updateAccent()});updateAccent();
  $('accentOpen').addEventListener('click',()=>openDialog(appearance,$('accentOpen')));
- function busy(next){phase=next;tbody.inert=phase!=='ready';$('filterUpdate').disabled=locked();$('filterNew').disabled=locked();$('closeApp').disabled=next==='applying';foot()}
+ function busy(next){
+  phase=next;tbody.inert=locked();
+  $('filterUpdate').disabled=$('filterNew').disabled=locked();
+  $('closeApp').disabled=next==='applying'||picking;
+  const unavailable=picking||!['ready','error'].includes(phase);
+  $('accentOpen').disabled=$('pickFolder').disabled=$('pickMissing').disabled=unavailable;
+  $('retry').disabled=picking;
+  $('folderPath').textContent=workingFolder||'Папка не выбрана';
+  $('folderPath').title=workingFolder;
+  foot()
+ }
+ function chooseFolder(){
+  if(picking||!['ready','error'].includes(phase))return;
+  picking=true;busy(phase);post('chooseFolder')
+ }
+ $('pickFolder').onclick=$('pickMissing').onclick=chooseFolder;
  function showReport(d){reportData=d;$('copyReport').textContent='Копировать всё';$('copyReport').removeAttribute('title');$('reportHeading').textContent=d.title;$('reportShort').textContent=d.summary;$('reportText').textContent=d.text;$('report').querySelector('details').open=false;if(!$('report').open)openDialog($('report'),$('apply'))}
  $('report').addEventListener('close',()=>{if(phase==='pending')post('close')});
  $('copyReport').addEventListener('click',()=>post('copy'));
@@ -94,7 +118,18 @@ function mount(){
  $('deferNumber').onclick=()=>post('deferNumber');$('browseRegistry').onclick=()=>post('browseRegistry');
  $('setNumber').onclick=()=>{numberBusy(true);post('setNumber',{mode:mode(),prefix:$('numPrefix').value,start:$('numStart').value,end:$('numEnd').value})};
  channel.addEventListener('message',e=>{const m=e.data;if(!m||typeof m!=='object')return;
- if(m.type==='state'){if(m.phase==='ready'){const oldfocus=s.focus;s.rows=m.rows;s.chosen=new Set(s.rows.filter(r=>r.checked&&op(r)).map(r=>r.id));s.focus=oldfocus;s.catalogOK=true;epoch=m.epoch;lastResult=m.result||'';$('sourceName').textContent=m.folder?'Папка':'GitHub';$('sourceLabel').textContent=m.folder?'По каталогу GitHub':'NXOpen-SCRIPTS';$('app').removeAttribute('aria-busy')}else if(m.phase==='error'||m.phase==='loading'){s.rows=[];s.focus='';s.chosen.clear();s.catalogOK=false;lastResult=''}busy(m.phase);redraw()}
+ if(m.type==='folderResult'){
+  picking=false;
+  if(m.changed){
+   workingFolder=m.path;folderError='';s.filter='all';s.focus='';s.chosen.clear();pending=[];s.rows=[];
+   if(appearance.open)appearance.close();
+   busy('loading');redraw(true)
+  }else busy(phase)
+ }
+ if(m.type==='state'){
+  if(typeof m.workingFolder==='string')workingFolder=m.workingFolder;
+  folderError=m.folderError||'';
+  if(m.phase==='ready'){const oldfocus=s.focus;s.rows=m.rows;s.chosen=new Set(s.rows.filter(r=>r.checked&&op(r)).map(r=>r.id));s.focus=oldfocus;s.catalogOK=true;epoch=m.epoch;lastResult=m.result||'';$('sourceName').textContent=m.folder?'Папка':'GitHub';$('sourceLabel').textContent=m.folder?'По каталогу GitHub':'NXOpen-SCRIPTS';$('app').removeAttribute('aria-busy')}else if(m.phase==='error'||m.phase==='loading'){s.rows=[];s.focus='';s.chosen.clear();s.catalogOK=false;lastResult=''}busy(m.phase);redraw()}
  if(m.type==='number'){numberBusy(false);nd.querySelector('[value=existing]').checked=true;numberMode();for(const [i,val] of [m.prefix,m.start,m.end].entries()){const input=$(numberInputs[i]);input.value=val;input.readOnly=m.locked};$('registryPath').textContent=m.path;$('numberNote').textContent=m.message||'';if(!nd.open)nd.showModal()}
  if(m.type==='registry')$('registryPath').textContent=m.path;
  if(m.type==='numberError'){numberBusy(false);$('numberNote').textContent=m.message}

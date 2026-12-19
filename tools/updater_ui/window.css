@@ -7,3 +7,23 @@ html,body,.scene{width:100%;height:100%;min-height:0;background:var(--bg)}
 #reportShort{font-size:14px}.empty{flex-wrap:wrap;text-align:center}.empty .button{font-size:12px}.bar{user-select:none}
 .grip{position:fixed;z-index:4;touch-action:none}.grip.w,.grip.e{top:13px;bottom:13px;width:5px}.grip.n,.grip.s{left:13px;right:13px;height:5px}.grip.w,.grip.nw,.grip.sw{left:0}.grip.e,.grip.ne,.grip.se{right:0}.grip.n,.grip.nw,.grip.ne{top:0}.grip.s,.grip.sw,.grip.se{bottom:0}.grip.nw,.grip.ne,.grip.sw,.grip.se{width:13px;height:13px}.grip.w,.grip.e{cursor:ew-resize}.grip.n,.grip.s{cursor:ns-resize}.grip.nw,.grip.se{cursor:nwse-resize}.grip.sw,.grip.ne{cursor:nesw-resize}
 .num-mode,.num-fields,#registryRow{display:flex;gap:9px;flex-wrap:wrap;margin-top:12px}.num-mode{font-size:13px}.num-fields label{flex:1;min-width:50px;font-size:12px;color:var(--soft)}.num-fields input{display:block;width:100%;margin-top:3px;border:1px solid var(--line);border-radius:7px;padding:6px;background:var(--paper)}#registryPath,#numberNote{overflow-wrap:anywhere;font-size:12px;color:var(--soft)}#numberNote{margin-top:10px}
+
+/* Settings keep the catalog toolbar compact. The full destination stays readable on small screens. */
+#appearance{width:min(492px,calc(100vw - 32px))}
+#appearance h2{margin-bottom:18px}
+#appearance h3{font-size:14px;font-weight:600;letter-spacing:-.025em;margin:0 0 9px}
+.folderline{display:flex;align-items:center;gap:10px;padding:7px 7px 7px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.folderline .ic,.confirm-folder .ic{color:var(--accent)}
+#folderPath{flex:1;min-width:0;max-height:6em;overflow:auto;overflow-wrap:anywhere;user-select:text;font-size:13px;line-height:1.5;scrollbar-width:thin}
+#pickFolder{min-height:34px;padding:6px 12px;border-radius:8px}
+#pickFolder:hover:not(:disabled){background:var(--active);border-color:var(--lavline);color:var(--accent2)}
+.folderhint{color:var(--soft);font-size:12px;margin:8px 0 17px;line-height:1.4}
+#accentHeading{padding-top:15px;border-top:1px solid var(--fine)}
+#appearance .accentline{padding:2px}
+.confirm-folder{margin-top:9px;font-size:12px;color:var(--soft);display:flex;align-items:center;gap:7px;overflow-wrap:anywhere;max-height:15vh;overflow:auto}
+.confirm-folder .ic{width:16px;height:16px}
+#emptyText{white-space:pre-line;overflow-wrap:anywhere;font-weight:545}
+#empty.folder-error{padding:clamp(14px,5vh,40px) 12px}
+#empty.folder-error .ic{width:26px;height:26px;color:var(--accent)}
+#empty.folder-error strong{flex-basis:100%;margin-bottom:7px}
+@media(max-width:470px){#appearance .dialoginner{padding:14px}#appearance h2{font-size:20px;margin-bottom:14px}.folderline{gap:7px;padding-left:9px}#pickFolder{padding-inline:9px}#folderPath{font-size:12px}}
