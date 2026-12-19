@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-20 — NX_Spiral_Pocket V1.06
+
+The new **SPIRAL_POCKET** reads stepover, cut levels, feeds, stock, corner radius and entry from NX on **Generate** without a separate settings dialog. **Region Start Points** sets the entry location. After updating, restart NX, load the journal and create a new operation. Existing configured operations keep their saved parameters. [Guide](docs/en/spiral-pocket.md#latest-release).
+
 ## 2026-12-20 — NX_Spiral_Pocket V1.05
 
 **SPIRAL_POCKET** accepts automatic and user-defined boundary planes parallel to MCS XY. **Specify Floor** sets the bottom independently. In NX keep **Follow Part** and **Floor Only**. Select **Spiral Pocket · Авто** in the spiral editor. Restart NX, run the updated journal and reuse the V1.04 operation. [Guide](docs/en/spiral-pocket.md#latest-release).
