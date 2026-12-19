@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-19 — NX_Spiral_Pocket V1.02
+
+Fixed an InvalidCastException on startup when the geometry tree includes a group outside an MCS. The dialog now opens with or without an operation selected. If the selected operation lacks a usable MCS, choose one explicitly. [Guide](docs/en/spiral-pocket.md#latest-release).
+
 ## 2026-12-19 — NX_Spiral_Pocket V1.01
 
 New operations use 0.001 mm each for inside and outside tolerances. The journal verifies both after writing the path. This reduces the error when a postprocessor converts arcs to line segments. Recreate existing V1 operations to apply the fix. [Guide](docs/en/spiral-pocket.md#latest-release).

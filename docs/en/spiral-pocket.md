@@ -4,7 +4,13 @@
 
 ## Latest release
 
-**V1.01 · 2026-12-19 · Test release for Designcenter 2606 on Windows.** New operations use 0.001 mm each for inside and outside tolerances. The journal verifies both after writing the path. This reduces the error when a postprocessor converts arcs to line segments. Recreate existing V1 operations to apply the fix.
+**V1.02 · 2026-12-19 · Test release for Designcenter 2606 on Windows.** Fixed an InvalidCastException on startup when the geometry tree includes a group outside an MCS. The dialog now opens with or without an operation selected. If the selected operation lacks a usable MCS, choose one explicitly.
+
+The journal walks down the CAM tree and uses the closest MCS on the same branch. It omits geometry groups that have no MCS. Tests in NX 2606 covered multiple setups, a selection under a second MCS, a group directly below the root, manual selection and creation of a new operation. The toolpath calculation is unchanged.
+
+### Arc tolerances since V1.01
+
+New operations use 0.001 mm each for inside and outside tolerances. The journal verifies both after writing the path. This reduces the error when a postprocessor converts arcs to line segments. Recreate existing V1 operations to apply the fix.
 
 In a test using a 60 mm diameter pocket and `3_Axis_Fanuc`, the minimum radial stock calculated from the posted coordinates changed from 0.0944 to 0.1034 mm with a 0.10 mm allowance. Other postprocessors can produce different results. Check your posted coordinates.
 
@@ -20,7 +26,7 @@ Select **one planar floor face** in a closed pocket with vertical walls. The sel
 
 ## Create an operation
 
-1. Optionally highlight one operation in the Operation Navigator. Launch the journal to preselect its available parent groups. Review the program, method, geometry and cutter in the lists.
+1. Optionally highlight one operation in the Operation Navigator. Launch the journal to preselect its available parent groups. Review the program, method, geometry and cutter in the lists. If the geometry field asks you to select an MCS, set it before picking the floor. Existing geometry groups stay unchanged.
 2. Click **Выбрать дно…** (Select floor). Enter the full depth from stock top to the selected floor or click **Верх по точке…** (Pick top). Only the MCS Z of the top point is used. Re-enter depth and entry location after changing geometry.
 3. Set the shape, milling direction, XY stepover in mm or percent of tool diameter, Z increment, corner treatment, stock allowances and clearance. A 25% D stepover spaces turns a quarter of a diameter apart. Floor stock raises the last level. Retract Z is the specified clearance above the higher of stock top and the selected body's bounding box in MCS.
 4. Set the entry parameters, RPM, cutting feed and entry feed. Supply cutting data appropriate to the job. Each Z level has a separate entry.

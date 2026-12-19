@@ -1,5 +1,5 @@
-// NX_Spiral_Pocket — Спиральная обработка карманов · V1.01
-// SCRIPT_VERSION: V1.01
+// NX_Spiral_Pocket — Спиральная обработка карманов · V1.02
+// SCRIPT_VERSION: V1.02
 // Siemens Designcenter 2606 · C# journal · NX_Spiral_Pocket.cs
 // Planar 2.5D only. MCS +Z points out of the pocket. Right-hand flat end mills.
 // Internal floor loops are exclusions. No solid simulation, IPW or holder check.
@@ -569,6 +569,31 @@ internal sealed class SPPlan {
     }
 }
 
+// Only walk down from each view root. The parent of a root in NX is a
+// CAMSetup, which cannot be returned by NCGroup.GetParent() as an NCGroup.
+internal sealed class SPGroupNode {
+    public NCGroup Group;
+    public OrientGeometry Mcs;
+    public bool ContainsSource;
+    public static List<SPGroupNode> Walk(CAMSetup setup,CAMSetup.View view,Op source){
+        var nodes=new List<SPGroupNode>();
+        var visited=new HashSet<Tag>();
+        NCGroup root=setup.GetRoot(view);
+        if(root==null)return nodes;
+        nodes.Add(new SPGroupNode{Group=root,Mcs=root as OrientGeometry});visited.Add(root.Tag);
+        for(int i=0;i<nodes.Count;i++){
+            var node=nodes[i];
+            foreach(CAMObject member in node.Group.GetMembers()){
+                if(member==null)continue;
+                if(source!=null&&member.Tag==source.Tag)node.ContainsSource=true;
+                NCGroup group=member as NCGroup;
+                if(group==null||!visited.Add(group.Tag))continue;
+                nodes.Add(new SPGroupNode{Group=group,Mcs=(group as OrientGeometry)??node.Mcs});
+            }
+        }
+        return nodes;
+    }
+}
 internal sealed class SPFrame {
     public Point3d O;public Vector3d X,Y,Z;public double Floor,BodyTop;
     public static double Dot(Vector3d a,Vector3d b){return a.X*b.X+a.Y*b.Y+a.Z*b.Z;}
@@ -577,11 +602,14 @@ internal sealed class SPFrame {
     public SPV XY(Point3d p){return new SPV(Dot(Delta(p),X),Dot(Delta(p),Y));}
     public double Height(Point3d p){return Dot(Delta(p),Z);}
     public Point3d Abs(SPV v,double z){return new Point3d(O.X+X.X*v.X+Y.X*v.Y+Z.X*z,O.Y+X.Y*v.X+Y.Y*v.Y+Z.Y*z,O.Z+X.Z*v.X+Y.Z*v.Y+Z.Z*z);}
-    public static OrientGeometry Parent(NCGroup g){
-        for(int i=0;i<100&&g!=null;i++){if(g is OrientGeometry)return (OrientGeometry)g;g=g.GetParent();}return null;
+    public static OrientGeometry ResolveMcs(Part p,NCGroup g){
+        if(g==null)return null;
+        foreach(var node in SPGroupNode.Walk(p.CAMSetup,CAMSetup.View.Geometry,null))
+            if(node.Group.Tag==g.Tag)return node.Mcs;
+        return null;
     }
     public static SPFrame Read(Part p,NCGroup g){
-        OrientGeometry m=Parent(g);if(m==null)throw new Exception("В группе геометрии нет MCS.");
+        OrientGeometry m=ResolveMcs(p,g);if(m==null)throw new Exception("Выберите группу геометрии с MCS.");
         var b=p.CAMSetup.CAMGroupCollection.CreateMillOrientGeomBuilder(m);
         try{var f=new SPFrame();var cs=b.Mcs;if(cs==null)throw new Exception("Установу требуется MCS.");
             f.O=cs.Origin;cs.GetDirections(out f.X,out f.Y);f.Z=Cross(f.X,f.Y);
@@ -878,7 +906,7 @@ internal sealed class SPForm {
     void Error(string where,Exception ex){
         diagnostic="Этап — "+where+Environment.NewLine+
             (frame!=null?"Дно Z "+frame.Floor.ToString("0.####")+"   ·   Вход XY "+(entry.HasValue?frame.XY(entry.Value).ToString():"Авто")+Environment.NewLine:"")+
-            "Геометрия "+Group(13).Name+"   ·   Фреза "+Group(14).Name+Environment.NewLine+
+            "Геометрия "+(Group(13)==null?"не выбрана":Group(13).Name)+"   ·   Фреза "+Group(14).Name+Environment.NewLine+
             "Глубина "+values[31]+"   ·   Шаг Z "+values[32]+"   ·   XY "+values[30]+(indices[17]==0?"% D":" мм")+"   ·   R "+values[33]+Environment.NewLine+
             new[]{"Винтовое","Наклонное","Вертикальное"}[indices[19]]+"   ·   R винта "+values[37]+
             "   ·   Угол "+values[38]+"   ·   Длина "+values[39]+"   ·   Азимут "+values[40]+Environment.NewLine+NX_Spiral_Pocket.Details(ex);
@@ -889,16 +917,17 @@ internal sealed class SPForm {
         Collect(13,CAMSetup.View.Geometry,source);Collect(14,CAMSetup.View.MachineTool,source);
     }
     void Collect(int id,CAMSetup.View view,Op source){
-        var all=new List<NCGroup>();var list=new List<NCGroup>();groups[id]=list;
-        NCGroup target=source==null?null:source.GetParent(view);all.Add(part.CAMSetup.GetRoot(view));
-        for(int i=0;i<all.Count;i++){
-            NCGroup g=all[i];foreach(CAMObject o in g.GetMembers())if(o is NCGroup)all.Add((NCGroup)o);
-            if(i==0||g.Name.StartsWith("NONE",StringComparison.OrdinalIgnoreCase))continue;
-            if(id==13&&SPFrame.Parent(g)==null)continue;
+        var all=SPGroupNode.Walk(part.CAMSetup,view,source);
+        var list=new List<NCGroup>();groups[id]=list;
+        for(int i=1;i<all.Count;i++){
+            NCGroup g=all[i].Group;
+            if(g.Name.StartsWith("NONE",StringComparison.OrdinalIgnoreCase))continue;
+            if(id==13&&all[i].Mcs==null)continue;
             if(id==14&&(!(g is CamTool)||!SPJob.IsMill((CamTool)g)))continue;
-            if(target!=null&&g.Tag==target.Tag)indices[id]=list.Count;list.Add(g);
+            if(all[i].ContainsSource)indices[id]=list.Count;list.Add(g);
         }
         if(list.Count==0)throw new Exception(new[]{"Создайте группу PROGRAM.","Создайте метод фрезерования.","Нужна геометрия с MCS.","Создайте концевую фрезу в CAM."}[id-11]);
+        if(id==13&&source!=null&&!indices.ContainsKey(id))list.Insert(0,null);
     }
     NCGroup Group(int id){return groups[id][indices.ContainsKey(id)?indices[id]:0];}
     IntPtr Keep(IntPtr h){if(h==Zero)throw new Exception("Не удалось создать элементы окна.");resources.Add(h);return h;}
@@ -921,7 +950,7 @@ internal sealed class SPForm {
         Label(x,y,w,caption);Child(id,"COMBOBOX","",x,y+20,w,250,0x210203,false);
         if(groups.ContainsKey(id)){
             foreach(var g in groups[id]){
-                string text=g.Name;if(id==14)text="Ø"+SPJob.ToolVal((CamTool)g,1000).ToString("0.###")+"   "+text;
+                string text=g==null?"Выберите группу с MCS…":g.Name;if(id==14)text="Ø"+SPJob.ToolVal((CamTool)g,1000).ToString("0.###")+"   "+text;
                 SendText(ct[id],0x143,Zero,text);
             }
         }else foreach(string text in opts)SendText(ct[id],0x143,Zero,text);
@@ -987,6 +1016,7 @@ internal sealed class SPForm {
         string label=n==0?"Центр винта":"Начало врезания";
         Set(51,label+"   ·   "+(entry.HasValue&&frame!=null?"XY в MCS   "+frame.XY(entry.Value):"автоматически"));
         Set(52,shape==null?"Выберите дно и проверьте группы CAM. Укажите глубину или точку верха, обороты и две подачи. Азимут отсчитывается от +X MCS.":"Контуров на дне — "+shape.Loops.Count+". Стенка и дно — припуски. Азимут отсчитывается от +X MCS. Для проверки пути нажмите «Рассчитать».");
+        if(Group(13)==null)Set(52,"У выбранной операции нет доступной MCS. Выберите установ в списке «Геометрия / MCS».");
         Status("Для плоского дна и вертикальных стенок. Все внутренние границы исключаются. Перед выводом УП проверьте заготовку, инструмент и оснастку в NX.",false);
         InvalidateRect(ct[50],Zero,true);
     }
@@ -1000,6 +1030,7 @@ internal sealed class SPForm {
     }
     void Calculate(){
         Stale();
+        if(Group(13)==null)throw new Exception("Сначала выберите группу геометрии с MCS.");
         if(frame==null||shape==null)throw new Exception("Выберите дно и проверьте MCS.");
         var t=(CamTool)Group(14);int n=indices[19];
         var c=new SPConfig{D=SPJob.ToolVal(t,1000),Mode=indices[15],Entry=n,Climb=indices[16]==0,Fixed=indices[18]==1,Finish=finish,
@@ -1136,7 +1167,7 @@ internal sealed class SPForm {
 }
 
 public class NX_Spiral_Pocket {
-    public const string SCRIPT_VERSION="V1.01";
+    public const string SCRIPT_VERSION="V1.02";
     public static readonly string Title="Спиральная обработка кармана — "+SCRIPT_VERSION+" — "+Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int MessageBoxW(IntPtr parent,string message,string title,uint flags);
     internal static void Message(string value,bool error){

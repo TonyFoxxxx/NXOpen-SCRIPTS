@@ -21,7 +21,7 @@
 | [NX_Clean_Operation_Names.cs](scripts/NX_Clean_Operation_Names.cs) | V1 | Очистка служебных хвостов и нумерации в именах всех операций с сохранением Z. | [Все функции](docs/clean-operation-names.md) |
 | [PlanarCHIK.cs](scripts/PlanarCHIK.cs) | V1.01 | Tool Position On для границ выбранных PLANAR_MILL и единый припуск Stock по запросу. | [Все функции](docs/planarchik.md) |
 | [NX_Planar_Add_Curves.cs](scripts/NX_Planar_Add_Curves.cs) | V1.12 | По одной границе на кривую в Part и/или Blank, ON/TANTO, плоскость со смещением и живая палитра подсветки. | [Все функции](docs/planar-add-curves.md) |
-| [NX_Spiral_Pocket.cs](scripts/NX_Spiral_Pocket.cs) | V1.01 | Спиральная обработка плоских карманов с обходом островков, скруглениями в XY и выбором врезания. Тестовая версия. | [Все функции](docs/spiral-pocket.md) |
+| [NX_Spiral_Pocket.cs](scripts/NX_Spiral_Pocket.cs) | V1.02 | Спиральная обработка плоских карманов с обходом островков, скруглениями в XY и выбором врезания. Тестовая версия. | [Все функции](docs/spiral-pocket.md) |
 | [PATTERN_CURVE.cs](scripts/PATTERN_CURVE.cs) | V1.06 | Массив кривых с модели или назначенных границ Part и Blank внутри одной CAM-операции. | [Все функции](docs/pattern-curve.md) |
 | [NX_PlanarMill_Select_Curves.cs](scripts/NX_PlanarMill_Select_Curves.cs) | V1.25 | Оси гравировки и точки D/2 для выбранной или новой PLANAR_MILL. | [Все функции](docs/planar-mill-curves.md) |
 | [NX_Engraving_Operation_Diagnostic.cs](scripts/NX_Engraving_Operation_Diagnostic.cs) | V1.01 | Снимок параметров операции гравировки, отчёт и JSON для диагностики. | [Все функции](docs/engraving-operation-diagnostic.md) |
@@ -41,7 +41,11 @@
 
 По ссылке **«Все функции»** доступны возможности скрипта, порядок запуска, настройки, создаваемые файлы и ограничения. Изменения между версиями перечислены в [CHANGELOG.md](CHANGELOG.md).
 
-### Последнее обновление — NX_Spiral_Pocket V1.01 · 19.12.2026
+### Последнее обновление — NX_Spiral_Pocket V1.02 · 19.12.2026
+
+Устранена ошибка InvalidCastException при запуске в проекте с группой геометрии вне MCS. Окно открывается как с выбранной операцией, так и без выделения. Если у выбранной операции нет доступной MCS, установ нужно указать вручную. [Руководство](docs/spiral-pocket.md#изменения-последней-версии).
+
+### Также опубликовано — NX_Spiral_Pocket V1.01 · 19.12.2026
 
 Для новой операции установлены допуски внутрь и наружу по 0,001 мм. Скрипт проверяет их после записи. Это уменьшает погрешность при разбиении дуг на прямые постпроцессором. Для применения исправления к операциям V1 создайте их заново. [Руководство](docs/spiral-pocket.md#изменения-последней-версии).
 
