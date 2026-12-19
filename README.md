@@ -21,7 +21,7 @@
 | [NX_Clean_Operation_Names.cs](scripts/NX_Clean_Operation_Names.cs) | V1 | Очистка служебных хвостов и нумерации в именах всех операций с сохранением Z. | [Все функции](docs/clean-operation-names.md) |
 | [PlanarCHIK.cs](scripts/PlanarCHIK.cs) | V1.01 | Tool Position On для границ выбранных PLANAR_MILL и единый припуск Stock по запросу. | [Все функции](docs/planarchik.md) |
 | [NX_Planar_Add_Curves.cs](scripts/NX_Planar_Add_Curves.cs) | V1.12 | По одной границе на кривую в Part и/или Blank, ON/TANTO, плоскость со смещением и живая палитра подсветки. | [Все функции](docs/planar-add-curves.md) |
-| [NX_Spiral_Pocket.cs](scripts/NX_Spiral_Pocket.cs) | V1.07 | Спираль в штатном окне NX с поддержкой Tool Side → Inside. Нужна лицензия NX Open Author. Тестовая версия. | [Все функции](docs/spiral-pocket.md) |
+| [NX_Spiral_Pocket.cs](scripts/NX_Spiral_Pocket.cs) | V1.08 | Спиральная обработка карманов с настройкой врезания и уровней в NX. Нужна лицензия NX Open Author. Тестовая версия. | [Все функции](docs/spiral-pocket.md) |
 | [PATTERN_CURVE.cs](scripts/PATTERN_CURVE.cs) | V1.07 | Добавление кривых в Part и Blank без копий или массив кривых и границ в одной CAM-операции. | [Все функции](docs/pattern-curve.md) |
 | [NX_PlanarMill_Select_Curves.cs](scripts/NX_PlanarMill_Select_Curves.cs) | V1.25 | Оси гравировки и точки D/2 для выбранной или новой PLANAR_MILL. | [Все функции](docs/planar-mill-curves.md) |
 | [NX_Engraving_Operation_Diagnostic.cs](scripts/NX_Engraving_Operation_Diagnostic.cs) | V1.01 | Снимок параметров операции гравировки, отчёт и JSON для диагностики. | [Все функции](docs/engraving-operation-diagnostic.md) |
@@ -41,7 +41,11 @@
 
 По ссылке **«Все функции»** доступны возможности скрипта, порядок запуска, настройки, создаваемые файлы и ограничения. Изменения между версиями перечислены в [CHANGELOG.md](CHANGELOG.md).
 
-### Последнее обновление — Апдейтер V1.24 · 20.12.2026
+### Последнее обновление — NX_Spiral_Pocket V1.08 · 20.12.2026
+
+**Ramp on Shape** ведёт фрезу по сужающейся спирали к первой точке резания без разворота. Направление задаёт **Cut Direction**. При **Common Depth = 0** остаётся один уровень у дна с учётом припуска. [Руководство](docs/spiral-pocket.md#изменения-последней-версии).
+
+### Также опубликовано — Апдейтер V1.24 · 20.12.2026
 
 Окно появляется до завершения запуска WebView2. Каталог загружается параллельно, а проверка неизменённых скриптов ускорена. За диалогами вместо серой заливки появилось лёгкое размытие. [Руководство](docs/updater.md#изменения-последней-версии).
 

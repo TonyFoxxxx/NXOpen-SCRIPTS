@@ -2,6 +2,11 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-20 — NX_Spiral_Pocket V1.08
+
+- **Ramp on Shape** now follows an inward spiral in the selected **Cut Direction**. Entry ends at the first cutting point at layer depth, with its last segment aligned to the initial cutting tangent. The calculation accounts for **Region Start Points**, walls and islands.
+- In **Constant** mode, **Common Depth = 0** produces one level with **Final Floor Stock**, just like **Floor Only**. Positive values retain multiple depth passes as needed.
+
 ## 2026-12-20 — Script updater V1.24
 
 The window opens before WebView2 finishes starting. The catalog loads in parallel and unchanged scripts are checked faster. A light blur replaces the gray overlay behind dialogs. [Guide](docs/en/updater.md#latest-release).

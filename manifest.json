@@ -88,10 +88,10 @@
       "id": "NX_Spiral_Pocket",
       "name": "Спиральная обработка карманов · тест",
       "file": "NX_Spiral_Pocket.cs",
-      "version": "V1.07",
+      "version": "V1.08",
       "path": "scripts/NX_Spiral_Pocket.cs",
-      "sha256": "e104b79f699eeb56c000758535f38e71cdd3a246712346e4117f8e2114602431",
-      "description": "Исправлен расчёт с Tool Side → Inside. После перезапуска NX подключите журнал и повторите Generate в операции V1.06. Нужна лицензия NX Open Author.",
+      "sha256": "997979bd2eed09ed205a95804db6eb06a9364aac54e55a21846e17f61bede74d",
+      "description": "Ramp on Shape ведёт по спирали к началу резания без разворота. Common Depth = 0 даёт один уровень у дна с припуском. Перезапустите NX и подключите журнал. Нужна лицензия NX Open Author.",
       "release_date": "2026-12-20"
     },
     {
