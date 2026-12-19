@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-20 — Script updater V1.24
+
+The window opens before WebView2 finishes starting. The catalog loads in parallel and unchanged scripts are checked faster. A light blur replaces the gray overlay behind dialogs. [Guide](docs/en/updater.md#latest-release).
+
 ## 2026-12-20 — NX_Spiral_Pocket V1.07
 
 Fixed a false rejection of **Tool Side → Inside** on a closed outer boundary. The module uses the enclosing loop and excludes inner loops without modifying boundary settings. Restart NX and load the journal to regenerate an existing V1.06 operation. Verified repeated generation on a saved operation with one circular edge and **Plane → Specify**.

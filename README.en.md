@@ -37,11 +37,15 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 | [NX_Open_Project_Folder.cs](scripts/NX_Open_Project_Folder.cs) | V1.01 | Open the current PRT folder in Windows Explorer. | [All features](docs/en/open-project-folder.md) |
 | [NX_Open_Setup_Cards_Folder.py](scripts/NX_Open_Setup_Cards_Folder.py) | V1.01 | Open the current project's setup-sheet folder. | [All features](docs/en/open-setup-cards-folder.md) |
 | [NX_Mirror_Project.py](scripts/NX_Mirror_Project.py) | V1.30.10 | CAM-copy trial; historical-support access and one-body experiments with mandatory rollback. No components or automatic save. | [All features](docs/en/mirror-project.md) |
-| [NX_Update_Scripts.py](scripts/NX_Update_Scripts.py) | V1.23 | Install and update selected scripts from GitHub or a folder. | [All features](docs/en/updater.md) |
+| [NX_Update_Scripts.py](scripts/NX_Update_Scripts.py) | V1.24 | Install and update selected scripts from GitHub or a folder. | [All features](docs/en/updater.md) |
 
 Each guide covers features, use, settings, output files and limitations. See the [changelog](CHANGELOG.en.md) for release history.
 
-### Latest update — NX_Spiral_Pocket V1.07 · 2026-12-20
+### Latest update — Script updater V1.24 · 2026-12-20
+
+The window opens before WebView2 finishes starting. The catalog loads in parallel and unchanged scripts are checked faster. A light blur replaces the gray overlay behind dialogs. [Guide](docs/en/updater.md#latest-release).
+
+### Also released — NX_Spiral_Pocket V1.07 · 2026-12-20
 
 Fixed the **Material Side** error for closed edges with **Tool Side → Inside**. Restart NX, load the updated journal and click **Generate** in the same V1.06 operation. [Guide](docs/en/spiral-pocket.md#latest-release).
 

@@ -1,12 +1,14 @@
-# Script updater V1.23
+# Script updater V1.24
 
 [Русский](../updater.md) | **English** · [Script](../../scripts/NX_Update_Scripts.py) · [Installation and buttons](installation.md)
 
 ## Latest release
 
-**V1.23 · 2026-12-19.** Changing the accent color now immediately updates the window background, table header, selected row, scrollbar, controls and dialogs, even when all scripts are up to date.
+**V1.24 · 2026-12-20.** The window opens before WebView2 finishes starting. The catalog loads in parallel and unchanged scripts are checked faster. A light blur replaces the gray overlay behind dialogs.
 
-All four palettes were checked in Chromium using the HTML embedded in the journal. This release has not been tested inside NX 2606.
+The initial frame shows the loading status in the same window. Press Esc or click the close button to leave during startup. For GitHub entries, the shortcut requires an exact SHA-256 match of the source payload, a matching local version header and an intact installation marker if present. Different builds and local edits still use the full parser. Every download and the final selection are checked before writing.
+
+With 24 current scripts and a local copy of the catalog, median comparison time over seven Linux runs fell from 1.21 s to 0.058 s. This excludes NX, network access and WebView2 startup. The dialogs were checked in Chromium. This release has not been timed inside NX 2606.
 
 ## Launch and selection
 
@@ -46,10 +48,20 @@ Numbering journal code and its INI/workbook are handled separately. You can conn
 
 ## Upgrading to V1.20
 
-V1.20 introduced extended versions such as V1.30.10. From V1.13–V1.19, select only the updater in the old window and install the current V1.23. Close and reopen it to load the full catalog. V1.12 and older require [one manual migration](installation.md).
+V1.20 introduced extended versions such as V1.30.10. From V1.13–V1.19, select only the updater in the old window and install the current V1.24. Close and reopen it to load the full catalog. V1.12 and older require [one manual migration](installation.md).
 
 ## Runtime and catalog
 
 Requires Microsoft Edge WebView2 Runtime x64. The journal reuses the DXF exporter's verified loader and LocalAppData profile. On the first use the loader is unpacked from the journal. HTML, SVG and the Inter font are supplied from memory without an external browser, HTTP server or temporary HTML. If the renderer cannot start, Windows shows the cause; repair the Runtime and retry. The updater does not open or save the NX part.
 
 The catalog stays at schema 1. `version` is the base release; optional `release_version` is its full version. Optional `release_date` (YYYY-MM-DD) belongs to that specific release. Missing or invalid dates display as a dash. The date field does not raise the minimum version for old clients. [Publishing](publishing.md).
+
+## Optional NX startup test on Windows
+
+From a checkout with Python 3 and `UGII_BASE_DIR` pointing to the NX installation, run the [startup probe](../../tests/fixtures/UpdaterNxStartup.py) from the existing background task:
+
+```console
+python tools/run_tests.py --timeout 150 -- python tests/fixtures/UpdaterNxStartup.py
+```
+
+The probe refuses to run outside the test runner’s private desktop. It starts a separate NX journal process using the checkout catalog and an isolated WebView2 profile. It does not install scripts or open a part. The runner log shows `NX_UPDATER_START_OK` followed by elapsed milliseconds from journal loading to the first window, the HTML handshake and sending the catalog. These times exclude starting NX itself and fetching GitHub data.

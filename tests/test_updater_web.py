@@ -19,6 +19,71 @@ class SessionTests(unittest.TestCase):
         self.ini.write_text('[Paths]\nworking_folder='+str(self.root)+'\n[Personal]\nkeep=unchanged\n')
         self.s=u.CatalogSession(str(self.journal),threading.Event(),self.fx.fetch)
 
+    def test_first_scan_and_page_handshake_in_either_order(self):
+        self.fx.add_script('First.py')
+        for early,offline in ((True,False),(True,True),(False,False),(False,True)):
+            with self.subTest(scan_first=early,offline=offline):
+                entered,go=threading.Event(),threading.Event()
+                def fetch(*args):
+                    entered.set()
+                    if not go.wait(5):raise TimeoutError('test gate')
+                    if offline:raise OSError('offline')
+                    return self.fx.fetch(*args)
+                host=u.WebWindow(Mock(),None,str(self.journal))
+                host.session.fetch=Mock(side_effect=fetch)
+                out=[];host.send=out.append
+                with patch.object(host,'start_web'):
+                    host.start()
+                try:
+                    self.assertTrue(entered.wait(3))
+                    if early:
+                        go.set();host.thread.join(3)
+                        self.assertFalse(host.thread.is_alive())
+                    host.dispatch_pending()
+                    self.assertFalse(out)
+                    host.commands.put({'cmd':'ready'});host.dispatch_pending()
+                    if not early:
+                        self.assertEqual(host.phase,'loading')
+                        go.set();host.thread.join(3)
+                    host.commands.put({'cmd':'ready'});host.dispatch_pending()
+                    host.session.fetch.assert_called_once()
+                    self.assertEqual([x['phase'] for x in out if x['type']=='state'],
+                                     ['error' if offline else 'ready'])
+                    if offline:self.assertIn('offline',out[-1]['text'])
+                    else:self.assertEqual(out[-1]['rows'][0]['id'],'First')
+                finally:
+                    go.set();host.thread.join(4)
+
+    def test_fast_catalog_match_preserves_manual_and_conflicting_versions(self):
+        self.fx.add_script('First.py')
+        target=self.root/'First.py'
+        for data in (base.source(),u.pack_script(base.source(),target.name)):
+            target.write_bytes(data)
+            with patch.object(u,'version_declarations',side_effect=AssertionError('reparsed published source')):
+                self.assertEqual(self.s.refresh()['rows'][0]['kind'],'current')
+        target.write_bytes(data.replace(b'SCRIPT_VERSION = "V1.10"',b'SCRIPT_VERSION = "V1.09"'))
+        conflict=self.s.refresh()['rows'][0]
+        self.assertEqual(conflict['kind'],'blocked')
+        self.assertIn('Разные версии',conflict['reason'])
+        target.write_bytes(data.replace(b'SCRIPT_VERSION =',b'SCRIPT_VERSION  ='))
+        changed=self.s.refresh()['rows'][0]
+        self.assertEqual(changed['kind'],'manual')
+        self.assertFalse(changed['checked'])
+
+    @unittest.skipUnless(os.name=='nt','Windows private desktop')
+    def test_native_startup_is_painted_before_webview_and_early_close_stops(self):
+        api=u._Windows();host=u.WebWindow(api,None,str(self.journal),self.s)
+        with patch.object(api,'paint_start',wraps=api.paint_start) as paint:
+            def before_web():
+                self.assertTrue(api.IsWindowVisible(host.hwnd))
+                self.assertGreater(paint.call_count,0)
+                api.SendMessageW(host.hwnd,0x100,27,0)  # Escape while the browser is not ready
+            with patch.object(host,'start_web',side_effect=before_web):
+                self.assertIsNone(host.run())
+        self.assertTrue(host.closed)
+        self.assertIsNone(host.thread)
+        self.assertFalse(api.IsWindow(host.hwnd))
+
     def test_only_catalog_names_appear_real_install_rescan_and_keep_ini(self):
         record=self.fx.add_script('First.py');record['release_date']='2026-12-09'
         other=self.root/'Mine.py';other.write_bytes(b'# private');before=self.ini.read_bytes()

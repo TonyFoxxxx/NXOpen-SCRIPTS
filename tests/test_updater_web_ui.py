@@ -38,8 +38,11 @@ class Browser(unittest.TestCase):
             e=fx.add_script(k+'.py','V1.10');e.update(name=k,release_date=('2026-12-09','2026-11-01','2026-12-08','bad')[i])
             if k!='New':(fx.root/e['file']).write_bytes((base.source('V1.02') if k=='OldManual' else u.pack_script(base.source(e['version'] if k=='Current' else 'V1.09'),e['file'])))
         session=u.CatalogSession(str(fx.root/'NX_Update_Scripts.py'),threading.Event(),fx.fetch)
-        host=u.WebWindow(Mock(),None,session.path,session);out=[];host.send=out.append;host.anchor=(0,0,1240,784)
-        f=fx.root/'panel.html';f.write_bytes(u.web_document())
+        host=u.WebWindow(Mock(),None,session.path,session);out=[];host.send=out.append
+        session.fetch=Mock(side_effect=OSError('offline'))
+        with patch.object(host,'start_web'):
+            host.start()
+        f=fx.root/'panel.html';f.write_bytes(host.html)
         with sync_playwright() as pw:
             exe=os.environ.get('NX_UPDATER_CHROME') or (pw.chromium.executable_path if Path(pw.chromium.executable_path).is_file() else None)
             if not exe:self.skipTest('Set NX_UPDATER_CHROME to a Chromium executable')
@@ -52,7 +55,7 @@ class Browser(unittest.TestCase):
                 while host.job:
                     result=host.events.get(timeout=8);host.finish_job(*result)
                 while out:page.evaluate('m=>deliver(m)',out.pop(0))
-            session.fetch=Mock(side_effect=OSError('offline'));cycle()
+            cycle()
             self.assertTrue(page.locator('#report').is_visible());page.locator('#report [data-dismiss]').click()
             session.fetch=fx.fetch;page.locator('#retry').click();cycle()
             rows=page.locator('#rows tr');self.assertEqual(rows.count(),4)
