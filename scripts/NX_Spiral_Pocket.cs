@@ -1,5 +1,5 @@
-// NX_Spiral_Pocket — Спиральная обработка карманов · V1.08
-// SCRIPT_VERSION: V1.08
+// NX_Spiral_Pocket — Спиральная обработка карманов · V1.09
+// SCRIPT_VERSION: V1.09
 // Siemens Designcenter 2606 · C# journal · NX_Spiral_Pocket.cs
 // Planar 2.5D only. MCS +Z points out of the pocket. Right-hand flat end mills.
 // Internal Part Boundaries are exclusions. No solid simulation, IPW or holder check.
@@ -1033,7 +1033,7 @@ internal sealed class SPJob {
             SPNative.Read(j,op,pocket);j.Build();return j;
         }
         if(PlanarVersion(op)==2&&!SPState.Present(op))
-            throw new Exception("Это операция из старого шаблона без настроек. Создайте SPIRAL_POCKET из QM_SPIRAL V1.08 и укажите параметры в NX.");
+            throw new Exception("Это операция из старого шаблона без настроек. Создайте SPIRAL_POCKET из QM_SPIRAL V1.09 и укажите параметры в NX.");
         var state=SPState.Read(op,j.Tool);var c=state.C;c.Check();CheckTool(j.Tool,c);
         j.Frame=SPFrame.Read(p,j.Geom);var shape=j.Frame.Boundaries(op);
         j.OverrideZ=state.Floor;j.Percent=state.Percent;
@@ -1220,7 +1220,7 @@ internal sealed class SPJob {
         return t.ToString();
     }
     public void SaveParameters(Op op){
-        if(Native(op))throw new Exception("Параметры V1.08 задаются в самой операции NX.");
+        if(Native(op))throw new Exception("Параметры V1.09 задаются в самой операции NX.");
         var c=Plan.C;var uf=UFSession.GetUFSession();
         new SPState{C=c,Floor=Legacy(op)?OverrideZ:null,Percent=Percent}.Save(op);
         uf.Param.SetIntValue(op.Tag,4008,0);uf.Param.SetDoubleValue(op.Tag,4005,c.Rpm);uf.Param.SetIntValue(op.Tag,4013,1);
@@ -1658,7 +1658,7 @@ internal sealed class SPForm {
 }
 
 public class NX_Spiral_Pocket {
-    public const string SCRIPT_VERSION="V1.08";
+    public const string SCRIPT_VERSION="V1.09";
     public static readonly string Title="Спиральная обработка кармана — "+SCRIPT_VERSION+" — "+Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int MessageBoxW(IntPtr parent,string message,string title,uint flags);
     internal static void Message(string value,bool error){
@@ -1750,31 +1750,59 @@ public class NX_Spiral_Pocket {
     public static void Main(){}
     public static int GetUnloadOption(string arg){return (int)Session.LibraryUnloadOption.Immediately;}
 #else
+    // Only an explicit journal run offers user settings. No startup script,
+    // services or UI callbacks run when NX opens a part or calculates a path.
     public static void Main(string[] args){
         try{
-            Part p=Work();var s=Session.GetSession();
-            if(s.Parts.Display==null||s.Parts.Display.Tag!=p.Tag)throw new Exception("Сделайте рабочую деталь отображаемой.");
-            SPInstall.Register(p);
-            if(s.IsBatch)return;
-            int count;Tag[] tags;UFSession.GetUFSession().UiOnt.AskSelectedNodes(out count,out tags);
-            var node=count==1?NXOpen.Utilities.NXObjectManager.Get(tags[0]):null;
-            Op src=node as Op;
-            if(!SPJob.Ours(src)||SPJob.Native(src)){
-                UFSession.GetUFSession().Ui.SetStatus("Spiral Pocket "+SCRIPT_VERSION+" | Create Operation > QM_SPIRAL > SPIRAL_POCKET | Follow Part");
-                return;
+            var s=Session.GetSession();
+            if(s.IsBatch){SPInstall.Register(Work());return;}
+            Op src=null;
+            if(s.IsCamSessionInitialized()&&s.Parts.Work!=null&&s.Parts.Display!=null){
+                int count;Tag[] tags;UFSession.GetUFSession().UiOnt.AskSelectedNodes(out count,out tags);
+                src=count==1?NXOpen.Utilities.NXObjectManager.Get(tags[0]) as Op:null;
             }
-            // Old editor is available only by deliberately running the journal on a legacy operation.
-            new SPForm(p,src,false).Run();
-        }catch(Exception e){Message("Открытие или работа окна NX"+Environment.NewLine+Details(e),true);}
+            bool legacy=src!=null&&SPJob.Ours(src)&&!SPJob.Native(src);
+            var startup=new SPStartup(SPInstall.Root(),new SPAccount());
+            int action=0;
+            if(!legacy){
+                bool configured=startup.Configured();
+                string prompt=configured?
+                    "Автоподключение SPIRAL_POCKET настроено для вашей учётной записи Windows.\r\n\r\n"+
+                    "Да — обновить модуль и список шаблонов для следующих сеансов NX.\r\n"+
+                    "Нет — отключить автоподключение.\r\nОтмена — оставить всё как есть.":
+                    "Подключать SPIRAL_POCKET при каждом запуске NX?\r\n\r\n"+
+                    "Да — для вашей учётной записи Windows. NX будет читать личную копию списков шаблонов CAM и путь к DLL. Настройку увидят и другие версии NX в этой учётной записи.\r\n\r\n"+
+                    "Нет — только в этом сеансе NX.\r\nОтмена — ничего не менять.";
+                IntPtr parent=UFSession.GetUFSession().Ui.GetDefaultParent();
+                action=MessageBoxW(parent,prompt,Title+" — Подключение",configured?0x223u:0x123u);
+                if(action!=6&&action!=7)return;
+                if(configured&&action==7){
+                    startup.Disable();
+                    Message("Автоподключение отключено. Изменения вступят в силу при новом запуске NX. Текущая сессия и файлы шаблонов сохранены.",false);return;
+                }
+            }
+            Part p=Work();
+            if(s.Parts.Display==null||s.Parts.Display.Tag!=p.Tag)throw new Exception("Сделайте рабочую деталь отображаемой.");
+            if(action==6){
+                bool now=startup.Enable(p);
+                Message("Автоподключение SPIRAL_POCKET настроено для вашей учётной записи.\r\n"+
+                    (now?"Операция доступна в этой сессии.":"Сохраните работу и перезапустите NX для смены модуля.")+
+                    "\r\n\r\nCreate Operation → QM_SPIRAL → SPIRAL_POCKET\r\nВ следующих сеансах запускать журнал не нужно."+
+                    "\r\n\r\nПосле обновления скрипта или изменения списков шаблонов запустите журнал один раз и выберите «Да». Для отключения выберите «Нет».",false);return;
+            }
+            SPInstall.Register(p);
+            if(legacy){new SPForm(p,src,false).Run();return;}
+            UFSession.GetUFSession().Ui.SetStatus("Spiral Pocket "+SCRIPT_VERSION+" | Create Operation > QM_SPIRAL > SPIRAL_POCKET | Follow Part");
+        }catch(Exception e){Message("Подключение или работа в NX"+Environment.NewLine+Details(e),true);}
     }
     public static int GetUnloadOption(string arg){return (int)Session.LibraryUnloadOption.Immediately;}
 #endif
 }
 
 #if !SPIRAL_MODULE
-// Register for this NX process only. Keep Siemens files and global configuration untouched.
+// Install the journal payload separately from the user's CAM part and Siemens files.
 internal static class SPInstall {
-    const string Variable="QM_SPIRAL_PLANAR";
+    internal const string Variable="QM_SPIRAL_PLANAR",LegacyVariable="QM_SPIRAL_POCKET",LibraryName="QMSpiral109.dll";
     const string Template="QM_SPIRAL";
     static void TemplatePart(Session s,Part original,string path){
         if(System.IO.File.Exists(path))return;
@@ -1833,7 +1861,7 @@ internal static class SPInstall {
         for(int i=0;same&&i<data.Length;i++)same=data[i]==installed[i];
         if(!same)throw new Exception("Файл DLL отличается от поставляемого. Проверьте "+dest+Environment.NewLine+"SHA-256 пакета DLL "+SPPayload.Hash);
     }
-    static bool Active(Session session){
+    internal static bool Active(Session session){
         foreach(string t in session.CAMSession.GetTemplateTypes())if(string.Equals(t,Template,StringComparison.OrdinalIgnoreCase)){
             foreach(string st in session.CAMSession.GetTemplateSubtypes(t,CAMSession.ObjectSubtype.Operation))
                 if(st=="SPIRAL_POCKET")return true;
@@ -1841,23 +1869,30 @@ internal static class SPInstall {
         }
         return false;
     }
-    public static void Register(Part p){
+    internal static string Root(){
         string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         if(string.IsNullOrEmpty(local))throw new Exception("Не найдена папка LocalAppData.");
-        Register(p,System.IO.Path.Combine(local,@"QMilling\NX2606\SpiralPocket",NX_Spiral_Pocket.SCRIPT_VERSION));
+        return System.IO.Path.Combine(local,@"QMilling\NX2606\SpiralPocket");
+    }
+    internal static void Prepare(Part p,string dir){
+        System.IO.Directory.CreateDirectory(dir);
+        Module(System.IO.Path.Combine(dir,LibraryName));
+        TemplatePart(Session.GetSession(),p,System.IO.Path.Combine(dir,Template+".prt"));
+    }
+    public static void Register(Part p){
+        Register(p,System.IO.Path.Combine(Root(),NX_Spiral_Pocket.SCRIPT_VERSION));
     }
     internal static void Register(Part p,string dir){
         var s=Session.GetSession();
-        string dll=System.IO.Path.Combine(dir,"QMSpiral108.dll"),prt=System.IO.Path.Combine(dir,Template+".prt");
+        string dll=System.IO.Path.Combine(dir,LibraryName),prt=System.IO.Path.Combine(dir,Template+".prt");
         string prior=Environment.GetEnvironmentVariable(Variable);
         if(!string.IsNullOrEmpty(prior)&&!string.Equals(prior,dll,StringComparison.OrdinalIgnoreCase))
             throw new Exception("В сессии уже задан другой путь "+Variable+". Проверьте версию и перезапустите NX.");
-        if(Active(s)&&string.IsNullOrEmpty(prior))throw new Exception("В этой сессии уже подключён другой QM_SPIRAL. Сохраните работу, перезапустите NX и запустите журнал V1.08 до создания операции.");
-        System.IO.Directory.CreateDirectory(dir);Module(dll);
-        if(!Active(s))TemplatePart(s,p,prt);
+        if(Active(s)&&string.IsNullOrEmpty(prior))throw new Exception("В этой сессии уже подключён другой QM_SPIRAL. Сохраните работу, перезапустите NX и запустите журнал V1.09 до создания операции.");
+        if(!Active(s))Prepare(p,dir);else Module(dll);
         Environment.SetEnvironmentVariable(Variable,dll,EnvironmentVariableTarget.Process);
         s.SetEnvironmentVariableValue(Variable,dll);
-        const string old="QM_SPIRAL_POCKET";
+        const string old=LegacyVariable;
         if(string.IsNullOrEmpty(Environment.GetEnvironmentVariable(old))){
             Environment.SetEnvironmentVariable(old,dll,EnvironmentVariableTarget.Process);
             s.SetEnvironmentVariableValue(old,dll);
@@ -1866,14 +1901,174 @@ internal static class SPInstall {
         if(!Active(s))throw new Exception("NX не добавил SPIRAL_POCKET в Create Operation.");
     }
 }
+
+// These Windows user settings are changed only from the manual setup dialog.
+// Keep writes separate from the CAM callback and from session-only registration.
+internal class SPAccount {
+    public virtual string Read(string key){return Environment.GetEnvironmentVariable(key,EnvironmentVariableTarget.User);}
+    public virtual string Machine(string key){return Environment.GetEnvironmentVariable(key,EnvironmentVariableTarget.Machine);}
+    public virtual void Write(string key,string value){Environment.SetEnvironmentVariable(key,value,EnvironmentVariableTarget.User);}
+}
+internal sealed class SPStartup {
+    const string Sets="UGII_CAM_TEMPLATE_SET_DIR";
+    static readonly string[] Keys={SPInstall.Variable,SPInstall.LegacyVariable,Sets};
+    readonly string root,dir,dll;
+    readonly SPAccount account;
+    public SPStartup(string folder,SPAccount user){
+        root=System.IO.Path.GetFullPath(folder).TrimEnd('\\')+"\\";
+        dir=System.IO.Path.Combine(root,NX_Spiral_Pocket.SCRIPT_VERSION);
+        dll=System.IO.Path.Combine(dir,SPInstall.LibraryName);
+        account=user;
+    }
+    static bool Equal(string a,string b){return String.Equals(a,b,StringComparison.OrdinalIgnoreCase);}
+    static bool SameDir(string a,string b){
+        if(String.IsNullOrEmpty(a)||String.IsNullOrEmpty(b))return false;
+        return Equal(System.IO.Path.GetFullPath(a).TrimEnd('\\'),System.IO.Path.GetFullPath(b).TrimEnd('\\'));
+    }
+    bool Owned(string key,string value){
+        if(String.IsNullOrEmpty(value)||!value.StartsWith(root,StringComparison.OrdinalIgnoreCase))return false;
+        string[] components=value.Substring(root.Length).TrimEnd('\\').Split('\\');
+        if(components.Length!=2||!System.Text.RegularExpressions.Regex.IsMatch(components[0],@"^V[0-9]+\.[0-9]{2}$"))return false;
+        if(key==Sets)return System.Text.RegularExpressions.Regex.IsMatch(components[1],@"^Set-[0-9A-F]{16}$");
+        return Equal(components[1],"QMSpiral"+components[0].Substring(1).Replace(".","")+".dll");
+    }
+    public bool Configured(){
+        foreach(string k in Keys)if(Owned(k,account.Read(k)))return true;
+        return false;
+    }
+    static Exception Conflict(string name){
+        return new Exception("Уже задана другая настройка "+name+". Она сохранена. Для работы без автоподключения запустите журнал и выберите «Нет» в первом диалоге.");
+    }
+    void Apply(string[] before,string[] after,bool enable){
+        // Publish the set last, remove it first. Roll back only our own writes.
+        int last=-1;
+        try{
+            for(int n=0;n<Keys.Length;n++){
+                int i=enable?n:Keys.Length-1-n;
+                if(Equal(before[i],after[i]))continue;
+                if(!Equal(account.Read(Keys[i]),before[i]))throw Conflict(Keys[i]);
+                last=n;account.Write(Keys[i],after[i]);
+                if(!Equal(account.Read(Keys[i]),after[i]))throw new Exception("Не удалось проверить настройку "+Keys[i]);
+            }
+        }catch(Exception cause){
+            string failed="";
+            for(int n=last;n>=0;n--){
+                int i=enable?n:Keys.Length-1-n;
+                if(Equal(before[i],after[i]))continue;
+                try{
+                    if(Equal(account.Read(Keys[i]),after[i]))account.Write(Keys[i],before[i]);
+                    if(!Equal(account.Read(Keys[i]),before[i]))failed+=" "+Keys[i];
+                }catch{failed+=" "+Keys[i];}
+            }
+            if(failed.Length!=0)throw new Exception("Не удалось полностью вернуть исходные настройки. Проверьте"+failed+". До проверки не выводите УП.",cause);
+            throw;
+        }
+    }
+    public void Disable(){
+        string[] before=new string[Keys.Length],after=new string[Keys.Length];
+        for(int i=0;i<Keys.Length;i++){
+            before[i]=account.Read(Keys[i]);
+            if(!Owned(Keys[i],before[i]))after[i]=before[i];
+        }
+        Apply(before,after,false);
+    }
+    static bool ContainsMetric(string contents){
+        foreach(string line in contents.Split('\n')){
+            string value=line.Trim();
+            if(value.StartsWith("#"))continue;
+            if(Equal(value,"${UGII_CAM_TEMPLATE_PART_METRIC_DIR}mill_planar.prt"))return true;
+        }
+        return false;
+    }
+    // The NX option list is a directory setting. Keep every original .opt,
+    // including custom tool templates. Append an ASCII path only to milling sets.
+    // New source data gets a separate directory so an active set is never overwritten.
+    string PrepareSet(string source,string config){
+        var output=new Dictionary<string,byte[]>(StringComparer.OrdinalIgnoreCase);
+        bool covered=false;
+        foreach(string input in System.IO.Directory.GetFiles(source,"*.opt")){
+            string name=System.IO.Path.GetFileName(input);
+            byte[] data=System.IO.File.ReadAllBytes(input);
+            string raw=Encoding.ASCII.GetString(data);
+            if(raw.IndexOf('\0')>=0)throw new Exception("Неподдерживаемая кодировка "+name+".");
+            if(raw.IndexOf("QM_SPIRAL.prt",StringComparison.OrdinalIgnoreCase)>=0)throw Conflict(name);
+            if(ContainsMetric(raw)){
+                if(Equal(config,name))covered=true;
+                byte[] suffix=Encoding.ASCII.GetBytes("\r\n${UGII_CAM_TEMPLATE_SET_DIR}..\\QM_SPIRAL.prt\r\n");
+                int old=data.Length;Array.Resize(ref data,old+suffix.Length);Array.Copy(suffix,0,data,old,suffix.Length);
+            }
+            output.Add(name,data);
+        }
+        if(!covered)throw new Exception("В списке "+config+" нет стандартного метрического mill_planar. Выберите подключение только в текущей сессии.");
+        System.IO.Directory.CreateDirectory(dir);
+        foreach(string found in System.IO.Directory.GetDirectories(dir,"Set-*")){
+            if(Owned(Sets,found)&&Matches(found,output))return found+"\\";
+        }
+        string folder=System.IO.Path.Combine(dir,"Set-"+Guid.NewGuid().ToString("N").Substring(0,16).ToUpperInvariant());
+        System.IO.Directory.CreateDirectory(folder);
+        foreach(var row in output){
+            string path=System.IO.Path.Combine(folder,row.Key);
+            using(var file=new System.IO.FileStream(path,System.IO.FileMode.CreateNew,System.IO.FileAccess.Write,System.IO.FileShare.None))
+                file.Write(row.Value,0,row.Value.Length);
+        }
+        if(!Matches(folder,output))throw new Exception("Не удалось проверить личные копии списков CAM. Проверьте "+folder);
+        return folder+"\\";
+    }
+    static bool Matches(string folder,Dictionary<string,byte[]> output){
+        if(System.IO.Directory.GetFiles(folder,"*.opt").Length!=output.Count)return false;
+        foreach(var row in output){
+            string path=System.IO.Path.Combine(folder,row.Key);
+            if(!System.IO.File.Exists(path))return false;
+            byte[] file=System.IO.File.ReadAllBytes(path);
+            if(file.Length!=row.Value.Length)return false;
+            for(int i=0;i<file.Length;i++)if(file[i]!=row.Value[i])return false;
+        }
+        return true;
+    }
+    public bool Enable(Part p){
+        var s=Session.GetSession();
+        if(s.GetEnvironmentVariableValue("UGII_MAJOR_VERSION")!="2606")
+            throw new Exception("Автоподключение поддерживается в NX 2606.");
+        string resource=System.IO.Path.Combine(s.GetEnvironmentVariableValue("UGII_BASE_DIR"),"MACH","resource");
+        string source=System.IO.Path.Combine(resource,"template_set");
+        string active=s.GetEnvironmentVariableValue(Sets);
+        if(!SameDir(active,source)&&!Owned(Sets,active))throw Conflict(Sets);
+        string cfg=s.GetEnvironmentVariableValue("UGII_CAM_CONFIG");
+        if(!System.IO.File.Exists(cfg)||!SameDir(System.IO.Path.GetDirectoryName(cfg),System.IO.Path.Combine(resource,"configuration")))
+            throw Conflict("UGII_CAM_CONFIG");
+        string opt=null;
+        foreach(string row in System.IO.File.ReadAllLines(cfg)){
+            const string prefix="TEMPLATE_OPERATION,${UGII_CAM_TEMPLATE_SET_DIR}";
+            if(row.Trim().StartsWith(prefix,StringComparison.OrdinalIgnoreCase)){opt=row.Trim().Substring(prefix.Length).Trim();break;}
+        }
+        if(String.IsNullOrEmpty(opt))throw Conflict("TEMPLATE_OPERATION");
+        var before=new string[Keys.Length];
+        for(int i=0;i<Keys.Length;i++){
+            string key=Keys[i];before[i]=account.Read(key);
+            if(!String.IsNullOrEmpty(account.Machine(key))||(before[i]!=null&&!Owned(key,before[i])))throw Conflict(key);
+            if(key!=Sets){
+                string v=s.GetEnvironmentVariableValue(key);
+                if(!String.IsNullOrEmpty(v)&&!Owned(key,v))throw Conflict(key);
+            }
+        }
+        string current=Environment.GetEnvironmentVariable(SPInstall.Variable);
+        if(SPInstall.Active(s)&&String.IsNullOrEmpty(current))throw Conflict("QM_SPIRAL");
+        bool now=String.IsNullOrEmpty(current)||Equal(current,dll);
+        string next=PrepareSet(source,opt);
+        SPInstall.Prepare(p,dir);
+        if(now)SPInstall.Register(p,dir);
+        Apply(before,new[]{dll,dll,next},true);
+        return now;
+    }
+}
 #endif
 
 #if !SPIRAL_MODULE
 internal static class SPPayload {
-    internal const string Hash="0276DE3DB31CFD64EE730F8A2E98265D93C92DEDBCD99D410FBE26BE5D92F8C5";
+    internal const string Hash="2D5E16B0FA657A15D2149D7B0AC6D6B82E34E6D0E3C161D036EDF91FFB8CED3C";
     internal const string Data=
         "TVqQAAMAAAAEAAAA//8AALgAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAA4fug4AtAnNIbgBTM0hVGhpcyBwcm9ncmFtIGNhbm5v"+
-        "dCBiZSBydW4gaW4gRE9TIG1vZGUuDQ0KJAAAAAAAAABQRQAATAEDAMcNJ2sAAAAAAAAAAOAAAiELAQsAAJABAAAGAAAAAAAAfq4BAAAgAAAAwAEAAAAAEAAgAAAAAgAA"+
+        "dCBiZSBydW4gaW4gRE9TIG1vZGUuDQ0KJAAAAAAAAABQRQAATAEDAOIVJ2sAAAAAAAAAAOAAAiELAQsAAJABAAAGAAAAAAAAfq4BAAAgAAAAwAEAAAAAEAAgAAAAAgAA"+
         "BAAAAAAAAAAEAAAAAAAAAAAAAgAAAgAAAAAAAAMAQIUAABAAABAAAAAAEAAAEAAAAAAAABAAAAAAAAAAAAAAADCuAQBLAAAAAMABALACAAAAAAAAAAAAAAAAAAAAAAAA"+
         "AOABAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAACAAAAAAAAAAAAAAACCAAAEgAAAAAAAAAAAAAAC50ZXh0AAAA"+
         "hI4BAAAgAAAAkAEAAAIAAAAAAAAAAAAAAAAAACAAAGAucnNyYwAAALACAAAAwAEAAAQAAACSAQAAAAAAAAAAAAAAAABAAABALnJlbG9jAAAMAAAAAOABAAACAAAAlgEA"+
@@ -2511,7 +2706,7 @@ internal static class SPPayload {
         "IQFfCAIAAAEjAWsIAgAAASUBfAgCAAABJwGGCAIAAAEpAZMIAgAAASsBoAgCAAABLQGtCAIAAAEvAbcIAgAAATEBxwgCAAABMwHTCAIABAE1AdwIAwAAAV8BoCIBAAQB"+
         "hwEtCwEABIAAAAAAAAAAAAAAAAAAAAAAuQ4AAAQAAAAAAAAAAAAAAAEAwgAAAAAALgoAAAAAAAAAAAAAAAA/BAAAAAAuCqQGAAAAAAAAAAAAAA0FAAAAAAQAAAAAAAAA"+
         "AAAAAAEAMhAAAAAALgoAAAAAAAAAAAAAAAA8EQAAAAAJAAgAEgARABMAEQAUABEAFQARABYAEQAYAAUAGQAKABoACgAbAAoAHAAKAB0AEAAeABEAHwARACAAFwAhABcA"+
-        "MwC5CAAAAAAAPE1vZHVsZT4AUU1TcGlyYWwxMDguZGxsAFNQVgBTUENvbmZpZwBTUEVkZ2UAU1BUcmVlAFNQU2hhcGUAU1BDdXQAU1BHcmlkAFBhaXIAU1BQbGFuAFNQ"+
+        "MwC5CAAAAAAAPE1vZHVsZT4AUU1TcGlyYWwxMDkuZGxsAFNQVgBTUENvbmZpZwBTUEVkZ2UAU1BUcmVlAFNQU2hhcGUAU1BDdXQAU1BHcmlkAFBhaXIAU1BQbGFuAFNQ"+
         "R3JvdXBOb2RlAFNQRnJhbWUAU1BOYXRpdmUAU1BNb3Rpb24AU1BKb2IAU1BTdGF0ZQBTUEZvcm0ARGlhbG9nUHJvYwBQVABSZWN0AEl0ZW0ATW9uaXRvcgBOWF9TcGly"+
         "YWxfUG9ja2V0AG1zY29ybGliAFN5c3RlbQBWYWx1ZVR5cGUAT2JqZWN0AE11bHRpY2FzdERlbGVnYXRlAFgAWQAuY3RvcgBvcF9BZGRpdGlvbgBvcF9TdWJ0cmFjdGlv"+
         "bgBvcF9NdWx0aXBseQBnZXRfTGVuMgBnZXRfTGVuAFVuaXQATGVmdABEb3QAQ3Jvc3MAUmF5AFRvU3RyaW5nAExlbjIATGVuAEQAU3RlcABEZXB0aABEegBTaWRlAEJv"+
@@ -2550,7 +2745,7 @@ internal static class SPPayload {
         "dXQAY2xpcABxdWFsaXR5AHBpdGNoAGZhY2UAcmdiAHdpZHRoAGNvbG9yAG1vZGUAcHRzAHNpemVzAGNvdW50AGZpbGUAdGl0bGUAY29udGVudABwYXJlbnQAd2hlcmUA"+
         "dXNlclBhcmFtcwBoZWFkAGluaXRpYWwAb3B0cwBQYXJhbUFycmF5QXR0cmlidXRlAGNvbW1hbmQAdmlzaWJsZQBlcnJvcgBpdGVtAGNvZGUAb2JqZWN0AG1ldGhvZABj"+
         "YWxsYmFjawB1AG1lc3NhZ2UAcGljawBwcm9tcHQAYXJncwBTeXN0ZW0uUnVudGltZS5Db21waWxlclNlcnZpY2VzAENvbXBpbGF0aW9uUmVsYXhhdGlvbnNBdHRyaWJ1"+
-        "dGUAUnVudGltZUNvbXBhdGliaWxpdHlBdHRyaWJ1dGUAUU1TcGlyYWwxMDgAU3RydWN0TGF5b3V0QXR0cmlidXRlAExheW91dEtpbmQATWF0aABTcXJ0AEludmFsaWRP"+
+        "dGUAUnVudGltZUNvbXBhdGliaWxpdHlBdHRyaWJ1dGUAUU1TcGlyYWwxMDkAU3RydWN0TGF5b3V0QXR0cmlidXRlAExheW91dEtpbmQATWF0aABTcXJ0AEludmFsaWRP"+
         "cGVyYXRpb25FeGNlcHRpb24AQ29zAFNpbgBEb3VibGUAU3RyaW5nAENvbmNhdABDZWlsaW5nAElzSW5maW5pdHkASXNOYU4ATWluAFRvQXJyYXkAPD5jX19EaXNwbGF5"+
         "Q2xhc3MxADwuY3Rvcj5iX18wAENvbXBhcmVUbwBDb21wYXJpc29uYDEAQ29tcGFyZXJgMQBDcmVhdGUAQXJyYXkASUNvbXBhcmVyYDEAU29ydABDb21waWxlckdlbmVy"+
         "YXRlZEF0dHJpYnV0ZQBFbnVtZXJhdG9yAEdldEVudW1lcmF0b3IAZ2V0X0N1cnJlbnQAZ2V0X0l0ZW0ATW92ZU5leHQASURpc3Bvc2FibGUARGlzcG9zZQBBdGFuMgBJ"+
@@ -2752,7 +2947,7 @@ internal static class SPPayload {
         "ATMdBDUEOAQ3BDIENQRBBEIEPQRLBDkEIABCBDgEPwQgADIEQAQ1BDcEMAQ9BDgETwQuAAETUQBNAF8AUwBQAEkAUgBBAEwAADsdBEMENgQ9BDAEIAA+BD8ENQRABDAE"+
         "RgQ4BE8EIABTAFAASQBSAEEATABfAFAATwBDAEsARQBUAC4AAUMdBDAENwQ9BDAERwRMBEIENQQgAD8EOwQ+BEEEOgRDBE4EIAA6BD4EPQRGBDUEMgRDBE4EIABEBEAE"+
         "NQQ3BEMELgABgOMtBEIEPgQgAD4EPwQ1BEAEMARGBDgETwQgADgENwQgAEEEQgQwBEAEPgQzBD4EIABIBDAEMQQ7BD4EPQQwBCAAMQQ1BDcEIAA9BDAEQQRCBEAEPgQ1"+
-        "BDoELgAgACEEPgQ3BDQEMAQ5BEIENQQgAFMAUABJAFIAQQBMAF8AUABPAEMASwBFAFQAIAA4BDcEIABRAE0AXwBTAFAASQBSAEEATAAgAFYAMQAuADAAOAAgADgEIABD"+
+        "BDoELgAgACEEPgQ3BDQEMAQ5BEIENQQgAFMAUABJAFIAQQBMAF8AUABPAEMASwBFAFQAIAA4BDcEIABRAE0AXwBTAFAASQBSAEEATAAgAFYAMQAuADAAOQAgADgEIABD"+
         "BDoEMAQ2BDgEQgQ1BCAAPwQwBEAEMAQ8BDUEQgRABEsEIAAyBCAATgBYAC4AASNOAFgAIAA9BDUEIAAyBEsENAQwBDsEIAA/BEMEQgRMBC4AAQ9zAHAAaQBuAGQAbABl"+
         "AAAdYwBvAG0AbQBhAG4AZABfAHMAdABhAHQAdQBzAAANQQBjAHQAaQB2AGUAABlzAHAAaQBuAGQAbABlAF8AbQBvAGQAZQAAB1IAUABNAAAjcwBwAGkAbgBkAGwAZQBf"+
         "AGQAaQByAGUAYwB0AGkAbwBuAAAHQwBMAFcAABtzAHAAaQBuAGQAbABlAF8AcwBwAGUAZQBkAAAncwBwAGkAbgBkAGwAZQBfAG0AYQB4AGkAbQB1AG0AXwByAHAAbQAA"+
@@ -2791,7 +2986,7 @@ internal static class SPPayload {
         "BD0ENQQ9BDgEOQQgAD8EQAQ+BDIENQRABEwEQgQ1BCAAUABhAHIAdAAgAEIAbwB1AG4AZABhAHIAaQBlAHMAIAA4BCAANwQwBD8EQwRBBEIEOARCBDUEIABHAGUAbgBl"+
         "AHIAYQB0AGUALgABgOMfBDUEQAQ1BDQEIAAyBEsEMgQ+BDQEPgQ8BCAAIwQfBCAAPwRABD4EMgQ1BEAETARCBDUEIAAyBCAATgBYACAAQQRKBFEEPAQgADwEMARCBDUE"+
         "QAQ4BDAEOwQwBCwAIAA+BEEEQgQwBEIEOgQ4BCwAIAA/BDUEQAQ1BEUEPgQ0BEsEIAA4BCAAQQRCBD4EOwQ6BD0EPgQyBDUEPQQ4BE8EIABBBCAANAQ1BEIEMAQ7BEwE"+
-        "TgQsACAAPgQ/BEAEMAQyBDoEPgQ5BCAAOAQgAD4EQQQ9BDAEQQRCBDoEPgQ5BC4AAVsfBDAEQAQwBDwENQRCBEAESwQgAFYAMQAuADAAOAAgADcEMAQ0BDAETgRCBEEE"+
+        "TgQsACAAPgQ/BEAEMAQyBDoEPgQ5BCAAOAQgAD4EQQQ9BDAEQQRCBDoEPgQ5BC4AAVsfBDAEQAQwBDwENQRCBEAESwQgAFYAMQAuADAAOQAgADcEMAQ0BDAETgRCBEEE"+
         "TwQgADIEIABBBDAEPAQ+BDkEIAA+BD8ENQRABDAERgQ4BDgEIABOAFgALgABIR4EMQQ9BD4EMgQ4BEIENQQgAEAEMARBBEcEUQRCBC4AAS8SBEsEMQQ1BEAEOARCBDUE"+
         "IABTAFAASQBSAEEATABfAFAATwBDAEsARQBUAC4AARUfBDAEQAQwBDwENQRCBEAESwQgAAEHIAC3ACAAAW0hBD0EOAQ8BDgEQgQ1BCAAMQQ7BD4EOgQ4BEAEPgQyBDoE"+
         "QwQgAD8EQwRCBDgEIAAyBCAATgBYACwAIABHBEIEPgQxBEsEIAA4BDcEPAQ1BD0EOARCBEwEIAA+BD8ENQRABDAERgQ4BE4ELgABYR8EQAQ+BDIENQRABEwEQgQ1BCAA"+
@@ -2868,7 +3063,7 @@ internal static class SPPayload {
         "NAQ1BEIEMAQ7BEwEIAAyBCAATQBhAG4AdQBmAGEAYwB0AHUAcgBpAG4AZwAuAAFFHQQ1BEIEIAAwBDoEQgQ4BDIEPQQ+BDkEIAA+BD8ENQRABDAERgQ4BDgEIABQAEwA"+
         "QQBOAEEAUgBfAE0ASQBMAEwALgABZR0ENQQgAD0EMAQ5BDQENQQ9BCAAPwRABDgENwQ9BDAEOgQgAFMAUABJAFIAQQBMAF8AUABPAEMASwBFAFQALgAgAB8EQAQ+BDIE"+
         "NQRABEwEQgQ1BCAASAQwBDEEOwQ+BD0ELgABYVMAcABpAHIAYQBsACAAUABvAGMAawBlAHQAIAB8ACAATABlAGcAYQBjAHkAIABwAGEAcgBhAG0AZQB0AGUAcgBzACAA"+
-        "VgAxAC4AMAA0AC0AVgAxAC4AMAA1ACAAfAAgAAEtUwBwAGkAcgBhAGwAIABQAG8AYwBrAGUAdAAgAFYAMQAuADAAOAAgAHwAIAAAFSAAfAAgAEwAYQB5AGUAcgBzACAA"+
+        "VgAxAC4AMAA0AC0AVgAxAC4AMAA1ACAAfAAgAAEtUwBwAGkAcgBhAGwAIABQAG8AYwBrAGUAdAAgAFYAMQAuADAAOQAgAHwAIAAAFSAAfAAgAEwAYQB5AGUAcgBzACAA"+
         "ABMgAHwAIABNAG8AdgBlAHMAIAAAc1MAUABJAFIAQQBMAF8AUABPAEMASwBFAFQALgAgACAEMARBBEcEUQRCBCAAPQQ1BCAAPwQ+BDQEQgQyBDUEQAQ2BDQEUQQ9BC4A"+
         "IAASBEsEMgQ+BDQEOARCBEwEIAAjBB8EIAA9BDUEOwRMBDcETwQuAAGA2SAAFAQyBDgENgQ1BD0EOAQ5BCAAPQQ1BEIELgAgABgEQQQ/BEAEMAQyBEwEQgQ1BCAAPwQw"+
         "BEAEMAQ8BDUEQgRABEsEIAA4BCAAPwQ+BDIEQgQ+BEAEOARCBDUEIABHAGUAbgBlAHIAYQB0AGUALgAgACEEQgQwBEIEQwRBBCAAUgBlAHAAbwBzAHQAIAA8BD4ENgQ1"+
@@ -2877,8 +3072,8 @@ internal static class SPPayload {
         "AE8AQwBLAEUAVAAuAAFNFAQ7BE8EIAA/BDAEQAQwBDwENQRCBEAEPgQyBCAAPgRCBDoEQAQ+BDkEQgQ1BCAAPgQ/BDUEQAQwBEYEOAROBCAAMgQgAE4AWAAuAAGAs1MA"+
         "UABJAFIAQQBMAF8AUABPAEMASwBFAFQALgAgAB8EQAQ+BDIENQRABEwEQgQ1BCAAQQRCBDAEQgRDBEEEIAA+BD8ENQRABDAERgQ4BDgELgAgAB8EQAQ4BCAAUgBlAGcA"+
         "ZQBuACAAQQRCBDAEQARLBDkEIAA/BEMEQgRMBCAAPQQ1BD8EQAQ4BDMEPgQ0BDUEPQQgADQEOwRPBCAAMgRLBDIEPgQ0BDAEIAAjBB8ELgABTyEEPwQ4BEAEMAQ7BEwE"+
-        "PQQwBE8EIAA+BDEEQAQwBDEEPgRCBDoEMAQgADoEMARABDwEMAQ9BDAEIAAUICAAVgAxAC4AMAA4ACAAFCAgAAE5WQBuAGsAZwBRAEYAUgB2AGIAbgBsAGYAUgBtADkA"+
-        "NABlAEgAZwBnAEsARgBSAEgASwBRAD0APQAAAFfdITi5FDVPknR/Qw0c/sMACLd6XFYZNOCJAgYNBSACAQ0NCAACEQgRCBEIBwACEQgRCA0DIAANBCAAEQgFIAENEQgF"+
+        "PQQwBE8EIAA+BDEEQAQwBDEEPgRCBDoEMAQgADoEMARABDwEMAQ9BDAEIAAUICAAVgAxAC4AMAA5ACAAFCAgAAE5WQBuAGsAZwBRAEYAUgB2AGIAbgBsAGYAUgBtADkA"+
+        "NABlAEgAZwBnAEsARgBSAEgASwBRAD0APQAAACshYeGafbFGpRYItniV3yAACLd6XFYZNOCJAgYNBSACAQ0NCAACEQgRCBEIBwACEQgRCA0DIAANBCAAEQgFIAENEQgF"+
         "AAERCA0DIAAOAygADQIGCAIGAgcGFRERAREIAyAACAMgAAEDKAAIAwYRCAcgAgERCBEIBiACAhEQDQQGHREQAwYSFAUgAQERCAkgAQEVEhUBERAIIAMBHREQCAgGIAIN"+
         "EQgNBSABAhEIByADAhEQDQ0IIAMCEQgRCA0LBhUSFQEVEhUBEQgNIAEBFRIVARUSFQERCAkgAQEVEhUBEQgJAAENFRIVAREICCADAREIEQgIDCADAREIDRUSGQERCAMG"+
         "HQ0DBh0IByADARIUDQ0FIAERCAgJIAMRCBEIDREIBiACCBEIDQ0gAxUSFQERCBEIEQgNDAADARUSHQIIEiQICAYgAhEICA0OIAIVEhUBFRIVAREIDQIMIAMVEhUBEQgS"+
@@ -2899,7 +3094,7 @@ internal static class SPPayload {
         "CQ4EAAEYCAYAAxgICAgFAAIYGBgKAAQCGB0RTB0ICAgAAwIYHRFMCAQAARgOBgADCAgICAMGEjEDBhI8BwYVEREBETUHBhUSHQIIGAcGFRIdAggOBwYVEh0CCAgMBhUS"+
         "HQIIFRIVARIhBgYVEhUBGAMGEnUFIAIBDg4GAAMBGA4OBiACAQ4SdQggAwESPRIxAgQAAQ4NBiACAQgRLQUgARIhCAQgARgYBCABCAgGIAMYCAkIBSACAQgOBCABDggM"+
         "IAkBCA4OCAgICAkCByAEAQgICA4GIAMBCAgOCCAFAQgICAgOCSAGAQgICAgODgogBgEICAgIDh0OBQACAhgIBCABAQIFIAIBDgIFIAINCA4JIAQBGB0RTAgIBSABARFU"+
-        "BSACAQgIByAEGBgJGBgEIAEIGAUgAgEcGAsgBhJ5GAkYGBJ9HAUgARgSeQcgBAEICAgIAwYRUApWADEALgAwADgABwAECBgODgkFAAIBDgIFAAEOEnUGAAEBEoCBCQAB"+
+        "BSACAQgIByAEGBgJGBgEIAEIGAUgAgEcGAsgBhJ5GAkYGBJ9HAUgARgSeQcgBAEICAgIAwYRUApWADEALgAwADkABwAECBgODgkFAAIBDgIFAAEOEnUGAAEBEoCBCQAB"+
         "FRERARE1DgQAABI9BAABCA4DAAABBAEAAAAGIAEBEYCZBAABDQ0EIAEBDgMHAQ0EIAEODgYAAw4ODg4IBwQNHQ0dDQgJBwQRCA0RCBEIBQACDQ0NBhUSFQEREAUgAB0T"+
         "AAcgAggREBEQBCABCA0EBwINDQcVEoCtAREQBxUSgLEBERAQAAEVEoCxARMAFRKArQETABAQAQQBHR4ACAgVEoC5AR4ABAoBERAGBwMICBJgBQcDCA0NBgcDAggREAMH"+
         "AQgKFRIVARUSFQERCAkgABURgMEBEwALFRGAwQEVEhUBEQgEIAATAAYVEhUBEQgFIAETAAgHFRGAwQERCAUgAQETAAMgAAJPBxkVEhUBERANFRIVAREIEQgRCA0VEhUB"+
@@ -2948,8 +3143,8 @@ internal static class SPPayload {
         "UwBfAFYARQBSAFMASQBPAE4AXwBJAE4ARgBPAAAAAAC9BO/+AAABAAAAAAAAAAAAAAAAAAAAAAA/AAAAAAAAAAQAAAACAAAAAAAAAAAAAAAAAAAARAAAAAEAVgBhAHIA"+
         "RgBpAGwAZQBJAG4AZgBvAAAAAAAkAAQAAABUAHIAYQBuAHMAbABhAHQAaQBvAG4AAAAAAAAAsAS0AQAAAQBTAHQAcgBpAG4AZwBGAGkAbABlAEkAbgBmAG8AAACQAQAA"+
         "AQAwADAAMAAwADAANABiADAAAAAsAAIAAQBGAGkAbABlAEQAZQBzAGMAcgBpAHAAdABpAG8AbgAAAAAAIAAAADAACAABAEYAaQBsAGUAVgBlAHIAcwBpAG8AbgAAAAAA"+
-        "MAAuADAALgAwAC4AMAAAAEAAEAABAEkAbgB0AGUAcgBuAGEAbABOAGEAbQBlAAAAUQBNAFMAcABpAHIAYQBsADEAMAA4AC4AZABsAGwAAAAoAAIAAQBMAGUAZwBhAGwA"+
-        "QwBvAHAAeQByAGkAZwBoAHQAAAAgAAAASAAQAAEATwByAGkAZwBpAG4AYQBsAEYAaQBsAGUAbgBhAG0AZQAAAFEATQBTAHAAaQByAGEAbAAxADAAOAAuAGQAbABsAAAA"+
+        "MAAuADAALgAwAC4AMAAAAEAAEAABAEkAbgB0AGUAcgBuAGEAbABOAGEAbQBlAAAAUQBNAFMAcABpAHIAYQBsADEAMAA5AC4AZABsAGwAAAAoAAIAAQBMAGUAZwBhAGwA"+
+        "QwBvAHAAeQByAGkAZwBoAHQAAAAgAAAASAAQAAEATwByAGkAZwBpAG4AYQBsAEYAaQBsAGUAbgBhAG0AZQAAAFEATQBTAHAAaQByAGEAbAAxADAAOQAuAGQAbABsAAAA"+
         "NAAIAAEAUAByAG8AZAB1AGMAdABWAGUAcgBzAGkAbwBuAAAAMAAuADAALgAwAC4AMAAAADgACAABAEEAcwBzAGUAbQBiAGwAeQAgAFYAZQByAHMAaQBvAG4AAAAwAC4A"+
         "MAAuADAALgAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"+
         "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"+

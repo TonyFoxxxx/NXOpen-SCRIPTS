@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-20 — NX_Spiral_Pocket V1.09
+
+In NX 2606, run the journal once in **Manufacturing**, choose **Да** (Yes) and restart NX. You can then create **SPIRAL_POCKET** from **Create Operation → QM_SPIRAL** in future sessions. Run the journal again and choose **Нет** (No) to turn this off. [Guide](docs/en/spiral-pocket.md#latest-release).
+
 ## 2026-12-20 — PATTERN_CURVE V1.08
 
 In **Кривые с модели** (model curves), **Удалить существующие кривые** replaces the selected operation’s curve contours in Part, Blank or both. It is off by default and works with or without a pattern. The model curves remain in the part. [Guide](docs/en/pattern-curve.md#latest-release).

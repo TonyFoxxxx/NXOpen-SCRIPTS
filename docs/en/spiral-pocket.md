@@ -4,19 +4,29 @@
 
 ## Latest release
 
-**V1.08 · 2026-12-20 · Test release for Designcenter 2606 on Windows.**
+**V1.09 · 2026-12-20 · Test release for Designcenter 2606 on Windows.**
 
-In **Ramp on Shape**, the tool descends along an inward spiral in the selected **Cut Direction**. The descent ends at the first cutting point at layer depth and the tool continues without reversing. **Constant → Common Depth = 0** produces a single cutting level at the floor plus stock.
+You can now set up **SPIRAL_POCKET** once for your Windows account. In subsequent NX sessions, go directly to **Manufacturing → Create Operation → QM_SPIRAL**. You can generate the spiral without running the journal again.
 
-**If you use V1.06 or V1.07**, save your work, restart NX and load the updated journal as described in steps 1–2. Click **Generate** in the existing **SPIRAL_POCKET**. The boundary and floor selections stay in place. For V1.04 and V1.05, create a new operation to use the NX dialog for settings.
+**For V1.06–V1.08 operations**, click **Generate** after loading the new version. Your boundary and floor selections are preserved. The V1.08 toolpath algorithm is unchanged. For V1.04 and V1.05, create a new operation to use the NX dialog for settings.
 
 ## Getting started
 
 1. Open a metric CAM part in Manufacturing with the same work and displayed part. You need the stock `mill_planar` template and an NX Open Author license to load the unsigned DLL.
-2. Before generating a spiral in each NX session, clear the navigator selection and run `NX_Spiral_Pocket.cs` with **Journal → Play**. Look for confirmation in the NX status bar. The first run creates `QMSpiral108.dll` and `QM_SPIRAL.prt` in `%LOCALAPPDATA%\QMilling\NX2606\SpiralPocket\V1.08`. The journal leaves Siemens files unchanged and does not save your work part.
+2. Clear the navigator selection and run `NX_Spiral_Pocket.cs` via **Journal → Play**. Choose **Да** (Yes) to enable automatic loading. Save your work and restart NX. If you use a launcher that stays open, restart it as well. If the change is still missing, sign out of Windows and sign in again.
 3. Choose **Create Operation → QM_SPIRAL → SPIRAL_POCKET**. Set the program, method, tool and MCS. +Z must point out of the pocket. Use a right-hand, flat, cylindrical end mill without a corner radius.
 4. In **Specify Part Boundaries**, select the top edges of the pocket and islands. For the outer edge, use **Boundary Type → Closed** and **Tool Side → Inside**. With **Plane → Specify**, set the boundary plane at the top of the cut. Alternatively, select a floor face with loops and set the same top plane. Regardless of the side setting, the spiral stays inside the outer loop and excludes all inner loops. Leave **Blank**, **Check** and **Trim Boundaries** empty.
 5. Set the bottom in **Specify Floor**. Review feeds, spindle speed, entry and clearance. Keep **Cut Pattern → Follow Part** and `PostToolPathExit = QM_SPIRAL_PLANAR`. Click **Generate** and verify the result in NX.
+
+## Managing automatic loading
+
+- **One session only.** Choose **Нет** (No) the first time you run the journal. This option is useful if you run several versions of NX or a custom CAM configuration.
+- **Refresh.** After updating the journal or changing the original CAM template lists, clear the navigator selection, run the journal again and choose **Да** (Yes). Restart NX. If the previous DLL is already loaded, it will remain active until you restart.
+- **Disable.** Once automatic loading is configured, run the journal again and choose **Нет** (No). The next NX session will use the original template lists. The current session and local files stay intact. Choose **Отмена** (Cancel) to leave settings unchanged.
+
+The journal creates `QMSpiral109.dll` and `QM_SPIRAL.prt` in `%LOCALAPPDATA%\QMilling\NX2606\SpiralPocket\V1.09`. For automatic loading it copies the CAM template lists (`.opt`) into a local folder and adds `QM_SPIRAL` to lists containing the standard metric `mill_planar`. Siemens files remain unchanged. The journal does not save the work part.
+
+Choosing **Да** sets the Windows user variables `UGII_CAM_TEMPLATE_SET_DIR`, `QM_SPIRAL_PLANAR` and `QM_SPIRAL_POCKET`. **Other NX versions under this account will also see these variables.** Automatic loading is intended for the standard NX 2606 CAM configuration. The journal refuses to overwrite conflicting settings. In that case, choose the single-session option.
 
 ## Operation parameters
 
@@ -61,11 +71,11 @@ V1.04 and V1.05 operations with saved parameters continue to use them on **Gener
 
 ## Verification before posting
 
-**Do not post after an error.** Even an empty path may show Repost. With the DLL disconnected, NX can produce an empty path or a standard PLANAR_MILL path. Load the journal, correct the settings and repeat **Generate**. Use **Копировать всё** (Copy all) in the error report for diagnostics.
+**Do not post after an error.** Even an empty path may show Repost. With the DLL disconnected, NX can produce an empty path or a standard PLANAR_MILL path. Check that the DLL is loaded, correct the settings and repeat **Generate**. Use **Копировать всё** (Copy all) in the error report for diagnostics.
 
 Use NX Verify to check the spiral, cut levels, actual stock, remaining material, entries and retracts, holder and fixtures. Check the output from your machine postprocessor. Standalone curves provide no information about surrounding body heights. Only flat floors and vertical walls are supported.
 
-In isolated NX 2606 sessions, we compared zero step with **Floor Only** on a saved V1.07 operation. We tested positive increments, both directions and the end of the ramp at each level. We checked coordinates in `3_Axis_Fanuc` test programs for five pocket shapes with **Ramp on Shape**. Manual interaction with the NX dialog and machine trials remain untested.
+In isolated NX 2606 sessions we created the operation, then reopened the saved test part in a new session without running the journal. Each of two **Generate** calls per session produced 4,073 moves. We used an isolated process environment and simulated the Windows account writes. We did not test real account changes, manual interaction with the connection dialog or machine operation.
 
 ### Developer build
 
