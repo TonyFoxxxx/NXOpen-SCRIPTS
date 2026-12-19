@@ -88,11 +88,11 @@
       "id": "NX_Spiral_Pocket",
       "name": "Спиральная обработка карманов · тест",
       "file": "NX_Spiral_Pocket.cs",
-      "version": "V1.03",
+      "version": "V1.04",
       "path": "scripts/NX_Spiral_Pocket.cs",
-      "sha256": "110c3bc10b87fdb227bd161bb03529bfbf6110149bdf1e2eb59b65fc4165ef6a",
-      "description": "Операция SPIRAL_POCKET по Part Boundaries группы MILL_BND. Пересчёт через Generate. Для DLL нужна лицензия NX Open Author.",
-      "release_date": "2026-12-19"
+      "sha256": "d4ec47b13172c419dd7a3cc36db370d71718ff352c3985b1dda86bc2ca910dce",
+      "description": "SPIRAL_POCKET со штатными Part Boundaries и Floor внутри операции. Настройки при первом Generate. Для DLL нужна лицензия NX Open Author.",
+      "release_date": "2026-12-20"
     },
     {
       "id": "PATTERN_CURVE",

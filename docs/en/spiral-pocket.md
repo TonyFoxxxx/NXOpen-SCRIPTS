@@ -4,34 +4,44 @@
 
 ## Latest release
 
-**V1.03 · 2026-12-19 · Test release for Designcenter 2606 on Windows.**
+**V1.04 · 2026-12-20 · Test release for Designcenter 2606 on Windows.**
 
-Create Operation now offers `QM_SPIRAL → SPIRAL_POCKET` based on `MILL_USER`. The operation stores its parameters in the part and supports Generate. **Part Boundaries belongs to the parent MILL_BND geometry group.** Edit the boundaries in that group. The MILL_USER dialog has no separate Part Boundaries selector.
+Select the pocket and islands in **Part Boundaries** inside the operation. A new operation needs no MILL_BND group. **Floor** defines the bottom. Regeneration replaces cutter motions and retains NX system events. The entry point now has X and Y fields.
 
-### Connect the operation
+## Upgrading from V1.03
 
-1. Open a metric CAM part in Manufacturing. Make it both the work and display part. The `mill_planar` and `generic_motion / MILL_USER` templates must be available. The included unsigned DLL requires an NX Open Author license.
-2. Install V1.03 with the updater or download `NX_Spiral_Pocket.cs`. Run it once per NX session through Journal → Play before creating, editing or regenerating a spiral operation. Clear the navigator selection to register the template without opening the editor.
-3. On first use the journal places `QMSpiral103.dll` in `%LOCALAPPDATA%\QMilling\NX2606\SpiralPocket\V1.03`. NX briefly opens a new blank part, creates `QM_SPIRAL.prt` in that directory and returns to the original part. Only the template is saved. Template and DLL registration are process-local. Install and run the journal on each workstation that will regenerate operations.
-4. Older GENERIC_MOTION snapshots stay locked. To regenerate a legacy pocket, create a new SPIRAL_POCKET. Exclude the duplicate path from the NC program.
+If the startup message directs you to **Create Geometry → MILL_BND**, check the version in the title. Update `NX_Spiral_Pocket.cs` through the updater, save your work and restart NX. The previous template with the same name stays in memory until the session ends.
 
-## Select the pocket with Part Boundaries
+Create a **new operation** from V1.04. Existing MILL_USER operations keep their group boundaries and their original handler remains available. The journal does not convert operations automatically.
 
-1. Choose **Create Geometry → mill_planar → MILL_BND** under the intended MCS. Its +Z direction must point out of the pocket. Use separate groups for separate pockets.
-2. Under **Part Boundaries** define one closed outer loop and any island loops. Use a planar face with loops or chains of complete edges and curves. Each row must form one closed loop. Use the automatic plane. All entities must share a single Z level in the local MCS.
-3. Check all loops. The operation cuts inside the outer contour and excludes every inner loop, including holes. The calculation ignores loop orientation, Material Side, per-member allowances and events. Avoid trimmed selections, gaps, intersections, nested islands and multiple outer loops.
-4. Confirm the group. To revise the pocket, edit **Part Boundaries** in that group. Changes affect all operations sharing the geometry.
+## Connect the operation
 
-## Create and regenerate
+1. Open a metric CAM part in Manufacturing with the same work and displayed part. This version requires the `mill_planar` template and an NX Open Author license to load the unsigned DLL.
+2. Use **Journal → Play** in **each NX session** before generating a spiral. Clear the navigator selection to register the template without opening the editor. Look for V1.04 in the title.
+3. The first run creates `QMSpiral104.dll` and `QM_SPIRAL.prt` under `%LOCALAPPDATA%\QMilling\NX2606\SpiralPocket\V1.04`. Registration is local to the current NX process. The journal leaves Siemens files unchanged and does not save your work part.
 
-1. In **Create Operation**, choose **QM_SPIRAL → SPIRAL_POCKET**, the program, milling method, tool and the **MILL_BND** group as **Geometry**. Use a right-hand cylindrical flat end mill without corner radius. Diameter, handedness and cutting length are checked.
-2. Open **User Parameters**. Check the group and loop count. For floor boundaries leave **Дно Z, MCS** (Floor Z) blank. **По контуру** restores this default. For top edges type the floor Z explicitly. With top Z10 and floor Z6, enter 6 for the floor and 4 mm for depth. **Верх по точке…** (Top by point) computes depth once. Recheck it if the model changes.
-3. Set the pattern, milling direction, XY stepover in mm or percent of diameter, Z step, rounding, allowances and clearance. A 25% D stepover changes from 2.5 to 2 mm when switching from Ø10 to Ø8. Floor stock raises the last level. Clearance is added above the highest of the specified top, boundary Z and bounding boxes of bodies linked by edges, as measured in MCS. With standalone curves the surrounding body height is unknown.
-4. Choose entry type and location, RPM, cutting feed and entry feed. Press **Рассчитать** (Calculate). Dark blue marks the tool centre path, light blue the approximate swept area and orange the entry and uncovered regions including stock. Review stepover, floor Z, retract height and warnings. Entry repeats at each level.
-5. Choose **Сохранить** (Save), confirm the operation dialog and run **Generate**. Settings are operation attributes. Save your part normally. After changing MCS, tool, boundaries or model, check the entry and levels and regenerate. A failed generation may leave an old path marked **Regen**. Never post that path.
-6. Alternatively select a populated **MILL_BND** in the navigator, run the journal and use **Создать операцию** (Create operation) after calculating. Select an existing **SPIRAL_POCKET** and use **Пересчитать** (Recalculate) to update it in place. The direct journal route checks moves, coordinates, feeds and arcs against the plan. Use Undo to revert.
+## Create the operation
+
+1. Choose **Create Operation → QM_SPIRAL → SPIRAL_POCKET**. Assign a program, milling method, cutter and geometry with an MCS. You can use the MCS directly. The +Z axis must point out of the pocket. Use a right-hand cylindrical flat end mill with zero corner radius.
+2. Open **Part Boundaries** in the operation. Select a planar floor face with loops or define one outer loop and islands from complete edges or curves. Put one closed loop in each row. All items must lie at one Z level in the selected MCS. Use the automatic plane.
+3. Select **Material Side → Inside** for the outer loop. Leave **Blank Boundaries** empty. Retain **Follow Part**, **Floor Only** and `PostToolPathExit = QM_SPIRAL_PLANAR`. Material side affects the underlying PLANAR_MILL calculation. The spiral uses loop containment and excludes all inner loops, including holes.
+4. Select **Floor** on the pocket bottom parallel to MCS XY. The boundaries may be at the top edges. Avoid open chains, trimmed items, intersecting or touching loops, nested islands and multiple outer loops. The spiral calculation ignores per-item commands and allowances.
+5. Press **Generate**. The first interactive generation is designed to open the spiral editor. You can also confirm the operation, select it in the navigator and run the journal. Use that method to reopen the settings or pick points on the model.
+
+## Configure and regenerate
+
+1. Check the loop count and the MCS Z of the floor. Enter depth from the top to Floor. For a top of Z10 and a floor of Z6 enter 4 mm. The navigator editor offers **Верх по точке…** (Pick top). It calculates depth once. Recheck it after changes to model heights.
+2. Set the pattern, direction, XY stepover in mm or percent of diameter, Z step, rounding, stock and clearance. With a 30% setting, replacing Ø10 with Ø8 changes stepover from 3 to 2.4 mm. Bottom stock raises the last pass. Clearance is measured above the highest of the specified top, loop Z and bounds of bodies owning the selected edges. Standalone curves provide no surrounding body heights.
+3. Choose the entry method and location, spindle speed, cutting feed and entry feed. The spiral uses these values, steps and stock from its editor. Native PLANAR_MILL fields do not override them.
+4. Press **Рассчитать** (Calculate). Blue shows the centreline, cyan estimates cutter coverage and orange marks entry and uncovered areas. Check levels, stepover and residual stock. For errors use **Отчёт… → Копировать всё** (Report → Copy all).
+5. Press **Построить спираль** (Build spiral) at first Generate or **Пересчитать** (Regenerate) in the navigator editor. The module checks motion types, coordinates, arcs, spindle speed and feeds against the calculation. Settings are stored in operation attributes. Use NX Save to save the part.
+6. After changing boundaries, floor, MCS or tool, review depth and entry and use **Generate**. Batch generation requires settings saved in advance.
+
+**Inspect the actual path before posting.** Even an empty path can have Repost status. A missing DLL or modified base settings can leave an empty path or a standard PLANAR_MILL path. Do not post after an error or cancellation. Check registration, select the operation and run the journal to regenerate it. Make sure the path is a spiral with the expected levels.
 
 ## Entry
+
+Leave both X and Y empty for automatic placement or enter both in MCS coordinates. To pick on the model, select the operation in the navigator and run the journal. During Generate use coordinates or **Авто** (Auto). Each level includes an entry.
 
 | Method | Meaning of **Точка в NX…** (Pick point) | Parameters |
 | --- | --- | --- |
@@ -54,7 +64,7 @@ The input stepover limit is 80% D. The rectangular pattern caps it at 66% D and 
 
 Use flat floors with vertical walls only. The preview does not simulate 3D stock removal, overhangs, holders or fixtures. Before posting, run Verify with the actual stock and check entries, links, retracts, remaining material, workholding and output from your machine postprocessor.
 
-Isolated NX 2606 tests covered a circle, square, rectangle, L-shaped pocket with rotated MCS, a pocket with an island, output from `3_Axis_Fanuc`, boundary and tool changes, reopening and in-place regeneration. Dialog checks were automated. Test the actual User Parameters click in interactive NX on your workstation. **Отчёт…** (Report) displays diagnostics that can be copied on request.
+Isolated NX 2606 tests covered five shapes including an L with rotated MCS and a rectangle with an island, repeated generation, boundary, Floor and tool diameter changes, opening a saved part in a fresh process and V1.03 compatibility. Coordinates from `3_Axis_Fanuc` were sampled against test contours. Dialog tests and first invocation from Generate used simulated input. Manual interaction in NX and machine trials remain untested.
 
 ### Developer build
 

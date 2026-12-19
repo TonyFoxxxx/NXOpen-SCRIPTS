@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-20 — NX_Spiral_Pocket V1.04
+
+Define the pocket and islands in **Part Boundaries** inside `SPIRAL_POCKET` and set the bottom using **Floor**. The first **Generate** opens spiral settings. Regeneration preserves NX system events. You can enter X and Y for the entry point. When upgrading from V1.03, restart NX and create a new operation. [Guide](docs/en/spiral-pocket.md#latest-release).
+
 ## 2026-12-19 — NX_Spiral_Pocket V1.03
 
 Added `QM_SPIRAL → SPIRAL_POCKET`. Define the pocket in MILL_BND Part Boundaries, set entry and stepover in User Parameters and rebuild the path with Generate. Run the journal once per NX session. The DLL requires an NX Open Author license. [Guide](docs/en/spiral-pocket.md#latest-release).
