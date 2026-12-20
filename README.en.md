@@ -26,7 +26,7 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 | [NX_PlanarMill_Select_Curves.cs](scripts/NX_PlanarMill_Select_Curves.cs) | V1.25 | Engraving centerlines and D/2 dots for an existing or new PLANAR_MILL. | [Full guide](docs/en/planar-mill-curves.md) |
 | [NX_Engraving_Operation_Diagnostic.cs](scripts/NX_Engraving_Operation_Diagnostic.cs) | V1.01 | Engraving-operation settings snapshot with a text report and JSON export. | [All features](docs/en/engraving-operation-diagnostic.md) |
 | [NX_GOST_Smooth_Text.cs](scripts/NX_GOST_Smooth_Text.cs) | V1.01 | Create single-stroke GOST A text from lines and smooth splines using an external FON. | [All features](docs/en/gost-smooth-text.md) |
-| [NX_Number_Program_Folders.cs](scripts/NX_Number_Program_Folders.cs) | V1.06 | Number O folders with direct operations and create a missing XLSX register in a folder of your choice. | [All features](docs/en/number-program-folders.md) |
+| [NX_Number_Program_Folders.cs](scripts/NX_Number_Program_Folders.cs) | V1.07 | Number O folders with direct operations and create a missing XLSX register in a folder of your choice. | [All features](docs/en/number-program-folders.md) |
 | [NX_Tool_D_To_Description.cs](scripts/NX_Tool_D_To_Description.cs) | V1.06 | Fill tool descriptions with diameter and T, H, D numbers. | [All features](docs/en/tool-description.md) |
 | [NX_Delete_Empty_Tools.cs](scripts/NX_Delete_Empty_Tools.cs) | V1 | Delete empty CAM tools without operations, with a preview and one undo step. | [All features](docs/en/delete-empty-tools.md) |
 | [NX_ESKD_Format_GOST_A.cs](scripts/NX_ESKD_Format_GOST_A.cs) | V1.47 | ESKD drawing borders, title blocks and annotation formatting. | [All features](docs/en/eskd.md) |
@@ -41,7 +41,11 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 
 Each guide covers features, use, settings, output files and limitations. See the [changelog](CHANGELOG.en.md) for release history.
 
-### Latest update — NX_Spiral_Pocket V1.13 · 2026-12-20
+### Latest update — Number program folders V1.07 · 2026-12-20
+
+Fixed the NX journal compilation error on line 510 of V1.06. The range parser now accepts all three separators without enabling C# Preview. [Guide](docs/en/number-program-folders.md#latest-release).
+
+### Also released — NX_Spiral_Pocket V1.13 · 2026-12-20
 
 **SPIRAL_POCKET** starts automatic entry at the edge of a **Blank Boundaries** hole, accounting for tool radius, stock and clearance. **Open Area** controls the arc. The template includes a dedicated image. **Retract → Arc** and a separate **Final** control the exit. Refresh automatic loading, restart NX and regenerate the toolpath. [Guide](docs/en/spiral-pocket.md#latest-release).
 

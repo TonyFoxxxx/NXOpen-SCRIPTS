@@ -10,6 +10,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class NumberProgramFoldersTests(unittest.TestCase):
+    def test_avoid_preview_params_collections_in_nx(self):
+        # net8 alone accepts the variadic call that the NX journal compiler rejects.
+        journal = (ROOT / 'scripts/NX_Number_Program_Folders.cs').read_text(encoding='utf-8')
+        self.assertNotRegex(journal, r"\.Split\(\s*'[^']+'\s*,\s*'")
+
     def test_deletion_reserve_collisions_and_rollback(self):
         with tempfile.TemporaryDirectory(prefix='nx-numbering-test-') as directory:
             path = Path(directory)

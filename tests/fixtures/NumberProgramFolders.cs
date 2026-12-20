@@ -324,6 +324,18 @@ public class Checks
         c.Add("O_new"); c.Run(); c.Names("O5000", "O5001");
         Assert(Count(target) == 2, "First setup persisted");
 
+        foreach (char separator in new char[] { '-', '–', '—' })
+        {
+            c = new Case("range_" + (int)separator, 0);
+            c.Add("O_first"); File.Delete(c.Book); File.Delete(c.Ini);
+            NXOpenUI.NXInputBox.Answers.Enqueue("5000--5999");
+            NXOpenUI.NXInputBox.Answers.Enqueue("  5123 " + separator + " 5999  ");
+            c.Choose(c.Folder);
+            c.Names("O5123");
+            Assert(NXOpenUI.NXInputBox.Answers.Count == 0 && File.ReadAllText(c.Ini).Contains("EndNumber=5999"),
+                "Reject duplicate separators, accept each supported dash");
+        }
+
         c = new Case("relocate", 0);
         c.Add("O_first"); File.Delete(c.Book);
         original = "; Сохранить = всё\r\n[Numbering]\r\nPrefix=O\r\nStartNumber=5700\r\nEndNumber=5800\r\n  registryFILE =  Моя книга.xlsx  \r\n";

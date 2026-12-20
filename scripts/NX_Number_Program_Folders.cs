@@ -1,5 +1,5 @@
 // Нумерация папок программ — Siemens NX / Designcenter.
-// SCRIPT_VERSION: V1.06
+// SCRIPT_VERSION: V1.07
 // Рабочий файл: NX_Number_Program_Folders.cs
 // Номера следуют порядку дерева; вставка и удаление сдвигают последующие папки.
 // Обрабатываются только O-папки Program Order с операциями непосредственно внутри.
@@ -20,7 +20,7 @@ using Path = System.IO.Path;
 
 public class NX_Number_Program_Folders
 {
-    public const string SCRIPT_VERSION = "V1.06";
+    public const string SCRIPT_VERSION = "V1.07";
     private static readonly string Title = "Нумерация папок программ — " + SCRIPT_VERSION + " — " + AuthorCaption();
     private const string SettingsFileName = "NX_Numbering_Settings_v1.0.ini";
     private const string RegistryFileName = "NX_Numbering_Register_v1.0.xlsx";
@@ -507,7 +507,7 @@ public class NX_Number_Program_Folders
             {
                 input = NXInputBox.GetInputString(prompt, Title + " — Диапазон номеров", input);
                 if (String.IsNullOrWhiteSpace(input)) return false;
-                string[] ends = input.Trim().Split('-', '–', '—');
+                string[] ends = input.Trim().Split(new char[] { '-', '–', '—' }, StringSplitOptions.None);
                 if (ends.Length == 2 &&
                     Int32.TryParse(ends[0].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out StartNumber) &&
                     Int32.TryParse(ends[1].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out EndNumber) &&

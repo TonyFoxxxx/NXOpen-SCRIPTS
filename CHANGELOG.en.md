@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-20 — Number program folders V1.07
+
+Fixed the NX journal compilation error on line 510 of V1.06. The range parser now accepts all three separators without enabling C# Preview. [Guide](docs/en/number-program-folders.md#latest-release).
+
 ## 2026-12-20 — NX_Spiral_Pocket V1.13
 
 **SPIRAL_POCKET** starts automatic entry at the edge of a **Blank Boundaries** hole, accounting for tool radius, stock and clearance. **Open Area** controls the arc. The template includes a dedicated image. **Retract → Arc** and a separate **Final** control the exit. Refresh automatic loading, restart NX and regenerate the toolpath. [Guide](docs/en/spiral-pocket.md#latest-release).

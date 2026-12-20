@@ -138,9 +138,9 @@
       "id": "NX_Number_Program_Folders",
       "name": "Нумерация папок программ",
       "file": "NX_Number_Program_Folders.cs",
-      "version": "V1.06",
+      "version": "V1.07",
       "path": "scripts/NX_Number_Program_Folders.cs",
-      "sha256": "62967d986fe11db605e1c0c97185e77f195f4cb6a5b97bd4930b654cff371ff1",
+      "sha256": "c86c09690cc29fcb17e291239a36b52a28b2649404d90dc004005b4c04ee6257",
       "description": "Нумерация O-папок с собственными операциями по порядку дерева. Создание Excel-реестра в выбранной папке и резерв номеров проекта.",
       "config": {
         "path": "config/NX_Numbering_Settings_v1.0.example.ini",

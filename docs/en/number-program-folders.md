@@ -8,6 +8,12 @@ Numbers program folders using an XLSX register to retain allocation history.
 
 ## Latest release
 
+**V1.07 · 2026-12-20**
+
+The NX journal compiler could reject V1.06 before it opened a dialog, reporting `params collections` on line 510. The script now passes an explicit character array to `Split`. You can use `5000-5999`, `5000–5999` or `5000—5999` without changing compiler settings. Existing INI files, workbooks and numbering rules stay the same.
+
+## Register creation and folder selection
+
 **V1.06 · 2026-12-20**
 
 - If the XLSX file is missing, confirm creation and select a folder. The journal creates the workbook from an embedded template, remembers the path and continues numbering. On a first run without an INI, it also asks for a number range.
@@ -61,7 +67,7 @@ The `O1690` row stays allocated to this project and can number its next new fold
 Updater V1.21 includes a short recovery note in its numbering setup. The full procedure follows. The updater itself neither reconstructs history nor executes downloaded code.
 
 1. Prefer a surviving filled or older workbook. Save the [V1 recovery journal](../../tools/NX_Recover_Numbering_Register.py) beside the numbering INI as `NX_Recover_Numbering_Register.py`.
-2. If the workbook is completely lost, open the original marked PRT and run the V1.06 numbering journal. It offers to create an empty recovery workbook and stops without changing folders. If the INI is missing, specify the previous range. Choose a folder without any previous register files. You can also connect an [empty workbook](../../templates/NX_Numbering_Register_v1.0.xlsx) through the updater. Continue with the recovery journal.
+2. If the workbook is completely lost, open the original marked PRT and run the numbering journal. It offers to create an empty recovery workbook and stops without changing folders. If the INI is missing, specify the previous range. Choose a folder without any previous register files. You can also connect an [empty workbook](../../templates/NX_Numbering_Register_v1.0.xlsx) through the updater. Continue with the recovery journal.
 3. Open the saved original CAM project containing numbering attributes, close Excel and other numbering runs, and run the recovery journal through Alt+F8. Review and confirm the missing rows.
 4. Repeat for every project with missing history before allocating new numbers. The recovery journal adds missing records, preserves existing rows, leaves NX unchanged and stops on conflicts.
 
