@@ -88,10 +88,10 @@
       "id": "NX_Spiral_Pocket",
       "name": "Спиральная обработка карманов · тест",
       "file": "NX_Spiral_Pocket.cs",
-      "version": "V1.13",
+      "version": "V1.14",
       "path": "scripts/NX_Spiral_Pocket.cs",
-      "sha256": "026c5afcece61fa87c938cb073a573fc5176992f48e202d6e9f3ed525df2d815",
-      "description": "Автовход у кромки отверстия Blank Boundaries по Open Area. Отвод по дуге Retract и Final. Галочки остаются в Start of Path Events → Spiral Pocket. Обновите подключение и перезапустите NX 2606. Нужна лицензия NX Open Author.",
+      "sha256": "5f2f4c7af7f4b746af5dd476414bc7b7a0dab293cb2f015ab30cae340f84ce60",
+      "description": "В новых операциях Progressive Stepover и Linearize Helix находятся в Main → Start Events. Уточнён вход по дуге через соосное отверстие. Запустите журнал, выберите «Да» и перезапустите NX 2606. Нужна лицензия NX Open Author.",
       "release_date": "2026-12-20"
     },
     {

@@ -4,13 +4,13 @@
 
 ## Latest release
 
-**V1.13 · 2026-12-20 · Test release for Designcenter 2606 on Windows.**
+**V1.14 · 2026-12-20 · Test release for Designcenter 2606 on Windows.**
 
-- With automatic entry through **Blank Boundaries**, the tool descends at the rim of the opening. The calculation accounts for cutter diameter, **Blank Stock** and **Minimum Clearance**. **Open Area** supplies the arc settings.
-- **Retract → Arc** adds a tangent arc at cutting depth before lifting. **Final** can use separate settings.
-- The new template has a **Spiral Pocket** image with a teal spiral and a solid orange disc at the endpoint. The Create Operation button depends on bitmap loading in NX. Both checkboxes remain under **Start of Path Events → Spiral Pocket**. **Main → Cut Pattern** still shows the stock NX list.
+- New **SPIRAL_POCKET** operations display both checkboxes below the stepover fields in **Main → Start Events → Spiral Pocket**. Keep **Status = Inactive**. Enable **Progressive Stepover** for increasing pitch and **Linearize Helix** for short straight segments on the descending helix.
+- The journal includes an empty template with the dialog layout already in place. Installation no longer requires opening another work part or customizing the dialog. Existing operations keep their layout.
+- For automatic entry into a concentric circular hole, the module checks whether the **Open Area** arc can start at the descent point. When possible, it eliminates the short straight lead while retaining the arc radius and angle.
 
-**Updating to V1.13.** Save your work. Update the script, clear the navigator selection, run the journal once, choose **Да** (Yes) and restart NX. Run **Generate** again. Updating the DLL leaves the saved path unchanged. Verify the result in NX and on your post before using any path on a machine.
+**Updating to V1.14.** Save your work. Update the journal, clear the navigator selection, run the journal once and choose **Да** (Yes). Restart NX and create a new operation through **Create Operation → QM_SPIRAL → SPIRAL_POCKET**. Updating the DLL leaves previously saved paths unchanged. Run **Generate** again and verify the result in NX and with your postprocessor.
 
 ## Getting started
 
@@ -18,7 +18,7 @@
 2. Clear the navigator selection and run `NX_Spiral_Pocket.cs` via **Journal → Play**. Choose **Да** (Yes) to enable automatic loading. Save your work and restart NX. If you use a launcher that stays open, restart it as well. If the change is still missing, sign out of Windows and sign in again.
 3. Choose **Create Operation → QM_SPIRAL → SPIRAL_POCKET**. Set the program, method, tool and MCS. +Z must point out of the pocket. Use a right-hand, flat, cylindrical end mill without a corner radius.
 4. In **Specify Part Boundaries**, select the top edges of the pocket and islands. For the outer edge, use **Boundary Type → Closed** and **Tool Side → Inside**. With **Plane → Specify**, set the boundary plane at the top of the cut. Alternatively, select a floor face with loops and set the same top plane. Regardless of the side setting, the spiral stays inside the outer loop and excludes all inner loops. Leave **Check** and **Trim Boundaries** empty. Use **Blank Boundaries** only for entry through an existing hole.
-5. Set the bottom in **Specify Floor**. Review feeds, spindle speed, entry and clearance. Select **Follow Periphery** and set **Pattern Direction**. Keep `PostToolPathExit = QM_SPIRAL_PLANAR`. Click **Generate** and verify the result in NX.
+5. Set the bottom in **Specify Floor**. Review feeds, spindle speed, entry and clearance. Keep **Follow Periphery** in the stock **Main → Cut Pattern** list, set **Pattern Direction** and review the checkboxes in **Main → Start Events**. Keep `PostToolPathExit = QM_SPIRAL_PLANAR`. Click **Generate** and verify the result in NX.
 
 ## Managing automatic loading
 
@@ -26,11 +26,11 @@
 - **Refresh.** After updating the journal or changing the original CAM template lists or events, clear the navigator selection, run the journal again and choose **Да** (Yes). Restart NX. If the previous DLL is already loaded, it will remain active until you restart.
 - **Disable.** Once automatic loading is configured, run the journal again and choose **Нет** (No). The next NX session will use the original template lists. The current session and local files stay intact. Choose **Отмена** (Cancel) to leave settings unchanged.
 
-The journal creates `QMSpiral113.dll` and `QM_SPIRAL.prt` in `%LOCALAPPDATA%\QMilling\NX2606\SpiralPocket\V1.13`. For automatic loading it copies the CAM template lists (`.opt`) into a local folder and adds `QM_SPIRAL` to lists containing the standard metric `mill_planar`. Siemens files remain unchanged. The journal does not save the work part. For the checkboxes, the journal copies stock `.cdl` and `.tcl` files from `MACH\resource\user_def_event` to a per-user `Events-…` subfolder and adds the `qm_spiral_settings` event to the local `ude.cdl`.
+The journal creates `QMSpiral114.dll` and `QM_SPIRAL.prt` in `%LOCALAPPDATA%\QMilling\NX2606\SpiralPocket\V1.14`. If the template in that version folder differs from the embedded file, installation stops and preserves the existing file. For automatic loading it copies the CAM template lists (`.opt`) into a local folder and adds `QM_SPIRAL` to lists containing the standard metric `mill_planar`. Siemens files remain unchanged. The journal does not save the work part. For the checkboxes, the journal copies stock `.cdl` and `.tcl` files from `MACH\resource\user_def_event` to a per-user `Events-…` subfolder and adds the `qm_spiral_settings` event to the local `ude.cdl`.
 
 Automatic loading uses the Windows user variables `UGII_CAM_TEMPLATE_SET_DIR`, `UGII_CAM_USER_DEF_EVENT_DIR`, `QM_SPIRAL_PLANAR` and `QM_SPIRAL_POCKET`. **Other NX versions under this account will see these variables.** Tests used the stock NX 2606 configuration. Conflicting variables stop the update. A custom event directory or a nonstandard `USER_DEFINED_EVENTS` entry may stop installation in either mode. Preserve site settings and consult your CAM administrator.
 
-The journal creates `Icons\SPIRAL_POCKET.bmp` and references it in the template's `CAM_PICTURE`. If `UGII_BITMAP_PATH` is free, the journal registers this folder for the selected loading mode. It preserves a preconfigured third-party path and removes only its own settings when disabled. The Siemens `mill_planar` icon stays unchanged.
+The journal creates `Icons\SPIRAL_POCKET.bmp` and references it in the template's `CAM_PICTURE`. If `UGII_BITMAP_PATH` is free, the journal registers this folder for the selected loading mode. It preserves a preconfigured third-party path and removes only its own settings when disabled. The operation image shows a teal spiral and an orange disc. Its appearance in Create Operation depends on how NX loads bitmaps. The Siemens `mill_planar` icon stays unchanged.
 
 ## Operation parameters
 
@@ -53,10 +53,11 @@ For a top at Z0 and floor at Z−5, a 1 mm step with zero floor stock gives Z−
 
 ## Finding the checkboxes
 
-1. Inside **SPIRAL_POCKET**, open **Tool, Prg & Machine Control → Start of Path Events**. Use **Find** if the section is collapsed.
-2. Edit **Spiral Pocket**. This NX user-defined event (UDE) is part of the new template. For an operation from V1.06–V1.11, add it once from the event list.
-3. Set the checkboxes independently. Leave **Status = Inactive** before confirming. NX stores the options in the operation and skips the event during posting. Any other status stops path generation. Keep exactly one copy of this event in new operations.
-4. Close the event editor and run **Generate**. Leave **Linearize Helix** off for native helical motion.
+1. In a new **SPIRAL_POCKET**, open **Main** and expand **Start Events** between the **Stepover** fields and **Stock**.
+2. Under **Spiral Pocket**, select either or both checkboxes. Both are off by default.
+3. Keep **Status = Inactive** and click **Generate**. NX stores the options in the operation and skips the event during posting. Any other status stops path generation. Keep exactly one copy of this event.
+
+If **Main** has no such block, check the template version and create a new operation after restarting NX. In V1.12 and V1.13 operations, edit the same settings under **Tool, Prg & Machine Control → Start of Path Events → Spiral Pocket**. In V1.06–V1.11 operations, you can add the event once from the list.
 
 ## Progressive pitch for roughing
 
@@ -73,7 +74,7 @@ In a 60 mm pocket with a 10 mm tool and **25% Stepover**, measured turn spacing 
 1. Keep the pocket perimeter and islands in **Part Boundaries**. Exclude the entry hole from that list. When selecting a floor face, review any inner loops added by NX.
 2. Under **Specify Blank Boundaries**, select **one** closed circular opening, preferably its actual edge. Use **Closed** and **Outside** (material outside). Use complete circular edges or arcs in a plane parallel to MCS XY without offsets. Set a nonnegative **Blank Stock**.
 3. Select **Pattern Direction → Outward**. Under **Non Cutting Moves → Engage → Open Area**, select **Engage Type → Arc**, set **Radius** in mm or % D and set **Arc Angle** between 1° and 180°. The template defaults to 20% D and 90°. Keep **Initial Open Area → Same as Default**, **Height from → Previous Level** and zero ramp and swing angles. The entry uses the **Engage** feed.
-4. For automatic entry, clear **Region Start Points** and turn off **Start at Arc Center**. The tool center descends inside the hole at a distance from the rim equal to the tool radius plus **Blank Stock**, **Minimum Clearance** and a small numerical margin. At each level a straight extension may follow the feed descent before the horizontal arc. The arc ends tangent to the first cutting move. One **Region Start Point** or **Start at Arc Center** takes priority if the tool fits inside the opening with clearance.
+4. For automatic entry, clear **Region Start Points** and turn off **Start at Arc Center**. The tool center descends inside the hole at a distance from the rim equal to the tool radius plus **Blank Stock**, **Minimum Clearance** and a small numerical margin. In a concentric circular pocket, the cutting start may shift towards the hole by up to 0.001 mm, limited to 3% of the first segment, to align the descent with the start of the arc. Otherwise, a straight lead may remain before the horizontal arc. The arc ends tangent to the first cutting move. One **Region Start Point** or **Start at Arc Center** takes priority if the tool fits inside the opening with clearance.
 5. Confirm the hole already exists down to the lowest cut level. Its boundary supplies XY information only. The module neither drills the hole nor infers clear depth from a solid. It checks tool fit including stock and a 0.005 mm radial margin, descent location and arc clearance. If the lead does not fit, adjust radius, angle or start point. For solid stock clear **Blank Boundaries** and configure **Closed Area**.
 
 With a 20 mm opening, a 10 mm tool and zero stock and clearance, the tool center descended approximately 4.994 mm from the axis of the opening. The reference is the axis of the actual opening even when it is offset. In a concentric circular pocket the spiral starts at the opening edge. An offset opening may use a tangent connection to the spiral start. A link crossing an island or a wall stops calculation.
@@ -126,8 +127,8 @@ V1.04 and V1.05 operations with saved parameters continue to use them on **Gener
 
 Use NX Verify to check the spiral, cut levels, actual stock, remaining material, entries and retracts, holder and fixtures. Check the output from your machine postprocessor. Standalone curves provide no information about surrounding body heights. Only flat floors and vertical walls are supported.
 
-Isolated NX 2606 sessions tested loading after V1.12, reopening the part, all four checkbox combinations, 24 edit and undo cycles, entry through circular and offset openings, and 18 retract arcs across six configurations. Tests included the `3_Axis_Fanuc` sample post. The Create Operation UI, switching applications with an open dialog, the production Windows profile, your post and the machine were not tested. Close the operation with **OK** or **Cancel** before switching NX applications.
+Isolated NX 2606 sessions covered fresh installation and upgrade from V1.13 in a test profile, operation creation after restart, reopening the part, all four checkbox combinations and 24 edit and undo cycles. Tests included five pocket shapes, concentric and offset openings, arc retracts and the `3_Axis_Fanuc` sample post. The saved template and new operations were inspected for the **Main** layout. Tests did not cover the installed dialog in the interactive UI, switching NX applications with the dialog open, the production Windows profile, your post or the machine.
 
 ### Developer build
 
-The journal contains the source and an embedded unsigned library. Compile as a library defining `SPIRAL_MODULE`, referencing NXOpen, NXOpen.UF, NXOpenUI and NXOpen.Utilities from NX 2606. When shipping a new library, update the Base64 data and SHA-256 in SPPayload. Distribution to workstations without an Author license requires an authorized developer to sign the library using NX Open tools.
+The journal contains the source and two embedded files. `SPLayout` contains an empty NX 2606 template with one operation and one `qm_spiral_settings` event. `SPPayload` contains the unsigned DLL. Compile as a library defining `SPIRAL_MODULE`, referencing NXOpen, NXOpen.UF, NXOpenUI and NXOpen.Utilities from NX 2606. When shipping a new library, update the Base64 data and SHA-256 in `SPPayload`. Distribution to workstations without an Author license requires an authorized developer to sign the library using NX Open tools.

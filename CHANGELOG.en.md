@@ -2,6 +2,12 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-20 — NX_Spiral_Pocket V1.14
+
+New **SPIRAL_POCKET** operations show **Progressive Stepover** and **Linearize Helix** below the stepover fields in **Main → Start Events → Spiral Pocket**. Keep **Status = Inactive**. The tool can enter the **Open Area** arc directly after descending into a concentric opening. Clear the selection, run the updated journal once, choose **Да** (Yes), restart NX and create a new operation. [Guide](docs/en/spiral-pocket.md#latest-release).
+
+The template includes both checkboxes on **Main**. Installation compares its contents with the file on disk. If the template for this version has been edited, installation stops and preserves the existing file.
+
 ## 2026-12-20 — Number program folders V1.07
 
 Fixed the NX journal compilation error on line 510 of V1.06. The range parser now accepts all three separators without enabling C# Preview. [Guide](docs/en/number-program-folders.md#latest-release).
