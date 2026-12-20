@@ -88,10 +88,10 @@
       "id": "NX_Spiral_Pocket",
       "name": "Спиральная обработка карманов · тест",
       "file": "NX_Spiral_Pocket.cs",
-      "version": "V1.11",
+      "version": "V1.12",
       "path": "scripts/NX_Spiral_Pocket.cs",
-      "sha256": "ce79598fb71c92deeee6691863d89a93acbfd2efda36b4ac2d697f35d1f2fce9",
-      "description": "Винт постоянного диаметра, нарастающий шаг через Follow Periphery → Island Cleanup в новой операции, вход по дуге из готового отверстия Blank Boundaries. Обновите подключение и перезапустите NX. Нужна лицензия NX Open Author.",
+      "sha256": "50febb70d022852381008f15b99618dae64ef4e4a001af8c73dacc0fe9894b0a",
+      "description": "Один винт на уровень. Галочки Progressive Stepover и Linearize Helix в Start of Path Events → Spiral Pocket. Оставьте Status = Inactive. Обновите подключение и перезапустите NX 2606. Нужна лицензия NX Open Author.",
       "release_date": "2026-12-20"
     },
     {

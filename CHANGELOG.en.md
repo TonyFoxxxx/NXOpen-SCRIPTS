@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-20 — NX_Spiral_Pocket V1.12
+
+**SPIRAL_POCKET** uses one helical move per level with the center at the end of the descent. **Start of Path Events → Spiral Pocket** has two dedicated checkboxes, **Progressive Stepover** and **Linearize Helix**. Keep **Status = Inactive**. Update the journal, refresh automatic loading, restart NX and regenerate the path. [Guide](docs/en/spiral-pocket.md#latest-release).
+
 ## 2026-12-20 — NX_Spiral_Pocket V1.11
 
 **SPIRAL_POCKET** now writes a constant-diameter entry as short helical arcs. For progressive roughing, create a new operation, select **Follow Periphery** and enable **Island Cleanup**. XY pitch increases towards the **Stepover** limit. For a pre-existing circular opening, use **Blank Boundaries → Outside**, **Outward** and **Open Area → Arc**. [Guide](docs/en/spiral-pocket.md#latest-release).

@@ -4,17 +4,17 @@
 
 ## Latest release
 
-**V1.11 · 2026-12-20 · Test release for Designcenter 2606 on Windows.**
+**V1.12 · 2026-12-20 · Test release for Designcenter 2606 on Windows.**
 
-- **Helical entry.** The module writes each turn as short helical arcs to reduce faceting in toolpath displays. Diameter stays constant. A tangent arc leads into the first cut.
-- **Roughing.** For progressive XY pitch, choose **Follow Periphery** and select **Island Cleanup**. The switch is off by default and retains its native NX label.
-- **Entry through a hole.** Use **Blank Boundaries**, **Outward** and **Open Area → Arc** for a single pre-existing circular opening.
+- **Helical entry.** NX receives one constant-diameter helix per level. Its center is at the final descent height. The module checks the axis, radius, revolution count and endpoint after writing the path. For an outward cut, a tangent arc connects the helix to the first cutting point.
+- **Dedicated operation options.** Under **Tool, Prg & Machine Control → Start of Path Events → Spiral Pocket**, choose **Progressive Stepover** for increasing XY pitch and **Linearize Helix** for short linear moves during descent. Both are off in the new template. **Island Cleanup** no longer controls pitch in new operations.
+- **Compatibility.** Saved V1.11 operations without the Spiral Pocket event retain the previous pitch setting. To use the new options in an existing operation, add the event and set both checkboxes manually.
 
-**Updating V1.06–V1.10.** Run the updated journal. For automatic loading, choose **Да** (Yes) and restart NX. Create a **new** operation from the V1.11 template for the roughing switch. Many older operations had Island Cleanup on by default, so they retain constant pitch. Check **Pattern Direction** and **Minimum Ramp Length** before regenerating.
+**Updating to V1.12.** Save your work. Update the script, clear the navigator selection, run the journal once, choose **Да** (Yes) and restart NX. Run **Generate** again. Updating the DLL leaves the saved path unchanged. Verify the result in NX and on your post before using any path on a machine.
 
 ## Getting started
 
-1. Open a metric CAM part in Manufacturing with the same work and displayed part. You need the stock `mill_planar` template and an NX Open Author license to load the unsigned DLL.
+1. Open a metric CAM part in Manufacturing with the same work and displayed part. You need the stock `mill_planar` template and an NX Open Author license to load the unsigned DLL. Save your part before installation. When loading a new event directory, the journal reloads the current CAM configuration.
 2. Clear the navigator selection and run `NX_Spiral_Pocket.cs` via **Journal → Play**. Choose **Да** (Yes) to enable automatic loading. Save your work and restart NX. If you use a launcher that stays open, restart it as well. If the change is still missing, sign out of Windows and sign in again.
 3. Choose **Create Operation → QM_SPIRAL → SPIRAL_POCKET**. Set the program, method, tool and MCS. +Z must point out of the pocket. Use a right-hand, flat, cylindrical end mill without a corner radius.
 4. In **Specify Part Boundaries**, select the top edges of the pocket and islands. For the outer edge, use **Boundary Type → Closed** and **Tool Side → Inside**. With **Plane → Specify**, set the boundary plane at the top of the cut. Alternatively, select a floor face with loops and set the same top plane. Regardless of the side setting, the spiral stays inside the outer loop and excludes all inner loops. Leave **Check** and **Trim Boundaries** empty. Use **Blank Boundaries** only for entry through an existing hole.
@@ -22,13 +22,13 @@
 
 ## Managing automatic loading
 
-- **One session only.** Choose **Нет** (No) the first time you run the journal. This option is useful if you run several versions of NX or a custom CAM configuration.
-- **Refresh.** After updating the journal or changing the original CAM template lists, clear the navigator selection, run the journal again and choose **Да** (Yes). Restart NX. If the previous DLL is already loaded, it will remain active until you restart.
+- **One session only.** Choose **Нет** (No) the first time you run the journal. Windows settings remain unchanged. This mode also needs the event directory.
+- **Refresh.** After updating the journal or changing the original CAM template lists or events, clear the navigator selection, run the journal again and choose **Да** (Yes). Restart NX. If the previous DLL is already loaded, it will remain active until you restart.
 - **Disable.** Once automatic loading is configured, run the journal again and choose **Нет** (No). The next NX session will use the original template lists. The current session and local files stay intact. Choose **Отмена** (Cancel) to leave settings unchanged.
 
-The journal creates `QMSpiral111.dll` and `QM_SPIRAL.prt` in `%LOCALAPPDATA%\QMilling\NX2606\SpiralPocket\V1.11`. For automatic loading it copies the CAM template lists (`.opt`) into a local folder and adds `QM_SPIRAL` to lists containing the standard metric `mill_planar`. Siemens files remain unchanged. The journal does not save the work part.
+The journal creates `QMSpiral112.dll` and `QM_SPIRAL.prt` in `%LOCALAPPDATA%\QMilling\NX2606\SpiralPocket\V1.12`. For automatic loading it copies the CAM template lists (`.opt`) into a local folder and adds `QM_SPIRAL` to lists containing the standard metric `mill_planar`. Siemens files remain unchanged. The journal does not save the work part. For the checkboxes, the journal copies stock `.cdl` and `.tcl` files from `MACH\resource\user_def_event` to a per-user `Events-…` subfolder and adds the `qm_spiral_settings` event to the local `ude.cdl`.
 
-Choosing **Да** sets the Windows user variables `UGII_CAM_TEMPLATE_SET_DIR`, `QM_SPIRAL_PLANAR` and `QM_SPIRAL_POCKET`. **Other NX versions under this account will also see these variables.** Automatic loading is intended for the standard NX 2606 CAM configuration. The journal refuses to overwrite conflicting settings. In that case, choose the single-session option.
+Automatic loading uses the Windows user variables `UGII_CAM_TEMPLATE_SET_DIR`, `UGII_CAM_USER_DEF_EVENT_DIR`, `QM_SPIRAL_PLANAR` and `QM_SPIRAL_POCKET`. **Other NX versions under this account will see these variables.** Tests used the stock NX 2606 configuration. Conflicting variables stop the update. A custom event directory or a nonstandard `USER_DEFINED_EVENTS` entry may stop installation in either mode. Preserve site settings and consult your CAM administrator.
 
 ## Operation parameters
 
@@ -36,6 +36,8 @@ Choosing **Да** sets the Windows user variables `UGII_CAM_TEMPLATE_SET_DIR`, `
 | --- | --- |
 | **Part Boundaries** and **Floor** | The boundary plane defines the top of the cut. The difference between the top and bottom determines the depth. Equal levels stop generation. |
 | **Stepover** | Choose **% Tool Flat** or **Constant** in mm. The default is 25% of tool diameter. Percentage stepover updates with the tool diameter. |
+| **Progressive Stepover** | Gradually increases pitch from the starting side up to the **Stepover** limit. |
+| **Linearize Helix** | Replaces the helical descent with short linear moves. The transition arc and cutting path stay the same. |
 | **Cut Depth** | In **Constant** mode, set the Z step in **Common Depth**. A positive value sets the depth increment, initially 1 mm. Zero gives one level at the floor plus **Final Floor Stock**, as in **Floor Only**. Negative steps are invalid. |
 | **Part Stock** and **Final Floor Stock** | Nonnegative side and floor allowances. The last level is raised above Floor by the floor allowance. |
 | **Pattern Direction** | **Outward** is the default. **Inward** starts on the outer pass. If the control is hidden in an existing **Follow Part** operation, switch to **Follow Periphery**. Both patterns are supported. **Automatic** is unsupported. |
@@ -46,11 +48,18 @@ Choosing **Да** sets the Windows user variables `UGII_CAM_TEMPLATE_SET_DIR`, `
 
 For a top at Z0 and floor at Z−5, a 1 mm step with zero floor stock gives Z−1, −2, −3, −4 and −5. A zero step with 0.2 mm of floor stock gives one level at Z−4.8. XY stepover is independent. At 25%, a 10 mm end mill gives a 2.5 mm stepover. Check that the tool and cutting conditions allow full-depth cutting.
 
+## Finding the new checkboxes
+
+1. Inside **SPIRAL_POCKET**, open **Tool, Prg & Machine Control → Start of Path Events**. Use **Find** if the section is collapsed.
+2. Edit **Spiral Pocket**. This NX user-defined event (UDE) is part of the new template. For an operation from V1.06–V1.11, add it once from the event list.
+3. Set the checkboxes independently. Leave **Status = Inactive** before confirming. NX stores the options in the operation and skips the event during posting. Any other status stops path generation. Keep exactly one copy of this event in new operations.
+4. Close the event editor and run **Generate**. Leave **Linearize Helix** off for native helical motion.
+
 ## Progressive pitch for roughing
 
-1. In a new **SPIRAL_POCKET**, choose **Main → Cut Pattern → Follow Periphery**. Use **Find** to locate **Island Cleanup** under **Strategy**. This checkbox controls pitch only in this template. It retains its usual island cleanup function in standard PLANAR_MILL.
+1. Select **Main → Cut Pattern → Follow Periphery**. Enable **Progressive Stepover** in the **Spiral Pocket** event.
 2. Set **Stepover** and select **Outward** or **Inward**. With the checkbox on, pitch increases from the starting side. **Inward** still begins with a complete wall pass. **Cut Direction** sets the milling direction.
-3. Click **Generate**. Following successful regeneration, the status line shows **Progressive XY** or **Standard XY**. Clear the checkbox to restore standard pitch. **Follow Part** uses standard pitch.
+3. Click **Generate**. Following successful regeneration, the status line shows **Progressive XY** or **Standard XY**. Clear the checkbox to restore standard pitch.
 
 The initial local pitch is 20% of the applicable XY limit. It increases towards that limit with distance from the starting side. For tool radius `a`, normal travel `d` and limit `s`, the local pitch is `s × (d + a/4) / (d + 5a/4)`. Pitch varies continuously on circles. Elsewhere the same calculation sets the offsets between turns. Pitch can decrease at a wall blend. The limit applies to turn spacing. Local engagement on links and in corners can be higher.
 
@@ -75,9 +84,11 @@ Leave **Blank Boundaries** empty. Under **Non Cutting Moves → Engage**, select
 | **Ramp on Shape · Inward** | The descent follows the outer tool-center pass offset by tool radius and stock. **Minimum Ramp Length** sets the minimum XY travel during the ramp. The tool repeats the pass in the same direction when needed. At layer depth it follows the wall and spirals inward. |
 | **Plunge** | Axial entry. Check that your cutter can plunge. The module never switches from a failed helix to a plunge automatically. |
 
-The helix diameter refers to the tool center. It must be positive and smaller than the cutter diameter. **Ramp Angle** is an upper limit. The tool descends uniformly over a whole number of turns, so the actual angle can be smaller. For a concentric start, the transition radius is one quarter of the helix diameter. A 4 mm helix gives a 1 mm transition radius.
+Helix diameter describes the tool-center path. It must be positive and smaller than the cutter diameter. The module calculates the revolution count from the Z drop including **Height**, the diameter and **Ramp Angle**. The starting point can rotate to preserve the slope and tangent join. The last turn may be partial. When a very short arc could disappear through coordinate rounding, the module reduces the slope slightly. For a concentric start, the transition radius is one quarter of the helix diameter.
 
 With **Outward**, the selected point defines the helix center. For an offset point in a round pocket, the module rotates the Archimedean spiral to join the arc at the pocket center. With **Inward**, the point selects a side of the outer pass. **Ramp on Shape** starts from the nearest point on that pass and adjusts the slope to meet the first cutting point. **Helical** uses the point of tangency. If the helix or arc does not fit, reduce the diameter or move the point.
+
+By default the post receives a helical move. If a particular post or viewer distorts the helix, enable **Linearize Helix** and regenerate. The calculated maximum chord sag in NX is 0.0005 mm. NC rounding can introduce additional error. Linearization may produce many blocks. This option has no effect on **Ramp on Shape → Inward**, **Plunge** or **Open Area → Arc**.
 
 Select **one** point under **Region Start Points** for manual placement. Its MCS X and Y define the location. Its height has no effect on cut levels. Remove the point for automatic placement. The module checks entry clearance against walls and islands, including tool radius. **Predrill Points** are unsupported. The tested NX build rejects **Zigzag Ramp** for this operation type.
 
@@ -91,6 +102,8 @@ Select **one** point under **Region Start Points** for manual placement. Its MCS
 
 ## Older operations
 
+Without the **Spiral Pocket** event, V1.06–V1.10 operations keep constant pitch. V1.11 retains the previous **Follow Periphery** and **Island Cleanup** mapping. Once you add the event, **Progressive Stepover** takes precedence. If you used progressive pitch before, enable it in the event too. Check direction and entry settings before regenerating.
+
 V1.04 and V1.05 operations with saved parameters continue to use them on **Generate**. Their older editor opens only when you run the journal separately with one such operation selected. For an unconfigured old operation, create a new one through **Create Operation**. V1.03 MILL_USER operations retain their geometry group workflow. Parameters are not transferred automatically between versions.
 
 ## Verification before posting
@@ -99,7 +112,7 @@ V1.04 and V1.05 operations with saved parameters continue to use them on **Gener
 
 Use NX Verify to check the spiral, cut levels, actual stock, remaining material, entries and retracts, holder and fixtures. Check the output from your machine postprocessor. Standalone curves provide no information about surrounding body heights. Only flat floors and vertical walls are supported.
 
-NX Open tests in isolated NX 2606 sessions covered both directions, saving and reopening an operation, regeneration after deleting the path and updating automatic loading in a test profile. We checked a 5 mm helix, its tangent join, both a solid edge and a circular curve for a 20 mm hole, and 2 mm/90° and 3 mm/60° entry arcs on three levels. We checked coordinates and stock allowances for five pocket shapes in both directions using `3_Axis_Fanuc`. Posts may linearize short arcs. Manual dialog interaction, real Windows profile changes and machine trials were not tested.
+NX Open tests in isolated NX 2606 sessions covered all four option combinations, regeneration after reopening, a test profile upgrade and migration from V1.11. With a 10 mm tool, 40% diameter, 2° angle and a descent from Z+3 to Z−5, the test `3_Axis_Fanuc` post produced 18.23 turns on a 4 mm diameter and a 1 mm radius arc into the first cut. Tests covered coordinates and stock allowances for five pocket shapes in both directions and arc entry through a hole at three levels. A test post confirmed the inactive settings event was skipped. Manual dialog appearance, graphics, the actual Windows user profile, your post and machine operation remain untested.
 
 ### Developer build
 

@@ -2,6 +2,10 @@
 
 **Русский** | [English](CHANGELOG.en.md)
 
+## 20.12.2026 — NX_Spiral_Pocket V1.12
+
+В **SPIRAL_POCKET** на каждом уровне создаётся одно винтовое движение с центром на высоте конца спуска. В **Start of Path Events → Spiral Pocket** добавлены отдельные галочки **Progressive Stepover** и **Linearize Helix**. Оставьте **Status = Inactive**. Обновите журнал и автоподключение, перезапустите NX и пересчитайте траекторию. [Руководство](docs/spiral-pocket.md#изменения-последней-версии).
+
 ## 20.12.2026 — NX_Spiral_Pocket V1.11
 
 В **SPIRAL_POCKET** винт постоянного диаметра записывается короткими винтовыми участками. Для черновой обработки в новой операции выберите **Follow Periphery** и включите **Island Cleanup**. Шаг XY постепенно растёт в пределах **Stepover**. Для входа из готового круглого отверстия задайте **Blank Boundaries → Outside**, **Outward** и **Open Area → Arc**. [Руководство](docs/spiral-pocket.md#изменения-последней-версии).
