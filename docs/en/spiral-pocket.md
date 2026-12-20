@@ -4,20 +4,20 @@
 
 ## Latest release
 
-**V1.10 · 2026-12-20 · Test release for Designcenter 2606 on Windows.**
+**V1.11 · 2026-12-20 · Test release for Designcenter 2606 on Windows.**
 
-Choose **Main → Cut Pattern → Follow Periphery** and use **Find** to locate **Pattern Direction**. Select **Outward** to start at the center or **Inward** to start at the outer wall. **Cut Direction** controls climb or conventional milling independently.
+- **Helical entry.** The module writes each turn as short helical arcs to reduce faceting in toolpath displays. Diameter stays constant. A tangent arc leads into the first cut.
+- **Roughing.** For progressive XY pitch, choose **Follow Periphery** and select **Island Cleanup**. The switch is off by default and retains its native NX label.
+- **Entry through a hole.** Use **Blank Boundaries**, **Outward** and **Open Area → Arc** for a single pre-existing circular opening.
 
-In **Non Cutting Moves → Engage → Closed Area → Ramp on Shape**, **Minimum Ramp Length** sets the tool-center helix diameter for **Outward**. A tangent arc joins the helix to the spiral. With **Inward**, the tool descends along the outer pass and the field sets the minimum ramp length.
-
-**Updating V1.06–V1.09.** Run the updated journal once. If automatic loading is enabled, choose **Да** (Yes), then restart NX. You can reuse the operation. Check the direction and **Minimum Ramp Length** before **Generate**. V1.09 ignored that field.
+**Updating V1.06–V1.10.** Run the updated journal. For automatic loading, choose **Да** (Yes) and restart NX. Create a **new** operation from the V1.11 template for the roughing switch. Many older operations had Island Cleanup on by default, so they retain constant pitch. Check **Pattern Direction** and **Minimum Ramp Length** before regenerating.
 
 ## Getting started
 
 1. Open a metric CAM part in Manufacturing with the same work and displayed part. You need the stock `mill_planar` template and an NX Open Author license to load the unsigned DLL.
 2. Clear the navigator selection and run `NX_Spiral_Pocket.cs` via **Journal → Play**. Choose **Да** (Yes) to enable automatic loading. Save your work and restart NX. If you use a launcher that stays open, restart it as well. If the change is still missing, sign out of Windows and sign in again.
 3. Choose **Create Operation → QM_SPIRAL → SPIRAL_POCKET**. Set the program, method, tool and MCS. +Z must point out of the pocket. Use a right-hand, flat, cylindrical end mill without a corner radius.
-4. In **Specify Part Boundaries**, select the top edges of the pocket and islands. For the outer edge, use **Boundary Type → Closed** and **Tool Side → Inside**. With **Plane → Specify**, set the boundary plane at the top of the cut. Alternatively, select a floor face with loops and set the same top plane. Regardless of the side setting, the spiral stays inside the outer loop and excludes all inner loops. Leave **Blank**, **Check** and **Trim Boundaries** empty.
+4. In **Specify Part Boundaries**, select the top edges of the pocket and islands. For the outer edge, use **Boundary Type → Closed** and **Tool Side → Inside**. With **Plane → Specify**, set the boundary plane at the top of the cut. Alternatively, select a floor face with loops and set the same top plane. Regardless of the side setting, the spiral stays inside the outer loop and excludes all inner loops. Leave **Check** and **Trim Boundaries** empty. Use **Blank Boundaries** only for entry through an existing hole.
 5. Set the bottom in **Specify Floor**. Review feeds, spindle speed, entry and clearance. Select **Follow Periphery** and set **Pattern Direction**. Keep `PostToolPathExit = QM_SPIRAL_PLANAR`. Click **Generate** and verify the result in NX.
 
 ## Managing automatic loading
@@ -26,7 +26,7 @@ In **Non Cutting Moves → Engage → Closed Area → Ramp on Shape**, **Minimum
 - **Refresh.** After updating the journal or changing the original CAM template lists, clear the navigator selection, run the journal again and choose **Да** (Yes). Restart NX. If the previous DLL is already loaded, it will remain active until you restart.
 - **Disable.** Once automatic loading is configured, run the journal again and choose **Нет** (No). The next NX session will use the original template lists. The current session and local files stay intact. Choose **Отмена** (Cancel) to leave settings unchanged.
 
-The journal creates `QMSpiral110.dll` and `QM_SPIRAL.prt` in `%LOCALAPPDATA%\QMilling\NX2606\SpiralPocket\V1.10`. For automatic loading it copies the CAM template lists (`.opt`) into a local folder and adds `QM_SPIRAL` to lists containing the standard metric `mill_planar`. Siemens files remain unchanged. The journal does not save the work part.
+The journal creates `QMSpiral111.dll` and `QM_SPIRAL.prt` in `%LOCALAPPDATA%\QMilling\NX2606\SpiralPocket\V1.11`. For automatic loading it copies the CAM template lists (`.opt`) into a local folder and adds `QM_SPIRAL` to lists containing the standard metric `mill_planar`. Siemens files remain unchanged. The journal does not save the work part.
 
 Choosing **Да** sets the Windows user variables `UGII_CAM_TEMPLATE_SET_DIR`, `QM_SPIRAL_PLANAR` and `QM_SPIRAL_POCKET`. **Other NX versions under this account will also see these variables.** Automatic loading is intended for the standard NX 2606 CAM configuration. The journal refuses to overwrite conflicting settings. In that case, choose the single-session option.
 
@@ -46,9 +46,27 @@ Choosing **Да** sets the Windows user variables `UGII_CAM_TEMPLATE_SET_DIR`, `
 
 For a top at Z0 and floor at Z−5, a 1 mm step with zero floor stock gives Z−1, −2, −3, −4 and −5. A zero step with 0.2 mm of floor stock gives one level at Z−4.8. XY stepover is independent. At 25%, a 10 mm end mill gives a 2.5 mm stepover. Check that the tool and cutting conditions allow full-depth cutting.
 
-## Entry
+## Progressive pitch for roughing
 
-Under **Non Cutting Moves → Engage**, select the method for **Closed Area**. Leave the initial entry at **Same as Default** and measure entry height from **Previous Level**. Each layer uses the same method.
+1. In a new **SPIRAL_POCKET**, choose **Main → Cut Pattern → Follow Periphery**. Use **Find** to locate **Island Cleanup** under **Strategy**. This checkbox controls pitch only in this template. It retains its usual island cleanup function in standard PLANAR_MILL.
+2. Set **Stepover** and select **Outward** or **Inward**. With the checkbox on, pitch increases from the starting side. **Inward** still begins with a complete wall pass. **Cut Direction** sets the milling direction.
+3. Click **Generate**. Following successful regeneration, the status line shows **Progressive XY** or **Standard XY**. Clear the checkbox to restore standard pitch. **Follow Part** uses standard pitch.
+
+The initial local pitch is 20% of the applicable XY limit. It increases towards that limit with distance from the starting side. For tool radius `a`, normal travel `d` and limit `s`, the local pitch is `s × (d + a/4) / (d + 5a/4)`. Pitch varies continuously on circles. Elsewhere the same calculation sets the offsets between turns. Pitch can decrease at a wall blend. The limit applies to turn spacing. Local engagement on links and in corners can be higher.
+
+In a 60 mm pocket with a 10 mm tool and **25% Stepover**, measured turn spacing along the +X ray grew from 0.64 to 2.06 mm. Results depend on geometry. The algorithm does not calculate actual contact angle against evolving stock, modulate feed or guarantee constant load.
+
+## Arc entry through a pre-existing hole
+
+1. Keep the pocket perimeter and islands in **Part Boundaries**. Exclude the entry hole from that list. When selecting a floor face, review any inner loops added by NX.
+2. Under **Specify Blank Boundaries**, select **one** closed circular opening, preferably its actual edge. Use **Closed** and **Outside** (material outside). Use complete circular edges or arcs in a plane parallel to MCS XY without offsets. Set a nonnegative **Blank Stock**.
+3. Select **Pattern Direction → Outward**. Under **Non Cutting Moves → Engage → Open Area**, select **Engage Type → Arc**, set **Radius** in mm or % D and set **Arc Angle** between 1° and 180°. The template defaults to 20% D and 90°. Keep **Initial Open Area → Same as Default**, **Height from → Previous Level** and zero ramp and swing angles. The entry uses the **Engage** feed.
+4. By default the tool descends at the hole center. You can select one **Region Start Point** within the clear area or use **Start at Arc Center** if it fits. **Minimum Clearance** is checked as a radial clearance at descent. At each level, a feed move down is followed by a straight extension if needed and a horizontal arc tangent to the first cut. For concentric circles, the spiral starts at the opening after accounting for cutter radius.
+5. Confirm the hole already exists down to the lowest cut level. Its boundary supplies XY information only. The module neither drills the hole nor infers clear depth from a solid. It checks tool fit including stock and a 0.005 mm radial margin, descent location and arc clearance. If the lead does not fit, adjust radius, angle or start point. For solid stock clear **Blank Boundaries** and configure **Closed Area**.
+
+## Entry into solid stock
+
+Leave **Blank Boundaries** empty. Under **Non Cutting Moves → Engage**, select the method for **Closed Area**. Leave the initial entry at **Same as Default** and measure entry height from **Previous Level**. Each layer uses the same method.
 
 | Method | Motion |
 | --- | --- |
@@ -67,7 +85,7 @@ Select **one** point under **Region Start Points** for manual placement. Its MCS
 
 - Each source loop must be planar and closed. Use whole edges or curves, one loop per row. The boundary planes and the floor must be parallel to MCS XY. Automatic and user-defined planes are supported. Projected boundary heights must agree within 0.001 mm.
 - Use one outer loop. The spiral excludes all inner loops, including holes. Avoid intersecting or touching loops and nested islands. Per-item allowances and commands are ignored.
-- Circles use a linear approximation of an Archimedean spiral. Rectangular turns follow the sides of the pocket. For L-shaped and other complex pockets, offset contours connect wherever geometry permits. Separate sections and cutting-feed links across remaining material are possible.
+- With standard pitch, circles use a linear approximation of an Archimedean spiral. Rectangular turns follow the sides of the pocket. For L-shaped and other complex pockets, offset contours connect wherever geometry permits. Separate sections and cutting-feed links across remaining material are possible.
 - The input stepover limit is 80% D. The rectangular pattern caps it at 66% D and the general contour method at 40% D. The Z level limit is 1,000. Very large or finely detailed shapes can exceed calculation limits. A numerical margin adds 0.005 mm on simple shapes or at least 0.014 mm for grid-based contours. Expect residual stock in sharp corners and narrow passages. Check remaining material even with zero allowance.
 - The module controls links between passes, vertical retracts, corner transitions and the wall pass at the start or end of each layer. Verify these motions in NX. Other settings of the underlying PLANAR_MILL operation may have no effect on the spiral. Avoid cutter compensation, 2D IPW cutting, additional passes and separate UDEs. Keep the template tolerances at 0.001 mm.
 
@@ -81,7 +99,7 @@ V1.04 and V1.05 operations with saved parameters continue to use them on **Gener
 
 Use NX Verify to check the spiral, cut levels, actual stock, remaining material, entries and retracts, holder and fixtures. Check the output from your machine postprocessor. Standalone curves provide no information about surrounding body heights. Only flat floors and vertical walls are supported.
 
-In isolated NX 2606 sessions we tested both directions and regeneration of a saved operation through NX Open. Round-pocket tests covered tangency at both ends of the joining arc, an offset entry point, climb and conventional milling, and multiple cut levels. We checked coordinates and stock in ten `3_Axis_Fanuc` test programs for five pocket shapes. Manual dialog interaction, real Windows profile changes and machine trials were not tested.
+NX Open tests in isolated NX 2606 sessions covered both directions, saving and reopening an operation, regeneration after deleting the path and updating automatic loading in a test profile. We checked a 5 mm helix, its tangent join, both a solid edge and a circular curve for a 20 mm hole, and 2 mm/90° and 3 mm/60° entry arcs on three levels. We checked coordinates and stock allowances for five pocket shapes in both directions using `3_Axis_Fanuc`. Posts may linearize short arcs. Manual dialog interaction, real Windows profile changes and machine trials were not tested.
 
 ### Developer build
 

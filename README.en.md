@@ -21,7 +21,7 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 | [NX_Clean_Operation_Names.cs](scripts/NX_Clean_Operation_Names.cs) | V1.01 | Remove COPY and INSTANCE, number operations by base name across depths and preserve each Z suffix. | [All features](docs/en/clean-operation-names.md) |
 | [PlanarCHIK.cs](scripts/PlanarCHIK.cs) | V1.01 | Set Tool Position On for selected PLANAR_MILL boundaries and optionally apply a shared Stock value. | [All features](docs/en/planarchik.md) |
 | [NX_Planar_Add_Curves.cs](scripts/NX_Planar_Add_Curves.cs) | V1.12 | One boundary per curve in Part and/or Blank, ON/TANTO, plane offsets and a live theme and colour picker. | [All features](docs/en/planar-add-curves.md) |
-| [NX_Spiral_Pocket.cs](scripts/NX_Spiral_Pocket.cs) | V1.10 | Spiral milling from the center or the outer wall with entry controls in NX 2606. Requires NX Open Author. Test release. | [All features](docs/en/spiral-pocket.md) |
+| [NX_Spiral_Pocket.cs](scripts/NX_Spiral_Pocket.cs) | V1.11 | Progressive XY pitch, helical entry and an arc from a pre-existing hole in NX 2606. Requires NX Open Author. Test release. | [All features](docs/en/spiral-pocket.md) |
 | [PATTERN_CURVE.cs](scripts/PATTERN_CURVE.cs) | V1.09 | Add or replace curve contours in Part and Blank and create patterns within one CAM operation. | [All features](docs/en/pattern-curve.md) |
 | [NX_PlanarMill_Select_Curves.cs](scripts/NX_PlanarMill_Select_Curves.cs) | V1.25 | Engraving centerlines and D/2 dots for an existing or new PLANAR_MILL. | [Full guide](docs/en/planar-mill-curves.md) |
 | [NX_Engraving_Operation_Diagnostic.cs](scripts/NX_Engraving_Operation_Diagnostic.cs) | V1.01 | Engraving-operation settings snapshot with a text report and JSON export. | [All features](docs/en/engraving-operation-diagnostic.md) |
@@ -41,7 +41,11 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 
 Each guide covers features, use, settings, output files and limitations. See the [changelog](CHANGELOG.en.md) for release history.
 
-### Latest update — NX_Spiral_Pocket V1.10 · 2026-12-20
+### Latest update — NX_Spiral_Pocket V1.11 · 2026-12-20
+
+**SPIRAL_POCKET** now writes a constant-diameter entry as short helical arcs. For progressive roughing, create a new operation, select **Follow Periphery** and enable **Island Cleanup**. XY pitch increases towards the **Stepover** limit. For a pre-existing circular opening, use **Blank Boundaries → Outside**, **Outward** and **Open Area → Arc**. [Guide](docs/en/spiral-pocket.md#latest-release).
+
+### Also released — NX_Spiral_Pocket V1.10 · 2026-12-20
 
 Choose **Outward** or **Inward** under **Follow Periphery → Pattern Direction**. For **Ramp on Shape** from the center, **Minimum Ramp Length** sets the diameter of a fixed helix with a tangent arc to the spiral. From the outside, the cutter descends along the outer pass. Run the updated journal to refresh automatic loading and restart NX. [Guide](docs/en/spiral-pocket.md#latest-release).
 

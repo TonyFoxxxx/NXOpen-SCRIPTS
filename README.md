@@ -21,7 +21,7 @@
 | [NX_Clean_Operation_Names.cs](scripts/NX_Clean_Operation_Names.cs) | V1.01 | Очистка COPY и INSTANCE со сквозной нумерацией по основному имени и сохранением Z каждой операции. | [Все функции](docs/clean-operation-names.md) |
 | [PlanarCHIK.cs](scripts/PlanarCHIK.cs) | V1.01 | Tool Position On для границ выбранных PLANAR_MILL и единый припуск Stock по запросу. | [Все функции](docs/planarchik.md) |
 | [NX_Planar_Add_Curves.cs](scripts/NX_Planar_Add_Curves.cs) | V1.12 | По одной границе на кривую в Part и/или Blank, ON/TANTO, плоскость со смещением и живая палитра подсветки. | [Все функции](docs/planar-add-curves.md) |
-| [NX_Spiral_Pocket.cs](scripts/NX_Spiral_Pocket.cs) | V1.10 | Спираль от центра или от стенки с настройкой врезания в NX 2606. Нужна лицензия NX Open Author. Тестовая версия. | [Все функции](docs/spiral-pocket.md) |
+| [NX_Spiral_Pocket.cs](scripts/NX_Spiral_Pocket.cs) | V1.11 | Нарастающий шаг XY, винтовой вход и дуга из готового отверстия в NX 2606. Нужна лицензия NX Open Author. Тестовая версия. | [Все функции](docs/spiral-pocket.md) |
 | [PATTERN_CURVE.cs](scripts/PATTERN_CURVE.cs) | V1.09 | Добавление и замена контуров из кривых в Part и Blank, создание массива в одной CAM-операции. | [Все функции](docs/pattern-curve.md) |
 | [NX_PlanarMill_Select_Curves.cs](scripts/NX_PlanarMill_Select_Curves.cs) | V1.25 | Оси гравировки и точки D/2 для выбранной или новой PLANAR_MILL. | [Все функции](docs/planar-mill-curves.md) |
 | [NX_Engraving_Operation_Diagnostic.cs](scripts/NX_Engraving_Operation_Diagnostic.cs) | V1.01 | Снимок параметров операции гравировки, отчёт и JSON для диагностики. | [Все функции](docs/engraving-operation-diagnostic.md) |
@@ -41,7 +41,11 @@
 
 По ссылке **«Все функции»** доступны возможности скрипта, порядок запуска, настройки, создаваемые файлы и ограничения. Изменения между версиями перечислены в [CHANGELOG.md](CHANGELOG.md).
 
-### Последнее обновление — NX_Spiral_Pocket V1.10 · 20.12.2026
+### Последнее обновление — NX_Spiral_Pocket V1.11 · 20.12.2026
+
+В **SPIRAL_POCKET** винт постоянного диаметра записывается короткими винтовыми участками. Для черновой обработки в новой операции выберите **Follow Periphery** и включите **Island Cleanup**. Шаг XY постепенно растёт в пределах **Stepover**. Для входа из готового круглого отверстия задайте **Blank Boundaries → Outside**, **Outward** и **Open Area → Arc**. [Руководство](docs/spiral-pocket.md#изменения-последней-версии).
+
+### Также опубликовано — NX_Spiral_Pocket V1.10 · 20.12.2026
 
 В **Follow Periphery → Pattern Direction** выберите **Outward** или **Inward**. Для **Ramp on Shape** из центра поле **Minimum Ramp Length** задаёт диаметр винта с касательной дугой до начала спирали. Снаружи фреза опускается вдоль внешнего прохода. После обновления запустите журнал для повторного подключения и перезапустите NX. [Руководство](docs/spiral-pocket.md#изменения-последней-версии).
 

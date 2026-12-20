@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-20 — NX_Spiral_Pocket V1.11
+
+**SPIRAL_POCKET** now writes a constant-diameter entry as short helical arcs. For progressive roughing, create a new operation, select **Follow Periphery** and enable **Island Cleanup**. XY pitch increases towards the **Stepover** limit. For a pre-existing circular opening, use **Blank Boundaries → Outside**, **Outward** and **Open Area → Arc**. [Guide](docs/en/spiral-pocket.md#latest-release).
+
 ## 2026-12-20 — NX_Spiral_Pocket V1.10
 
 Choose **Outward** or **Inward** under **Follow Periphery → Pattern Direction**. For **Ramp on Shape** from the center, **Minimum Ramp Length** sets the diameter of a fixed helix with a tangent arc to the spiral. From the outside, the cutter descends along the outer pass. Run the updated journal to refresh automatic loading and restart NX. [Guide](docs/en/spiral-pocket.md#latest-release).
