@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-20 — NX_Spiral_Pocket V1.13
+
+**SPIRAL_POCKET** starts automatic entry at the edge of a **Blank Boundaries** hole, accounting for tool radius, stock and clearance. **Open Area** controls the arc. The template includes a dedicated image. **Retract → Arc** and a separate **Final** control the exit. Refresh automatic loading, restart NX and regenerate the toolpath. [Guide](docs/en/spiral-pocket.md#latest-release).
+
 ## 2026-12-20 — NX_Spiral_Pocket V1.12
 
 **SPIRAL_POCKET** uses one helical move per level with the center at the end of the descent. **Start of Path Events → Spiral Pocket** has two dedicated checkboxes, **Progressive Stepover** and **Linearize Helix**. Keep **Status = Inactive**. Update the journal, refresh automatic loading, restart NX and regenerate the path. [Guide](docs/en/spiral-pocket.md#latest-release).

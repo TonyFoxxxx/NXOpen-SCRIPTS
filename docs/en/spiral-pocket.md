@@ -4,13 +4,13 @@
 
 ## Latest release
 
-**V1.12 · 2026-12-20 · Test release for Designcenter 2606 on Windows.**
+**V1.13 · 2026-12-20 · Test release for Designcenter 2606 on Windows.**
 
-- **Helical entry.** NX receives one constant-diameter helix per level. Its center is at the final descent height. The module checks the axis, radius, revolution count and endpoint after writing the path. For an outward cut, a tangent arc connects the helix to the first cutting point.
-- **Dedicated operation options.** Under **Tool, Prg & Machine Control → Start of Path Events → Spiral Pocket**, choose **Progressive Stepover** for increasing XY pitch and **Linearize Helix** for short linear moves during descent. Both are off in the new template. **Island Cleanup** no longer controls pitch in new operations.
-- **Compatibility.** Saved V1.11 operations without the Spiral Pocket event retain the previous pitch setting. To use the new options in an existing operation, add the event and set both checkboxes manually.
+- With automatic entry through **Blank Boundaries**, the tool descends at the rim of the opening. The calculation accounts for cutter diameter, **Blank Stock** and **Minimum Clearance**. **Open Area** supplies the arc settings.
+- **Retract → Arc** adds a tangent arc at cutting depth before lifting. **Final** can use separate settings.
+- The new template has a **Spiral Pocket** image with a teal spiral and a solid orange disc at the endpoint. The Create Operation button depends on bitmap loading in NX. Both checkboxes remain under **Start of Path Events → Spiral Pocket**. **Main → Cut Pattern** still shows the stock NX list.
 
-**Updating to V1.12.** Save your work. Update the script, clear the navigator selection, run the journal once, choose **Да** (Yes) and restart NX. Run **Generate** again. Updating the DLL leaves the saved path unchanged. Verify the result in NX and on your post before using any path on a machine.
+**Updating to V1.13.** Save your work. Update the script, clear the navigator selection, run the journal once, choose **Да** (Yes) and restart NX. Run **Generate** again. Updating the DLL leaves the saved path unchanged. Verify the result in NX and on your post before using any path on a machine.
 
 ## Getting started
 
@@ -26,9 +26,11 @@
 - **Refresh.** After updating the journal or changing the original CAM template lists or events, clear the navigator selection, run the journal again and choose **Да** (Yes). Restart NX. If the previous DLL is already loaded, it will remain active until you restart.
 - **Disable.** Once automatic loading is configured, run the journal again and choose **Нет** (No). The next NX session will use the original template lists. The current session and local files stay intact. Choose **Отмена** (Cancel) to leave settings unchanged.
 
-The journal creates `QMSpiral112.dll` and `QM_SPIRAL.prt` in `%LOCALAPPDATA%\QMilling\NX2606\SpiralPocket\V1.12`. For automatic loading it copies the CAM template lists (`.opt`) into a local folder and adds `QM_SPIRAL` to lists containing the standard metric `mill_planar`. Siemens files remain unchanged. The journal does not save the work part. For the checkboxes, the journal copies stock `.cdl` and `.tcl` files from `MACH\resource\user_def_event` to a per-user `Events-…` subfolder and adds the `qm_spiral_settings` event to the local `ude.cdl`.
+The journal creates `QMSpiral113.dll` and `QM_SPIRAL.prt` in `%LOCALAPPDATA%\QMilling\NX2606\SpiralPocket\V1.13`. For automatic loading it copies the CAM template lists (`.opt`) into a local folder and adds `QM_SPIRAL` to lists containing the standard metric `mill_planar`. Siemens files remain unchanged. The journal does not save the work part. For the checkboxes, the journal copies stock `.cdl` and `.tcl` files from `MACH\resource\user_def_event` to a per-user `Events-…` subfolder and adds the `qm_spiral_settings` event to the local `ude.cdl`.
 
 Automatic loading uses the Windows user variables `UGII_CAM_TEMPLATE_SET_DIR`, `UGII_CAM_USER_DEF_EVENT_DIR`, `QM_SPIRAL_PLANAR` and `QM_SPIRAL_POCKET`. **Other NX versions under this account will see these variables.** Tests used the stock NX 2606 configuration. Conflicting variables stop the update. A custom event directory or a nonstandard `USER_DEFINED_EVENTS` entry may stop installation in either mode. Preserve site settings and consult your CAM administrator.
+
+The journal creates `Icons\SPIRAL_POCKET.bmp` and references it in the template's `CAM_PICTURE`. If `UGII_BITMAP_PATH` is free, the journal registers this folder for the selected loading mode. It preserves a preconfigured third-party path and removes only its own settings when disabled. The Siemens `mill_planar` icon stays unchanged.
 
 ## Operation parameters
 
@@ -43,12 +45,13 @@ Automatic loading uses the Windows user variables `UGII_CAM_TEMPLATE_SET_DIR`, `
 | **Pattern Direction** | **Outward** is the default. **Inward** starts on the outer pass. If the control is hidden in an existing **Follow Part** operation, switch to **Follow Periphery**. Both patterns are supported. **Automatic** is unsupported. |
 | **Cut Direction** | For round pockets viewed from +Z, **Climb** travels counterclockwise outward and clockwise inward. **Conventional** reverses both directions. |
 | **Corner Control** | Enable smoothing and set a tool-center radius in mm or % D. The template uses 3 mm. The radius can decrease in tight areas. **None** disables extra smoothing. |
-| **Feeds & Speeds** | Active clockwise RPM, **Cut** and **Engage**. Use mm/min or mm/rev. Engage also accepts % Cut. The module converts mm/rev to mm/min using the set RPM. Approach and retract use the selected feeds or Rapid. |
+| **Feeds & Speeds** | Active clockwise RPM, **Cut** and **Engage**. Use mm/min or mm/rev. Engage also accepts % Cut. The module converts mm/rev to mm/min using the set RPM. Set a cutting feed for **Retract** when using an arc. **Departure** controls the remaining move after lifting. |
 | **Clearance** | **Use Common** takes the setting from the MCS. Select **Automatic** with positive clearance or a **Plane** above the boundary and body extents, parallel to MCS XY. |
+| **Retract** and **Final** | **Arc** defines an arc before lifting. The last level can use **Same as Retract** or its own arc. |
 
 For a top at Z0 and floor at Z−5, a 1 mm step with zero floor stock gives Z−1, −2, −3, −4 and −5. A zero step with 0.2 mm of floor stock gives one level at Z−4.8. XY stepover is independent. At 25%, a 10 mm end mill gives a 2.5 mm stepover. Check that the tool and cutting conditions allow full-depth cutting.
 
-## Finding the new checkboxes
+## Finding the checkboxes
 
 1. Inside **SPIRAL_POCKET**, open **Tool, Prg & Machine Control → Start of Path Events**. Use **Find** if the section is collapsed.
 2. Edit **Spiral Pocket**. This NX user-defined event (UDE) is part of the new template. For an operation from V1.06–V1.11, add it once from the event list.
@@ -70,8 +73,10 @@ In a 60 mm pocket with a 10 mm tool and **25% Stepover**, measured turn spacing 
 1. Keep the pocket perimeter and islands in **Part Boundaries**. Exclude the entry hole from that list. When selecting a floor face, review any inner loops added by NX.
 2. Under **Specify Blank Boundaries**, select **one** closed circular opening, preferably its actual edge. Use **Closed** and **Outside** (material outside). Use complete circular edges or arcs in a plane parallel to MCS XY without offsets. Set a nonnegative **Blank Stock**.
 3. Select **Pattern Direction → Outward**. Under **Non Cutting Moves → Engage → Open Area**, select **Engage Type → Arc**, set **Radius** in mm or % D and set **Arc Angle** between 1° and 180°. The template defaults to 20% D and 90°. Keep **Initial Open Area → Same as Default**, **Height from → Previous Level** and zero ramp and swing angles. The entry uses the **Engage** feed.
-4. By default the tool descends at the hole center. You can select one **Region Start Point** within the clear area or use **Start at Arc Center** if it fits. **Minimum Clearance** is checked as a radial clearance at descent. At each level, a feed move down is followed by a straight extension if needed and a horizontal arc tangent to the first cut. For concentric circles, the spiral starts at the opening after accounting for cutter radius.
+4. For automatic entry, clear **Region Start Points** and turn off **Start at Arc Center**. The tool center descends inside the hole at a distance from the rim equal to the tool radius plus **Blank Stock**, **Minimum Clearance** and a small numerical margin. At each level a straight extension may follow the feed descent before the horizontal arc. The arc ends tangent to the first cutting move. One **Region Start Point** or **Start at Arc Center** takes priority if the tool fits inside the opening with clearance.
 5. Confirm the hole already exists down to the lowest cut level. Its boundary supplies XY information only. The module neither drills the hole nor infers clear depth from a solid. It checks tool fit including stock and a 0.005 mm radial margin, descent location and arc clearance. If the lead does not fit, adjust radius, angle or start point. For solid stock clear **Blank Boundaries** and configure **Closed Area**.
+
+With a 20 mm opening, a 10 mm tool and zero stock and clearance, the tool center descended approximately 4.994 mm from the axis of the opening. The reference is the axis of the actual opening even when it is offset. In a concentric circular pocket the spiral starts at the opening edge. An offset opening may use a tangent connection to the spiral start. A link crossing an island or a wall stops calculation.
 
 ## Entry into solid stock
 
@@ -92,13 +97,22 @@ By default the post receives a helical move. If a particular post or viewer dist
 
 Select **one** point under **Region Start Points** for manual placement. Its MCS X and Y define the location. Its height has no effect on cut levels. Remove the point for automatic placement. The module checks entry clearance against walls and islands, including tool radius. **Predrill Points** are unsupported. The tested NX build rejects **Zigzag Ramp** for this operation type.
 
+## Arc retract
+
+1. Under **Non Cutting Moves → Retract**, select **Retract Type → Arc**. Set **Radius** in mm or % D, **Arc Angle** from 1° to 180°, and **Height**. Set a feed for **Retract** under **Feeds & Speeds**.
+2. In **Final**, keep **Same as Retract** to reuse the regular retract. To use a different arc on the last level, select **Arc** and enter its parameters. Select **Lift** for a vertical retract. **Same as Engage** and **None** retain the module's vertical lift.
+3. **Minimum Clearance** supports **None**, **Extend Only** and **Extend and Trim**. For a nonzero clearance the module may extend the endpoint along the tangent. **Extend and Trim** also allows a shorter arc. Check clearance, radius and angle if the retract cannot fit.
+4. The XY arc stays at cutting depth. The lift at the **Retract** feed continues at least to the specified height above that level and to the top of both the part and the cut. The **Departure** feed then takes the tool to **Clearance**. A requested lift above **Clearance** stops calculation.
+
+With a 10 mm cutter, **Radius 90% D**, **Arc Angle 90°** and **Height 50% D** give a 9 mm radius quarter circle followed by a lift of at least 5 mm.
+
 ## Geometry and limitations
 
 - Each source loop must be planar and closed. Use whole edges or curves, one loop per row. The boundary planes and the floor must be parallel to MCS XY. Automatic and user-defined planes are supported. Projected boundary heights must agree within 0.001 mm.
 - Use one outer loop. The spiral excludes all inner loops, including holes. Avoid intersecting or touching loops and nested islands. Per-item allowances and commands are ignored.
 - With standard pitch, circles use a linear approximation of an Archimedean spiral. Rectangular turns follow the sides of the pocket. For L-shaped and other complex pockets, offset contours connect wherever geometry permits. Separate sections and cutting-feed links across remaining material are possible.
 - The input stepover limit is 80% D. The rectangular pattern caps it at 66% D and the general contour method at 40% D. The Z level limit is 1,000. Very large or finely detailed shapes can exceed calculation limits. A numerical margin adds 0.005 mm on simple shapes or at least 0.014 mm for grid-based contours. Expect residual stock in sharp corners and narrow passages. Check remaining material even with zero allowance.
-- The module controls links between passes, vertical retracts, corner transitions and the wall pass at the start or end of each layer. Verify these motions in NX. Other settings of the underlying PLANAR_MILL operation may have no effect on the spiral. Avoid cutter compensation, 2D IPW cutting, additional passes and separate UDEs. Keep the template tolerances at 0.001 mm.
+- The module controls links between passes, corner transitions and the wall pass at the start or end of each layer. Verify these motions in NX. Other settings of the underlying PLANAR_MILL operation may have no effect on the spiral. Avoid cutter compensation, 2D IPW cutting, additional passes and separate UDEs. Keep the template tolerances at 0.001 mm.
 
 ## Older operations
 
@@ -112,7 +126,7 @@ V1.04 and V1.05 operations with saved parameters continue to use them on **Gener
 
 Use NX Verify to check the spiral, cut levels, actual stock, remaining material, entries and retracts, holder and fixtures. Check the output from your machine postprocessor. Standalone curves provide no information about surrounding body heights. Only flat floors and vertical walls are supported.
 
-NX Open tests in isolated NX 2606 sessions covered all four option combinations, regeneration after reopening, a test profile upgrade and migration from V1.11. With a 10 mm tool, 40% diameter, 2° angle and a descent from Z+3 to Z−5, the test `3_Axis_Fanuc` post produced 18.23 turns on a 4 mm diameter and a 1 mm radius arc into the first cut. Tests covered coordinates and stock allowances for five pocket shapes in both directions and arc entry through a hole at three levels. A test post confirmed the inactive settings event was skipped. Manual dialog appearance, graphics, the actual Windows user profile, your post and machine operation remain untested.
+Isolated NX 2606 sessions tested loading after V1.12, reopening the part, all four checkbox combinations, 24 edit and undo cycles, entry through circular and offset openings, and 18 retract arcs across six configurations. Tests included the `3_Axis_Fanuc` sample post. The Create Operation UI, switching applications with an open dialog, the production Windows profile, your post and the machine were not tested. Close the operation with **OK** or **Cancel** before switching NX applications.
 
 ### Developer build
 
