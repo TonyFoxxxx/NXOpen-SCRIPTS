@@ -58,11 +58,11 @@
       "id": "NX_Clean_Operation_Names",
       "name": "Очистка названий операций",
       "file": "NX_Clean_Operation_Names.cs",
-      "version": "V1",
+      "version": "V1.01",
       "path": "scripts/NX_Clean_Operation_Names.cs",
-      "sha256": "70db144c93401613ed7011466c00567ea35e1590eca5eaf7c81e0e625a11248f",
-      "description": "Очистка COPY/INSTANCE и нумерации в именах всех операций с сохранением суффикса Z.",
-      "release_date": "2026-11-08"
+      "sha256": "678ee2cca23a17fe736761aa4fda49199b1ccd4114f6e33f7893cadc40de5882",
+      "description": "Убирает COPY и INSTANCE, нумерует повторы по основному имени независимо от глубины и сохраняет Z каждой операции.",
+      "release_date": "2026-12-20"
     },
     {
       "id": "PlanarCHIK",

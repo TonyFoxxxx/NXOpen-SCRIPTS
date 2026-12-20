@@ -2,6 +2,12 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-20 — Clean operation names V1.01
+
+- Operations with the same base name share one counter in Program Order. The sequence continues across different or missing Z values, folders and intervening operations with other names.
+- An existing number directly before Z on the first operation sets the starting index. Counters following COPY and INSTANCE do not. The journal preserves the exact Z text for each operation without recalculation.
+- Verified numbering across depths, repeat execution and undo on a copy of a CAM template in a Designcenter 2606 batch session. [Guide](docs/en/clean-operation-names.md#latest-release).
+
 ## 2026-12-20 — Number program folders V1.06
 
 If the XLSX register is missing, the journal offers to create it. Choose a folder once and the journal saves the path in the INI. Only O folders with direct operations receive numbers. A parent keeps its name if all operations are in subfolders. [Guide](docs/en/number-program-folders.md#latest-release).

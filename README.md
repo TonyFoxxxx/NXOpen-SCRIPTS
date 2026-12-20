@@ -18,7 +18,7 @@
 | [NX_Postprocess_To_Machine.cs](scripts/NX_Postprocess_To_Machine.cs) | V1.50 | Вывод управляющих программ и FANUC BIN в папку станка или на носитель. | [Все функции](docs/postprocess.md) |
 | [NX_Operation_Zmin.py](scripts/NX_Operation_Zmin.py) | V1.09 | Добавление минимального Z к именам операций, включая поддерживаемые циклы центрования и сквозного сверления. | [Все функции](docs/zmin.md) |
 | [NX_Rename_Operations_In_Selected_Folder.cs](scripts/NX_Rename_Operations_In_Selected_Folder.cs) | V1.04 | Переименование операций с нумерацией по порядку дерева CAM. | [Все функции](docs/rename-operations.md) |
-| [NX_Clean_Operation_Names.cs](scripts/NX_Clean_Operation_Names.cs) | V1 | Очистка служебных хвостов и нумерации в именах всех операций с сохранением Z. | [Все функции](docs/clean-operation-names.md) |
+| [NX_Clean_Operation_Names.cs](scripts/NX_Clean_Operation_Names.cs) | V1.01 | Очистка COPY и INSTANCE со сквозной нумерацией по основному имени и сохранением Z каждой операции. | [Все функции](docs/clean-operation-names.md) |
 | [PlanarCHIK.cs](scripts/PlanarCHIK.cs) | V1.01 | Tool Position On для границ выбранных PLANAR_MILL и единый припуск Stock по запросу. | [Все функции](docs/planarchik.md) |
 | [NX_Planar_Add_Curves.cs](scripts/NX_Planar_Add_Curves.cs) | V1.12 | По одной границе на кривую в Part и/или Blank, ON/TANTO, плоскость со смещением и живая палитра подсветки. | [Все функции](docs/planar-add-curves.md) |
 | [NX_Spiral_Pocket.cs](scripts/NX_Spiral_Pocket.cs) | V1.09 | Спиральная обработка карманов с автоподключением в NX 2606. Нужна лицензия NX Open Author. Тестовая версия. | [Все функции](docs/spiral-pocket.md) |
@@ -41,7 +41,11 @@
 
 По ссылке **«Все функции»** доступны возможности скрипта, порядок запуска, настройки, создаваемые файлы и ограничения. Изменения между версиями перечислены в [CHANGELOG.md](CHANGELOG.md).
 
-### Последнее обновление — Нумерация папок программ V1.06 · 20.12.2026
+### Последнее обновление — Очистка названий операций V1.01 · 20.12.2026
+
+Смена глубины больше не сбрасывает нумерацию. После `CHIST_15_Z-0.611` следующая операция с тем же основным именем получает `CHIST_16_Z-4.988` при глубине −4.988. Правило работает для любых имён, в том числе для операций без Z. [Правила нумерации и примеры](docs/clean-operation-names.md#изменения-последней-версии).
+
+### Также опубликовано — Нумерация папок программ V1.06 · 20.12.2026
 
 Если Excel-реестра нет, нумератор предлагает его создать. Выберите папку один раз, и скрипт сохранит путь в INI. Номер получают только O-папки с операциями непосредственно внутри. Если все операции находятся в подпапках, имя родителя сохраняется. [Руководство](docs/number-program-folders.md#изменения-последней-версии).
 

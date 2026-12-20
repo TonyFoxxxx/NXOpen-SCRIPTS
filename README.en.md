@@ -18,7 +18,7 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 | [NX_Postprocess_To_Machine.cs](scripts/NX_Postprocess_To_Machine.cs) | V1.50 | NC programs and FANUC BIN output to machine folders or removable media. | [All features](docs/en/postprocess.md) |
 | [NX_Operation_Zmin.py](scripts/NX_Operation_Zmin.py) | V1.09 | Add minimum Z to operation names, including supported spot-drilling and through-hole drilling cycles. | [All features](docs/en/zmin.md) |
 | [NX_Rename_Operations_In_Selected_Folder.cs](scripts/NX_Rename_Operations_In_Selected_Folder.cs) | V1.04 | Rename operations in CAM tree order. | [All features](docs/en/rename-operations.md) |
-| [NX_Clean_Operation_Names.cs](scripts/NX_Clean_Operation_Names.cs) | V1 | Clean copy/instance suffixes and counters in all operation names while preserving Z. | [All features](docs/en/clean-operation-names.md) |
+| [NX_Clean_Operation_Names.cs](scripts/NX_Clean_Operation_Names.cs) | V1.01 | Remove COPY and INSTANCE, number operations by base name across depths and preserve each Z suffix. | [All features](docs/en/clean-operation-names.md) |
 | [PlanarCHIK.cs](scripts/PlanarCHIK.cs) | V1.01 | Set Tool Position On for selected PLANAR_MILL boundaries and optionally apply a shared Stock value. | [All features](docs/en/planarchik.md) |
 | [NX_Planar_Add_Curves.cs](scripts/NX_Planar_Add_Curves.cs) | V1.12 | One boundary per curve in Part and/or Blank, ON/TANTO, plane offsets and a live theme and colour picker. | [All features](docs/en/planar-add-curves.md) |
 | [NX_Spiral_Pocket.cs](scripts/NX_Spiral_Pocket.cs) | V1.09 | Spiral pocket milling with optional automatic loading in NX 2606. Requires NX Open Author. Test release. | [All features](docs/en/spiral-pocket.md) |
@@ -41,7 +41,11 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 
 Each guide covers features, use, settings, output files and limitations. See the [changelog](CHANGELOG.en.md) for release history.
 
-### Latest update — Number program folders V1.06 · 2026-12-20
+### Latest update — Clean operation names V1.01 · 2026-12-20
+
+A change in depth no longer restarts numbering. After `CHIST_15_Z-0.611`, the next operation with the same base name and a depth of −4.988 becomes `CHIST_16_Z-4.988`. This applies to any base name and includes operations without Z. [Numbering rules and examples](docs/en/clean-operation-names.md#latest-release).
+
+### Also released — Number program folders V1.06 · 2026-12-20
 
 If the XLSX register is missing, the journal offers to create it. Choose a folder once and the journal saves the path in the INI. Only O folders with direct operations receive numbers. A parent keeps its name if all operations are in subfolders. [Guide](docs/en/number-program-folders.md#latest-release).
 

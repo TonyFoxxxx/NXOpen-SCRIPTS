@@ -15,10 +15,12 @@ class CleanOperationNamesTests(unittest.TestCase):
             path = Path(directory)
             shutil.copyfile(ROOT / 'scripts/NX_Clean_Operation_Names.cs', path / 'Journal.cs')
             shutil.copyfile(ROOT / 'tests/fixtures/CleanOperationNames.cs', path / 'Checks.cs')
+            shutil.copyfile(ROOT / 'tests/fixtures/ManagedTestHost.cs', path / 'ManagedTestHost.cs')
             if os.name == 'nt':
                 compiler = Path(os.environ['WINDIR']) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
                 exe = path / 'Checks.exe'
-                command = [str(compiler), '/nologo', '/main:Checks', '/out:' + str(exe),
+                command = [str(compiler), '/nologo', '/codepage:65001', '/utf8output',
+                           '/main:Checks', '/out:' + str(exe), str(path / 'ManagedTestHost.cs'),
                            str(path / 'Checks.cs'), str(path / 'Journal.cs')]
                 run = [str(exe)]
             else:

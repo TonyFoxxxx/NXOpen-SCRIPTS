@@ -56,7 +56,8 @@ public static class Checks
         Assert(UI.Current.LastType == NXMessageBox.DialogType.Error, "Error missing");
         Assert(UI.Current.LastMessage.Contains("Изменения этого запуска отменены."), "Rollback confirmation missing");
     }
-    public static void Main()
+    public static int Main() { return ManagedTestHost.Run(Test); }
+    static int Test()
     {
         Rule(new[] { "PROFILE_3D", "PROFILE_3D_INSTANCE", "PROFILE_3D_INSTANCE_1",
             "PROFILE_3D_INSTANCE_INSTANCE", "PROFILE_3D_COPY", "PROFILE_3D_COPY_INSTANCE",
@@ -71,7 +72,34 @@ public static class Checks
         Rule(new[] { "PLSK_CHIST_Z0", "PLSK_CHIST_Z0_COPY", "PLSK_CHIST_8_Z0_COPY_INSTANCE_1" },
             new[] { "PLSK_CHIST_Z0", "PLSK_CHIST_1_Z0", "PLSK_CHIST_2_Z0" });
         Rule(new[] { "PREDV_D11_Z-33.8046", "PREDV_D11_1_Z-33.8046", "PREDV_D11_Z-10.15_COPY" },
-            new[] { "PREDV_D11_Z-33.8046", "PREDV_D11_1_Z-33.8046", "PREDV_D11_Z-10.15" });
+            new[] { "PREDV_D11_Z-33.8046", "PREDV_D11_1_Z-33.8046", "PREDV_D11_2_Z-10.15" });
+        // A numbered series produced by the rename journal keeps its first index after Zmin.
+        string[] numbered = { "PLSK_CHIST_1_Z-0.611", "PLSK_CHIST_2_Z-3.207", "PLSK_CHIST_3_Z-4.53" };
+        Rule(numbered, numbered);
+        Rule(new[] { "ROUGH_17_Z-1.2300" }, new[] { "ROUGH_17_Z-1.2300" });
+        Rule(new[] { "DRILL_5_Z-1.200_COPY_1", "DRILL_Z-20_INSTANCE_3", "DRILL_COPY" },
+             new[] { "DRILL_5_Z-1.200", "DRILL_6_Z-20", "DRILL_7" });
+        Rule(new[] { "CAVITY_INSTANCE_16_Z-2.125", "CAVITY_Z-6_COPY_8" },
+             new[] { "CAVITY_Z-2.125", "CAVITY_1_Z-6" });
+        // A different operation interrupts the same base name at the change in depth.
+        string[] chain = new string[28];
+        for (int i = 0; i < 16; i++) chain[i] = "CHIST" + (i == 0 ? "" : "_" + i) + "_Z-0.611";
+        for (int i = 0; i < 4; i++) chain[16 + i] = "AREA_MILL" + (i == 0 ? "" : "_" + i) + "_Z-2.096";
+        for (int i = 16; i < 24; i++) chain[i + 4] = "CHIST_" + i + "_Z-4.988";
+        Rule(chain, chain);
+        string[] resetAtZ = (string[])chain.Clone();
+        for (int i = 0; i < 8; i++) resetAtZ[20 + i] = "CHIST" + (i == 0 ? "" : "_" + i) + "_Z-4.988";
+        Rule(resetAtZ, chain);
+        // No dependency on the user's operation labels, operation types, or specific depths.
+        foreach (string stem in new[] { "D25", "ZLEVEL_CONTOUR_3D", "ФАСКА_45ГР", "01_OUTER_R1.5", "STEP_2_FINISH", "ZETA" })
+        {
+            Rule(new[] { stem + "_Z-0.6100", stem + "_Z-0.2_COPY", stem + "_INSTANCE_3", stem + "_7_COPY_Z0", stem + "_Z+1,500_INSTANCE_1" },
+                 new[] { stem + "_Z-0.6100", stem + "_1_Z-0.2", stem + "_2", stem + "_3_Z0", stem + "_4_Z+1,500" });
+        }
+        Rule(new[] { "FACE", "face_Z-0.02", "FACE_Z-9.2_COPY", "FACE_INSTANCE" },
+             new[] { "FACE", "face_1_Z-0.02", "FACE_2_Z-9.2", "FACE_3" });
+        Rule(new[] { "MILL_Z-1", "MILL_Z-2", "MILL_Z-3" }, new[] { "MILL_Z-1", "MILL_2_Z-2", "MILL_3_Z-3" },
+             "mill_1_z-2", "MILL_2_Z-4");
         Rule(new[] { "PERIMETR_ROUGH_NEW_Z-20.15", "14H7_CHERN_Z-29.9999", "R1_KANAVKA_INSTANCE",
             "ZLEVEL_TRANSFER_METHOD_1_INSTANCE_1", "CEKOVKA_Z-8.25" },
             new[] { "PERIMETR_ROUGH_NEW_Z-20.15", "14H7_CHERN_Z-29.9999", "R1_KANAVKA",
@@ -103,6 +131,20 @@ public static class Checks
         foreach (string name in clean) Assert(name.EndsWith(".500") && !name.Contains("COPY") && !name.Contains("INSTANCE"), "Stress suffix lost");
         cases++;
 
+        Case(delegate {
+            NCGroup folder = Group("FIRST_SETUP", setup.Root);
+            Operation first = Op("PASS_Z-2.400", folder);
+            Operation second = Op("PASS_1_Z-2.400", folder);
+            Operation third = Op("PASS_Z-9.33_COPY", Group("SECOND_SETUP", setup.Root));
+            Run();
+            Assert(first.Name == "PASS_Z-2.400" && second.Name == "PASS_1_Z-2.400"
+                && third.Name == "PASS_2_Z-9.33", "Depth switch reset numbering across groups");
+            Assert(Session.Current.SetCalls == 2, "Changed a clean name during the mixed-depth run");
+            Run();
+            Assert(Session.Current.SetCalls == 2 && Session.Current.MarkCalls == 1, "Re-run rewrote Zmin output");
+            Session.Current.UndoToMark(Session.UndoMarkId.One, null);
+            Assert(third.Name == "PASS_Z-9.33_COPY", "Undo did not restore the operation suffix");
+        });
         Case(delegate {
             Operation a = Op("POCKET_COPY", setup.Root), b = Op("POCKET", setup.Root);
             Run(); Assert(a.Name == "POCKET" && b.Name == "POCKET_1", "Swap failed");
@@ -171,6 +213,7 @@ public static class Checks
         string signature = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
         Assert(UI.Current.LastTitle.EndsWith(signature), "Incorrect window title");
         Console.WriteLine(cases + " clean-name scenarios passed");
+        return 0;
     }
 }
 

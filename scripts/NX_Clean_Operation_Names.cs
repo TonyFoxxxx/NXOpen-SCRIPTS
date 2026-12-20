@@ -1,7 +1,7 @@
 // NX_Clean_Operation_Names.cs — clean suffixes in all work-part CAM operations.
-// SCRIPT_VERSION: V1
+// SCRIPT_VERSION: V1.01
 // Siemens NX / Designcenter, C# Journal. Tools > Journal > Play.
-// Preserve the exact Z token; number collisions before Z in Program Order.
+// Use one counter per base name in Program Order, independent of the exact Z token.
 // One undo step. No files, attributes, save, regeneration or object deletion.
 
 using System;
@@ -16,7 +16,7 @@ using Operation = NXOpen.CAM.Operation;
 
 public class NXCleanOperationNames
 {
-    private const string SCRIPT_VERSION = "V1";
+    private const string SCRIPT_VERSION = "V1.01";
     private static readonly string Title = "Очистка названий операций — " + SCRIPT_VERSION
         + " — " + Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
     private const string UndoName = "Очистить названия операций";
@@ -233,11 +233,13 @@ internal static class CleanOperationNameRules
         @"\AZ[+\-−]?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)(?:[eE][+\-]?[0-9]+)?\z",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    internal static void Split(string name, out string stem, out string z)
+    private static void Split(string name, out string stem, out string z, out long start)
     {
         if (String.IsNullOrEmpty(name)) throw new ArgumentException("Operation name is empty.");
         string[] tokens = name.Split('_');
         int last = tokens.Length - 1;
+        int depthIndex = -1;
+        start = 0;
         z = "";
         // Only the trailing service chain is removed. Embedded COPY words and
         // meaningful tokens such as D11, R1, 3D, NEW, MIRROR and STEP_2_FINISH stay.
@@ -252,6 +254,7 @@ internal static class CleanOperationNameRules
             }
             if (z.Length == 0 && ZToken.IsMatch(token))
             {
+                depthIndex = last;
                 z = "_" + token; // Keep spelling, precision and sign exactly; never parse a double.
                 last--;
                 continue;
@@ -265,6 +268,12 @@ internal static class CleanOperationNameRules
             stem = name;
             z = "";
         }
+        // Zmin appends the depth to the original name. Only a single counter
+        // between the stem and Z can seed a series, even if COPY follows Z.
+        else if (depthIndex == last + 2)
+        {
+            Int64.TryParse(tokens[last + 1], NumberStyles.None, CultureInfo.InvariantCulture, out start);
+        }
     }
 
     internal static List<string> BuildNames(IList<string> originals, IEnumerable<string> reserved)
@@ -275,18 +284,20 @@ internal static class CleanOperationNameRules
         foreach (string original in originals)
         {
             string stem, z;
-            Split(original, out stem, out z);
-            string family = stem + "\0" + z;
+            long start;
+            Split(original, out stem, out z, out start);
+            // Only the final NX collision check uses the complete name. Operations
+            // at different depths, or without a depth, share the same sequence.
             long number;
-            if (!next.TryGetValue(family, out number)) number = 0;
+            if (!next.TryGetValue(stem, out number)) number = start;
             string candidate;
             do
             {
                 candidate = stem + (number == 0 ? "" : "_" + number.ToString(CultureInfo.InvariantCulture)) + z;
-                number++;
+                number = checked(number + 1);
             }
             while (!taken.Add(candidate));
-            next[family] = number;
+            next[stem] = number;
             result.Add(candidate);
         }
         return result;
