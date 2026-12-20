@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-20 — Number program folders V1.06
+
+If the XLSX register is missing, the journal offers to create it. Choose a folder once and the journal saves the path in the INI. Only O folders with direct operations receive numbers. A parent keeps its name if all operations are in subfolders. [Guide](docs/en/number-program-folders.md#latest-release).
+
 ## 2026-12-20 — PATTERN_CURVE V1.09
 
 In **Кривые с модели** (model curves), the counts next to **Part Boundaries** and **Blank Boundaries** show how many contours the selected operation already has. They update when you switch operations so you can decide whether to replace existing contours. [Guide](docs/en/pattern-curve.md#latest-release).

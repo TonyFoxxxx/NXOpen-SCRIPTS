@@ -15,11 +15,13 @@ class NumberProgramFoldersTests(unittest.TestCase):
             path = Path(directory)
             shutil.copyfile(ROOT / 'scripts/NX_Number_Program_Folders.cs', path / 'Journal.cs')
             shutil.copyfile(ROOT / 'tests/fixtures/NumberProgramFolders.cs', path / 'Checks.cs')
+            shutil.copyfile(ROOT / 'tests/fixtures/ManagedTestHost.cs', path / 'ManagedTestHost.cs')
             if os.name == 'nt':
                 compiler = Path(os.environ['WINDIR']) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
                 exe = path / 'Checks.exe'
                 command = [str(compiler), '/nologo', '/main:Checks', '/out:' + str(exe),
-                           str(path / 'Checks.cs'), str(path / 'Journal.cs')]
+                           '/codepage:65001', str(path / 'Checks.cs'), str(path / 'Journal.cs'),
+                           str(path / 'ManagedTestHost.cs')]
                 run = [str(exe)]
             else:
                 dotnet = shutil.which('dotnet')
@@ -37,7 +39,9 @@ class NumberProgramFoldersTests(unittest.TestCase):
             run += [str(ROOT / 'templates/NX_Numbering_Register_v1.0.xlsx'), str(path / 'cases')]
             result = subprocess.run(run, capture_output=True, text=True, timeout=60)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn('12 numbering scenarios passed', result.stdout)
+            self.assertIn('Numbering scenarios passed', result.stdout)
+            self.assertEqual((path / 'cases/recovery/other/register.xlsx').read_bytes(),
+                             (ROOT / 'templates/NX_Numbering_Register_v1.0.xlsx').read_bytes())
 
 
 if __name__ == '__main__':

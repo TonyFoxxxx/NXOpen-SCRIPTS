@@ -8,11 +8,14 @@ Numbers program folders using an XLSX register to retain allocation history.
 
 ## Latest release
 
-**V1.05 · 2026-10-21.** Deleted folders' numbers can now restore tree order within the same project. After deleting `O1689`, `O1690` becomes `O1689`; the unused tail remains reserved for that project. Updater V1.19 updates the code even without INI/XLSX and offers data setup afterwards.
+**V1.06 · 2026-12-20**
+
+- If the XLSX file is missing, confirm creation and select a folder. The journal creates the workbook from an embedded template, remembers the path and continues numbering. On a first run without an INI, it also asks for a number range.
+- Only O folders containing at least one operation directly receive numbers. Empty folders and folders containing only subfolders keep their names and attributes. The journal adds no rows for them.
 
 ## Features
 
-- Processes the whole Program Order tree, including nested folders whose names begin with uppercase `O`. Selection does not restrict the scope.
+- Walks the entire Program Order tree regardless of selection. It checks nested folders under every parent and numbers only folders whose names start with uppercase Latin `O`.
 - Uses the configured prefix and number range in tree order.
 - A repeat run on an unchanged project retains its numbering. Inserting, deleting or reordering folders redistributes this project's available numbers in tree order.
 - Checks CAM name conflicts and the available number pool.
@@ -23,20 +26,23 @@ Numbers program folders using an XLSX register to retain allocation history.
 
 ## Use
 
-1. Save the PRT.
-2. Configure your range and register in `NX_Numbering_Settings_v1.0.ini` beside the script. See [configuration](configuration.md#program-folder-numbering).
-3. Run the script; no selection is needed.
-4. Review the result and save the PRT.
+1. Save the CAM project as a PRT and check Program Order. If numbers have already been issued, connect the working register through the updater.
+2. Run the journal. If there are no eligible folders, the journal reports this and exits without accessing the register.
+3. If the workbook is missing and you are starting a new sequence, choose **Yes**. If the INI is also missing, enter your unused range with a hyphen, for example `5000-5999`. The new INI uses the prefix `O`. An existing INI retains its prefix, range and workbook filename.
+4. Select the XLSX destination folder. Numbering continues automatically. Declining or cancelling leaves files and NX folders unchanged.
+5. Review the result, including the count of skipped O folders without direct operations, and save the PRT.
+
+**Example.** The folder `O_top` contains only two subfolders. `O_rough` contains an operation and `O_finish` is empty. If 5000 is the first available number, only `O_rough` becomes `O5000`. A previously numbered folder that loses all its direct operations keeps its name and number.
 
 A failure rolls back NX changes and updates the register's status where possible. Reserved numbers are not silently released. **NX Undo does not roll back the XLSX history.**
 
 ## Files and limitations
 
-Since V1.04, the script locates its INI beside the running `.cs` journal, for example in `C:\ProgramData\2. NX_Scripts`. Updater V1.19 commits the code first, then migrates a compatible old pair from `C:\ProgramData\3_NX_DATA` or offers existing-register connection, new numbering or deferred setup. A new INI/XLSX is placed beside the script; a selected existing workbook is used at its current path. Existing settings and history are retained.
+The journal looks for `NX_Numbering_Settings_v1.0.ini` beside the running `.cs` file, for example in `C:\ProgramData\2. NX_Scripts`. With no INI, it saves settings beside the script and creates `NX_Numbering_Register_v1.0.xlsx` in the chosen folder. No Excel installation, internet access or separate template is required. Changing the path updates only `RegistryFile` in an existing INI. Use the [updater](configuration.md#program-folder-numbering) to connect an existing workbook or migrate an older pair.
 
-`Prefix`, `StartNumber` and `EndNumber` define the numbering format and range. `RegistryFile` in the INI points to the register. The current implementation creates a `.lock` lock file and a `.bak` previous version beside the register. Writing uses a `.tmp` file, which is removed after replacement. The script also writes CAM attributes; it does not save the PRT automatically.
+`Prefix`, `StartNumber` and `EndNumber` define the numbering format and range. `RegistryFile` is an absolute path or a path relative to the INI folder. The current implementation creates a `.lock` lock file and a `.bak` previous version beside the register. Writing uses a `.tmp` file, which is removed after replacement. The script also writes CAM attributes; it does not save the PRT automatically.
 
-A missing or incompatible existing register blocks numbering. Do not substitute an empty register for a used history: restore the original. The empty repository template is only for the first setup. Keep the stable `v1.0` filenames.
+The journal never replaces an existing register with an empty one. If the chosen folder contains the target workbook, its `.bak` or its `.lock`, creation stops. Check your existing history and connect it through the updater. The journal leaves malformed settings and incompatible workbooks untouched.
 
 ## Deletion and project reserve
 
@@ -55,7 +61,7 @@ The `O1690` row stays allocated to this project and can number its next new fold
 Updater V1.21 includes a short recovery note in its numbering setup. The full procedure follows. The updater itself neither reconstructs history nor executes downloaded code.
 
 1. Prefer a surviving filled or older workbook. Save the [V1 recovery journal](../../tools/NX_Recover_Numbering_Register.py) beside the numbering INI as `NX_Recover_Numbering_Register.py`.
-2. If the workbook is completely lost, download the [empty workbook](../../templates/NX_Numbering_Register_v1.0.xlsx) beside the script **as a recovery scaffold only**, without replacing an existing file. Connect it as an existing register in the updater. If the INI is missing, enter the previously allocated range. Do not run ordinary numbering yet.
+2. If the workbook is completely lost, open the original marked PRT and run the V1.06 numbering journal. It offers to create an empty recovery workbook and stops without changing folders. If the INI is missing, specify the previous range. Choose a folder without any previous register files. You can also connect an [empty workbook](../../templates/NX_Numbering_Register_v1.0.xlsx) through the updater. Continue with the recovery journal.
 3. Open the saved original CAM project containing numbering attributes, close Excel and other numbering runs, and run the recovery journal through Alt+F8. Review and confirm the missing rows.
 4. Repeat for every project with missing history before allocating new numbers. The recovery journal adds missing records, preserves existing rows, leaves NX unchanged and stops on conflicts.
 

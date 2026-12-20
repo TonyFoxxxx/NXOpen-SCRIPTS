@@ -53,8 +53,22 @@ namespace NXOpen
     }
     public class NXMessageBox
     {
-        public enum DialogType { Information, Error }
-        public void Show(string title, DialogType type, string message) { }
+        public enum DialogType { Information, Error, Question }
+        public static int Answer, Questions;
+        public int Show(string title, DialogType type, string message)
+        {
+            if (type != DialogType.Question) return 0;
+            Questions++;
+            return Answer;
+        }
+    }
+}
+namespace NXOpenUI
+{
+    public static class NXInputBox
+    {
+        public static Queue<string> Answers = new Queue<string>();
+        public static string GetInputString(string prompt, string title, string value) { return Answers.Dequeue(); }
     }
 }
 namespace NXOpen.CAM
@@ -123,11 +137,18 @@ public class Checks
             for (int i = 0; i < count; i++) Add("O_new_" + i);
             Run();
         }
-        public NCGroup Add(string name)
+        public NCGroup Add(string name, bool withOperation = true)
         {
             NCGroup group = new NCGroup { Name = name };
             Groups.Add(group); Part.CAMSetup.Root.Members.Add(group); Part.CAMSetup.CAMGroupCollection.Add(group);
+            if (withOperation) AddOperation(group);
             return group;
+        }
+        public void AddOperation(NCGroup group)
+        {
+            Operation op = new Operation { Name = "CUT_" + group.Tag };
+            group.Members.Add(op);
+            Part.CAMSetup.CAMOperationCollection.Add(op);
         }
         public void Delete(int index)
         {
@@ -135,13 +156,21 @@ public class Checks
             Part.CAMSetup.Root.Members.Remove(group); Part.CAMSetup.CAMGroupCollection.Remove(group);
         }
         public string Run() { return NX_Number_Program_Folders.Execute(Session, Part, Ini); }
+        public string Choose(string path)
+        {
+            return NX_Number_Program_Folders.Execute(Session, Part, Ini, delegate { return path; });
+        }
         public void Names(params string[] names)
         {
             Assert(names.Length == Groups.Count, "Folder count");
             for (int i = 0; i < names.Length; i++) Assert(Groups[i].Name == names[i], "Expected " + names[i] + ", got " + Groups[i].Name);
         }
     }
-    public static void Main(string[] args)
+    public static int Main(string[] args)
+    {
+        return ManagedTestHost.Run(delegate { Check(args); return 0; });
+    }
+    static void Check(string[] args)
     {
         template = args[0]; root = args[1];
         Case c = new Case("deleted_middle", 5);
@@ -167,6 +196,7 @@ public class Checks
         c = new Case("foreign_project", 4);
         Part other = new Part { FullPath = Path.Combine(c.Folder, "Other.prt") }; File.WriteAllText(other.FullPath, "other");
         NCGroup otherGroup = new NCGroup { Name = "O_new" };
+        otherGroup.Members.Add(new Operation { Name = "CUT" });
         other.CAMSetup.Root.Members.Add(otherGroup); other.CAMSetup.CAMGroupCollection.Add(otherGroup);
         Session otherSession = new Session(); otherSession.Parts.Work = other;
         NX_Number_Program_Folders.Execute(otherSession, other, c.Ini);
@@ -206,6 +236,139 @@ public class Checks
         File.Copy(template, c.Book, true);
         failed = false; try { c.Run(); } catch (Exception) { failed = true; }
         Assert(failed, "Lost registry must not reset live marked folders"); c.Names("O1686", "O1687", "O1688");
-        Console.WriteLine("12 numbering scenarios passed");
+        CheckEmptyFolders();
+        CheckSetup();
+        Console.WriteLine("Numbering scenarios passed");
+    }
+    static void CheckEmptyFolders()
+    {
+        Case c = new Case("empty_only", 0);
+        File.Delete(c.Book); File.Delete(c.Ini);
+        NCGroup empty = c.Add("O_empty", false);
+        empty.Members.Add(new NCGroup { Name = "O_child" });
+        empty.Members.Add(new CAMObject { Name = "Not_an_operation" });
+        c.Add("Manual");
+        int questions = NXMessageBox.Questions;
+        Assert(c.Run().Contains("без собственных операций: 2"), "Empty subtree counted");
+        Assert(!File.Exists(c.Ini) && !File.Exists(c.Book) && NXMessageBox.Questions == questions,
+            "No setup or registry access without eligible folders");
+        c.Names("O_empty", "Manual");
+
+        c = new Case("mixed", 0);
+        c.Add("O_first");
+        empty = c.Add("O_spare", false);
+        c.Add("O_last");
+        c.Run(); c.Names("O1686", "O_spare", "O1687");
+        Assert(empty.Attributes.Count == 0 && Count(c.Book) == 2, "No number or attributes on empty folder");
+        c.AddOperation(empty);
+        c.Run(); c.Names("O1686", "O1687", "O1688");
+
+        c = new Case("nested", 0);
+        NCGroup outer = c.Add("O_top", false);
+        NCGroup middle = new NCGroup { Name = "Manual" };
+        NCGroup leaf = new NCGroup { Name = "O_cut" };
+        c.Part.CAMSetup.CAMGroupCollection.Add(middle);
+        c.Part.CAMSetup.CAMGroupCollection.Add(leaf);
+        outer.Members.Add(middle); middle.Members.Add(leaf); c.AddOperation(leaf);
+        c.Run();
+        Assert(outer.Name == "O_top" && leaf.Name == "O1686" && middle.Name == "Manual" &&
+            outer.Attributes.Count == 0 && Count(c.Book) == 1, "Only directly contained operations qualify");
+        middle.Name = "O_only_subfolders";
+        c.Run();
+        Assert(middle.Name == "O_only_subfolders" && middle.Attributes.Count == 0 && leaf.Name == "O1686" &&
+            Count(c.Book) == 1, "A direct child folder with an operation does not qualify its parent");
+        c.AddOperation(outer); c.Run();
+        Assert(outer.Name == "O1686" && middle.Name == "O_only_subfolders" && leaf.Name == "O1687" &&
+            Count(c.Book) == 2, "Parent and nested folder with direct operations follow tree order");
+
+        c = new Case("empty_after_numbering", 3);
+        empty = c.Groups[1];
+        string id = empty.Attributes["NX_NUM_V1_ID"];
+        empty.Members.Clear(); c.Delete(0); c.Add("O_next");
+        c.Run(); c.Names("O1687", "O1686", "O1688");
+        Assert(empty.Attributes["NX_NUM_V1_ID"] == id && Field(Record(c.Book, 1687), "Id") == id &&
+            Field(Record(c.Book, 1687), "Note") == "", "Empty folder retains its assignment outside the free pool");
+        c.AddOperation(empty); c.Run(); c.Names("O1686", "O1687", "O1688");
+
+        c = new Case("empty_name_collision", 0);
+        c.Add("O1686", false); c.Add("O_next"); c.Run(); c.Names("O1686", "O1687");
+        Assert(Count(c.Book) == 1, "Empty name is occupied but consumes no record");
+    }
+
+    static void CheckSetup()
+    {
+        Case c = new Case("optional", 0);
+        c.Add("O_first"); File.Delete(c.Book);
+        string original = File.ReadAllText(c.Ini);
+        NXMessageBox.Answer = 2;
+        Assert(c.Choose(c.Folder) == null && !File.Exists(c.Book), "No means no");
+        NXMessageBox.Answer = 1;
+        Assert(c.Choose(null) == null && !File.Exists(c.Book) && File.ReadAllText(c.Ini) == original, "Cancel folder");
+        c.Names("O_first");
+        c.Choose(c.Folder); c.Names("O1686");
+        Assert(Count(c.Book) == 1 && File.ReadAllText(c.Ini) == original, "Create with existing INI");
+        int questions = NXMessageBox.Questions;
+        c.Run(); Assert(NXMessageBox.Questions == questions, "No second setup");
+
+        c = new Case("fresh", 0);
+        c.Add("O_first"); File.Delete(c.Book); File.Delete(c.Ini);
+        NXOpenUI.NXInputBox.Answers.Enqueue("");
+        Assert(c.Choose(c.Folder) == null && !File.Exists(c.Ini), "Cancel range");
+        NXOpenUI.NXInputBox.Answers.Enqueue("5001-5000");
+        NXOpenUI.NXInputBox.Answers.Enqueue("0-2000");
+        NXOpenUI.NXInputBox.Answers.Enqueue("5000 – 5999");
+        string folder = Directory.CreateDirectory(Path.Combine(c.Folder, "Папка реестра")).FullName;
+        string target = Path.Combine(folder, "NX_Numbering_Register_v1.0.xlsx");
+        c.Choose(folder); c.Names("O5000");
+        Assert(Count(target) == 1 && File.ReadAllText(c.Ini).Contains("RegistryFile=" + target), "First setup");
+        c.Add("O_new"); c.Run(); c.Names("O5000", "O5001");
+        Assert(Count(target) == 2, "First setup persisted");
+
+        c = new Case("relocate", 0);
+        c.Add("O_first"); File.Delete(c.Book);
+        original = "; Сохранить = всё\r\n[Numbering]\r\nPrefix=O\r\nStartNumber=5700\r\nEndNumber=5800\r\n  registryFILE =  Моя книга.xlsx  \r\n";
+        File.WriteAllText(c.Ini, original, new System.Text.UTF8Encoding(true));
+        folder = Directory.CreateDirectory(Path.Combine(c.Folder, "Реестры = 2")).FullName;
+        target = Path.Combine(folder, "Моя книга.xlsx");
+        c.Choose(folder); c.Names("O5700");
+        Assert(System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(c.Ini)) ==
+            "\uFEFF" + original.Replace("Моя книга.xlsx", target), "Preserve existing settings and formatting");
+        c.Run(); Assert(Count(target) == 1, "Persisted relocated path");
+
+        foreach (string suffix in new string[] { "", ".bak", ".lock" })
+        {
+            c = new Case("existing" + suffix, 0); c.Add("O_first"); File.Delete(c.Book);
+            folder = Directory.CreateDirectory(Path.Combine(c.Folder, "other")).FullName;
+            target = Path.Combine(folder, "register.xlsx");
+            File.WriteAllText(target + suffix, "keep");
+            original = File.ReadAllText(c.Ini);
+            bool failed = false;
+            try { c.Choose(folder); } catch (Exception ex) { failed = ex.Message.Contains("Ничего не заменено"); }
+            Assert(failed && File.ReadAllText(target + suffix) == "keep" && File.ReadAllText(c.Ini) == original &&
+                Directory.GetFiles(folder).Length == 1, "Do not replace history " + suffix);
+            c.Names("O_first");
+        }
+
+        c = new Case("concurrent", 0); c.Add("O_first"); File.Delete(c.Book);
+        bool rejected = false;
+        try
+        {
+            NX_Number_Program_Folders.Execute(c.Session, c.Part, c.Ini, delegate {
+                File.AppendAllText(c.Ini, "; external change"); return c.Folder;
+            });
+        }
+        catch (IOException ex) { rejected = ex.Message.Contains("изменены другим"); }
+        Assert(rejected && !File.Exists(c.Book) && File.ReadAllText(c.Ini).EndsWith("; external change"), "Concurrent INI edit");
+        c.Names("O_first");
+
+        c = new Case("recovery", 1);
+        File.Delete(c.Book);
+        folder = Directory.CreateDirectory(Path.Combine(c.Folder, "other")).FullName;
+        target = Path.Combine(folder, "register.xlsx");
+        Assert(c.Choose(folder).Contains("для восстановления") && Count(target) == 0, "Recovery scaffold only");
+        c.Names("O1686");
+        rejected = false;
+        try { c.Run(); } catch (Exception ex) { rejected = ex.Message.Contains("восстановите"); }
+        Assert(rejected && Count(target) == 0, "No reallocation of missing history");
     }
 }

@@ -79,6 +79,8 @@ C:\ProgramData\2. NX_Scripts\NX_Numbering_Settings_v1.0.ini
 
 `RegistryFile` points to the XLSX history. It can be absolute or relative to the INI. Microsoft Excel is not required. The empty [template](../../templates) contains headers only and is for a first installation.
 
+With V1.06 you can [create a register directly in NX](number-program-folders.md#use). If the XLSX is missing, confirm and choose a folder. If the INI is missing too, the journal asks for an `O` number range and saves the INI beside the script. Existing settings retain the range and workbook name. If the original PRT has numbering attributes, use the new workbook for [recovery](number-program-folders.md#recovery).
+
 Updater V1.19 updates the code even without INI/Excel. It then migrates a compatible old pair from `C:\ProgramData\3_NX_DATA` or offers [separate setup](updater.md#numbering-data-setup). Migration errors do not undo the script update. Original files stay untouched.
 
 Select an existing `.xlsx`; it stays at its current path with all bytes unchanged. If INI is missing, enter your Prefix, StartNumber and EndNumber. A valid existing INI retains its range and comments; only RegistryFile changes. An empty template is downloaded beside the script only after explicitly choosing and confirming New numbering with your own range. Use [recovery from NX](number-program-folders.md#recovery) for lost history.

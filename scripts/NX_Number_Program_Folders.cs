@@ -1,8 +1,8 @@
 // Нумерация папок программ — Siemens NX / Designcenter.
-// SCRIPT_VERSION: V1.05
+// SCRIPT_VERSION: V1.06
 // Рабочий файл: NX_Number_Program_Folders.cs
 // Номера следуют порядку дерева; вставка и удаление сдвигают последующие папки.
-// Обрабатываются только папки Program Order с латинской заглавной O.
+// Обрабатываются только O-папки Program Order с операциями непосредственно внутри.
 // Зависимости: штатные NXOpen и библиотеки .NET среды NX; Microsoft Excel не нужен.
 // Запуск: Tools -> Journal -> Play. Сохраните .prt после успешного выполнения.
 using System;
@@ -15,13 +15,15 @@ using System.Text;
 using System.Xml;
 using NXOpen;
 using NXOpen.CAM;
+using NXOpenUI;
 using Path = System.IO.Path;
 
 public class NX_Number_Program_Folders
 {
-    public const string SCRIPT_VERSION = "V1.05";
+    public const string SCRIPT_VERSION = "V1.06";
     private static readonly string Title = "Нумерация папок программ — " + SCRIPT_VERSION + " — " + AuthorCaption();
     private const string SettingsFileName = "NX_Numbering_Settings_v1.0.ini";
+    private const string RegistryFileName = "NX_Numbering_Register_v1.0.xlsx";
     private const string IdAttribute = "NX_NUM_V1_ID";
     private const string NameAttribute = "NX_NUM_V1_NAME";
     private const string OwnerAttribute = "NX_NUM_V1_OWNER";
@@ -36,7 +38,8 @@ public class NX_Number_Program_Folders
         {
             Session session = Session.GetSession();
             string result = Execute(session, session.Parts.Work, GetSettingsPath(session));
-            UI.GetUI().NXMessageBox.Show(Title, NXMessageBox.DialogType.Information, result);
+            if (!String.IsNullOrEmpty(result))
+                UI.GetUI().NXMessageBox.Show(Title, NXMessageBox.DialogType.Information, result);
         }
         catch (Exception ex)
         {
@@ -63,6 +66,11 @@ public class NX_Number_Program_Folders
     // Отдельный метод позволяет проверить алгоритм вне установленного NX.
     public static string Execute(Session session, Part part, string settingsPath)
     {
+        return Execute(session, part, settingsPath, ChooseFolder);
+    }
+
+    internal static string Execute(Session session, Part part, string settingsPath, Func<string, string> chooseFolder)
+    {
         if (part == null || part.CAMSetup == null)
             throw new Exception("Откройте рабочую деталь с CAM-проектом.");
         string projectPath = part.FullPath;
@@ -74,16 +82,25 @@ public class NX_Number_Program_Folders
 
         List<Folder> folders = new List<Folder>();
         CollectFolders(root, folders, new Dictionary<Tag, bool>());
-        int eligible = 0;
-        for (int i = 0; i < folders.Count; i++) if (folders[i].Eligible) eligible++;
+        int eligible = 0, empty = 0;
+        bool marked = false;
+        for (int i = 0; i < folders.Count; i++)
+        {
+            Folder f = folders[i];
+            if (f.Id.Length > 0 && SamePath(f.Owner, projectPath)) marked = true;
+            if (f.Eligible) eligible++;
+            else if (f.OriginalName.StartsWith("O", StringComparison.Ordinal)) empty++;
+        }
+        string skipped = empty == 0 ? "" : "Пропущено O-папок без собственных операций: " + empty + ".\n";
         if (eligible == 0)
-            return "Папок, начинающихся с латинской заглавной O, в дереве «Порядок программ» нет.";
+            return skipped + "В дереве «Порядок программ» нет O-папок с операциями непосредственно внутри.";
 
-        Settings settings = Settings.Load(settingsPath);
-        if (!File.Exists(settings.RegistryPath))
-            throw new Exception("Не найден Excel-реестр:\n" + settings.RegistryPath +
-                "\n\nОткройте настройку нумерации в апдейтере: подключите существующий реестр " +
-                "или восстановите историю из проектов NX. Для первой нумерации выберите создание нового реестра.");
+        Settings settings = Settings.Prepare(Path.GetFullPath(settingsPath), marked, chooseFolder);
+        if (settings == null) return null;
+        if (settings.Created && marked)
+            return "Создан пустой Excel-реестр для восстановления:\n" + settings.RegistryPath +
+                "\n\nВ проекте уже есть отметки нумерации. Папки не изменены. До выдачи новых номеров " +
+                "восстановите историю из сохранённых проектов через NX_Recover_Numbering_Register.py.";
 
         // Отдельная блокировка защищает от двух одновременно запущенных журналов NX.
         FileStream gate;
@@ -92,6 +109,9 @@ public class NX_Number_Program_Folders
         using (gate)
         {
             Registry registry = Registry.Load(settings.RegistryPath);
+            if (marked && registry.Records.Count == 0)
+                throw new Exception("У проекта есть отметки нумерации, но реестр пуст. Подключите прежний реестр " +
+                    "или восстановите историю через NX_Recover_Numbering_Register.py. Папки не изменены.");
             List<Record> projectReserve;
             List<PlanItem> plan = BuildPlan(part, projectPath, folders, settings, registry, out projectReserve);
             int newCount = 0, shiftedCount = 0, renameCount = 0;
@@ -111,7 +131,7 @@ public class NX_Number_Program_Folders
                 if (!projectReserve[i].Note.StartsWith(ReserveNote, StringComparison.Ordinal))
                     snapshots.Add(new RecordSnapshot(projectReserve[i]));
             if (newCount == 0 && renameCount == 0 && snapshots.Count == 0)
-                return "Все подходящие папки уже пронумерованы по порядку дерева.\n" +
+                return skipped + "Все подходящие папки уже пронумерованы по порядку дерева.\n" +
                     "Сохранено номеров: " + plan.Count.ToString() + ". Новых папок нет.\n" +
                     "Номеров в резерве этого проекта: " + projectReserve.Count.ToString() + ".\n\nРеестр:\n" + settings.RegistryPath;
 
@@ -167,6 +187,7 @@ public class NX_Number_Program_Folders
 
             StringBuilder message = new StringBuilder();
             message.Append("Готово. Новых папок: ").Append(newCount).Append(".\n");
+            message.Append(skipped);
             message.Append("Изменено номеров у прежних папок: ").Append(shiftedCount).Append(".\n");
             message.Append("Прежних папок без смены номера: ").Append(plan.Count - newCount - shiftedCount).Append(".\n");
             message.Append("Номеров в резерве этого проекта: ").Append(projectReserve.Count).Append(".\n");
@@ -176,7 +197,7 @@ public class NX_Number_Program_Folders
                 if (shown++ < 12) message.Append("\n").Append(plan[i].Folder.OriginalName).Append(" → ").Append(plan[i].Record.Name);
             }
             if (shown > 12) message.Append("\n…");
-            message.Append("\n\nРеестр:\n").Append(settings.RegistryPath);
+            message.Append(settings.Created ? "\n\nСоздан Excel-реестр:\n" : "\n\nРеестр:\n").Append(settings.RegistryPath);
             message.Append("\n\nСохраните CAM-проект (.prt), чтобы номера и служебные отметки сохранились после закрытия NX.");
             return message.ToString();
         }
@@ -195,26 +216,29 @@ public class NX_Number_Program_Folders
         public bool IsNewFolder, IsNewRecord, AssignmentChanged;
     }
 
-    private static void CollectFolders(NCGroup parent, List<Folder> folders, Dictionary<Tag, bool> visited)
+    private static bool CollectFolders(NCGroup parent, List<Folder> folders, Dictionary<Tag, bool> visited)
     {
         if (visited.ContainsKey(parent.Tag)) throw new Exception("Обнаружен повторный узел в дереве программ.");
         visited.Add(parent.Tag, true);
         CAMObject[] members = parent.GetMembers();
+        bool hasDirectOperation = false;
         for (int i = 0; i < members.Length; i++)
         {
+            if (members[i] is NXOpen.CAM.Operation) { hasDirectOperation = true; continue; }
             NCGroup group = members[i] as NCGroup;
             if (group == null) continue;
             Folder folder = new Folder();
             folder.Group = group;
             folder.OriginalName = group.Name ?? "";
-            folder.Eligible = folder.OriginalName.StartsWith("O", StringComparison.Ordinal);
             folder.Id = Attribute(group, IdAttribute);
             folder.StoredName = Attribute(group, NameAttribute);
             folder.Owner = Attribute(group, OwnerAttribute);
             folders.Add(folder);
-            // Вложенные папки проверяются и под родителем, имя которого не начинается с O.
-            CollectFolders(group, folders, visited);
+            // Обходим подпапки отдельно. Их операции не относятся к родителю.
+            bool direct = CollectFolders(group, folders, visited);
+            folder.Eligible = direct && folder.OriginalName.StartsWith("O", StringComparison.Ordinal);
         }
+        return hasDirectOperation;
     }
 
     private static string Attribute(NXObject obj, string title)
@@ -392,20 +416,177 @@ public class NX_Number_Program_Folders
         return ex.Message;
     }
 
+    // Журнал NX компилируется без прямой ссылки на System.Windows.Forms.
+    private static string ChooseFolder(string initial)
+    {
+        AssemblyName name = new AssemblyName("System.Windows.Forms");
+        Type context = typeof(object).Assembly.GetType("System.Runtime.Loader.AssemblyLoadContext", false);
+        Assembly forms;
+        if (context == null)
+            forms = Assembly.Load("System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089");
+        else
+        {
+            object shared = context.GetProperty("Default").GetValue(null, null);
+            forms = (Assembly)context.GetMethod("LoadFromAssemblyName", new Type[] { typeof(AssemblyName) })
+                .Invoke(shared, new object[] { name });
+        }
+        Type type = forms.GetType("System.Windows.Forms.FolderBrowserDialog", true);
+        using (IDisposable dialog = (IDisposable)Activator.CreateInstance(type))
+        {
+            type.GetProperty("Description").SetValue(dialog, Title + " — Выберите папку для Excel-реестра", null);
+            PropertyInfo useTitle = type.GetProperty("UseDescriptionForTitle");
+            if (useTitle != null && useTitle.CanWrite) useTitle.SetValue(dialog, true, null);
+            PropertyInfo selected = type.GetProperty("SelectedPath");
+            if (Directory.Exists(initial)) selected.SetValue(dialog, initial, null);
+            object result = type.GetMethod("ShowDialog", Type.EmptyTypes).Invoke(dialog, null);
+            return result.ToString() == "OK" ? (string)selected.GetValue(dialog, null) : null;
+        }
+    }
+
     private sealed class Settings
     {
         public int StartNumber, EndNumber;
         public string Prefix, RegistryPath;
-        public static Settings Load(string path)
+        public bool Created;
+        private string original;
+        private int valueAt, valueLength;
+        private static readonly Encoding Utf8 = new UTF8Encoding(false, true);
+
+        public static Settings Prepare(string path, bool marked, Func<string, string> chooseFolder)
         {
-            if (!File.Exists(path)) throw new Exception("Не найден файл настроек:\n" + path +
-                "\n\nВ апдейтере выберите нумератор и откройте настройку данных после установки/обновления.");
+            string directory = Path.GetDirectoryName(path);
+            bool first = !File.Exists(path);
+            Settings result = first ? new Settings() : Load(path);
+            if (first)
+            {
+                result.Prefix = "O";
+                result.RegistryPath = Path.Combine(directory, RegistryFileName);
+                if (File.Exists(result.RegistryPath))
+                    throw new Exception("Найден Excel-реестр без файла настроек:\n" + result.RegistryPath +
+                        "\nПодключите его в апдейтере и укажите прежний диапазон номеров.");
+            }
+            else if (File.Exists(result.RegistryPath)) return result;
+
+            string question = "Не найден Excel-реестр:\n" + result.RegistryPath + "\n\n" +
+                (marked ? "У проекта уже есть номера. Создать пустую книгу для восстановления истории? " +
+                          "До восстановления новые номера выдаваться не будут."
+                        : "Создать новый реестр в выбранной папке и продолжить нумерацию?" +
+                          (first ? "\nУкажите свой свободный диапазон номеров." :
+                           "\nДиапазон: " + result.Prefix + result.StartNumber + "–" + result.Prefix + result.EndNumber + ".")) +
+                "\n\nЕсли история уже есть, выберите «Нет» и подключите рабочий реестр в апдейтере.";
+            if (UI.GetUI().NXMessageBox.Show(Title, NXMessageBox.DialogType.Question, question) != 1) return null;
+            if (first && !result.AskRange(marked)) return null;
+
+            string chosen = chooseFolder(Path.GetDirectoryName(result.RegistryPath));
+            if (String.IsNullOrWhiteSpace(chosen)) return null;
+            if (!Path.IsPathRooted(chosen) || !Directory.Exists(chosen))
+                throw new DirectoryNotFoundException("Выбранная папка недоступна:\n" + chosen);
+            string target = Path.GetFullPath(Path.Combine(chosen, Path.GetFileName(result.RegistryPath)));
+            if (File.Exists(result.RegistryPath) || File.Exists(target) || Directory.Exists(target) ||
+                File.Exists(target + ".bak") || File.Exists(target + ".lock"))
+                throw new Exception("Найден реестр или следы прежней нумерации. Ничего не заменено. " +
+                    "Подключите рабочую книгу через апдейтер или выберите другую папку.\n" + target);
+
+            string filename = SamePath(directory, Path.GetDirectoryName(target)) ? Path.GetFileName(target) : target;
+            string updated = first ? "[Numbering]\r\nPrefix=O\r\nStartNumber=" + result.StartNumber +
+                    "\r\nEndNumber=" + result.EndNumber + "\r\nRegistryFile=" + filename + "\r\n"
+                : SamePath(result.RegistryPath, target) ? result.original
+                : result.original.Remove(result.valueAt, result.valueLength).Insert(result.valueAt, filename);
+            result.CreateRegistry(path, target, updated);
+            result.RegistryPath = target;
+            result.Created = true;
+            return result;
+        }
+
+        private bool AskRange(bool marked)
+        {
+            string prompt = (marked ? "Введите прежний" : "Введите выделенный вам свободный") +
+                " диапазон номеров O через дефис, например 5000-5999.";
+            string input = "";
+            while (true)
+            {
+                input = NXInputBox.GetInputString(prompt, Title + " — Диапазон номеров", input);
+                if (String.IsNullOrWhiteSpace(input)) return false;
+                string[] ends = input.Trim().Split('-', '–', '—');
+                if (ends.Length == 2 &&
+                    Int32.TryParse(ends[0].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out StartNumber) &&
+                    Int32.TryParse(ends[1].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out EndNumber) &&
+                    StartNumber >= 1 && EndNumber >= StartNumber) return true;
+                prompt = "Нужны два целых положительных числа через дефис, от меньшего к большему. Например 5000-5999.";
+            }
+        }
+
+        private static void Write(FileStream stream, byte[] bytes)
+        {
+            stream.Position = 0;
+            stream.Write(bytes, 0, bytes.Length);
+            stream.SetLength(bytes.Length);
+            stream.Flush(true);
+        }
+
+        private void CreateRegistry(string iniPath, string target, string updated)
+        {
+            // Оба файла удерживаем до конца записи. Существующую книгу не открываем на перезапись.
+            bool newIni = original == null, madeIni = false, madeBook = false;
+            byte[] template = Convert.FromBase64String(EmptyRegistry);
+            try
+            {
+                using (FileStream ini = new FileStream(iniPath, newIni ? FileMode.CreateNew : FileMode.Open,
+                    updated == original ? FileAccess.Read : FileAccess.ReadWrite, FileShare.None))
+                {
+                    madeIni = newIni;
+                    if (!newIni)
+                    {
+                        using (MemoryStream current = new MemoryStream())
+                        {
+                            ini.CopyTo(current);
+                            if (Utf8.GetString(current.ToArray()) != original)
+                                throw new IOException("Настройки изменены другим пользователем. Повторите запуск.");
+                        }
+                    }
+                    using (FileStream book = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    {
+                        madeBook = true;
+                        Write(book, template);
+                        if (updated != original)
+                        {
+                            try { Write(ini, Utf8.GetBytes(updated)); }
+                            catch
+                            {
+                                if (!newIni) Write(ini, Utf8.GetBytes(original));
+                                throw;
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception error)
+            {
+                string message = "Не удалось создать Excel-реестр или сохранить настройки. Папки NX не изменены.\n" +
+                    target + "\n" + iniPath + "\n" + ErrorText(error);
+                try
+                {
+                    if (madeBook) File.Delete(target);
+                    if (madeIni) File.Delete(iniPath);
+                }
+                catch (Exception cleanup) { message += "\nОшибка при отмене создания файлов: " + ErrorText(cleanup); }
+                throw new IOException(message, error);
+            }
+        }
+
+        private static Settings Load(string path)
+        {
+            Settings result = new Settings();
+            result.original = Utf8.GetString(File.ReadAllBytes(path));
             Dictionary<string, string> values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             string section = "";
-            // UTF-8 с BOM — штатная кодировка файлов из комплекта.
-            string[] lines = File.ReadAllLines(path, new UTF8Encoding(false, true));
+            // Запоминаем границы значения: при выборе другой папки сохраняем BOM, комментарии и переводы строк.
+            string[] lines = result.original.Split('\n');
+            int nextLine = 0;
             for (int i = 0; i < lines.Length; i++)
             {
+                int offset = nextLine;
+                nextLine += lines[i].Length + 1;
                 string s = lines[i].Trim().TrimStart('\uFEFF');
                 if (s.Length == 0 || s.StartsWith(";") || s.StartsWith("#")) continue;
                 if (s.StartsWith("[") && s.EndsWith("]")) { section = s.Substring(1, s.Length - 2).Trim(); continue; }
@@ -418,11 +599,16 @@ public class NX_Number_Program_Folders
                     !key.Equals("EndNumber", StringComparison.OrdinalIgnoreCase) && !key.Equals("RegistryFile", StringComparison.OrdinalIgnoreCase))
                     throw new Exception("Неизвестный параметр .ini: " + key);
                 values.Add(key, val);
+                if (key.Equals("RegistryFile", StringComparison.OrdinalIgnoreCase))
+                {
+                    result.valueAt = offset + lines[i].IndexOf(val, lines[i].IndexOf('=') + 1, StringComparison.Ordinal);
+                    result.valueLength = val.Length;
+                }
             }
             string[] required = { "Prefix", "StartNumber", "EndNumber", "RegistryFile" };
             for (int i = 0; i < required.Length; i++) if (!values.ContainsKey(required[i]) || values[required[i]].Length == 0)
                 throw new Exception("В .ini отсутствует значение: " + required[i]);
-            Settings result = new Settings(); result.Prefix = values["Prefix"];
+            result.Prefix = values["Prefix"];
             if (result.Prefix.Length > 8) throw new Exception("Prefix: допустимо от 1 до 8 заглавных латинских букв.");
             for (int i = 0; i < result.Prefix.Length; i++) if (result.Prefix[i] < 'A' || result.Prefix[i] > 'Z')
                 throw new Exception("Prefix должен содержать заглавные латинские буквы. Для O1659 укажите O.");
@@ -846,6 +1032,69 @@ public class NX_Number_Program_Folders
         if (parts.Count == 0) throw new Exception("Пустая ссылка на лист внутри XLSX.");
         return String.Join("/", parts.ToArray());
     }
+
+    // Точная копия templates/NX_Numbering_Register_v1.0.xlsx для автономного первого запуска.
+    private const string EmptyRegistry =
+        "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" +
+        "EYoMItonQknk8VFSHl6pI9FhvotPqN9u0bpvO0HbqQ+adVw8wuJ/HmEeBMyjXe6NYpqo/BUWNCKK8USGLJX37S/KMWb54m/9AVBLAwQUAAAACABI" +
+        "ZzRdNm8KkLgBAACVAwAAFAAAAHhsL3RhYmxlcy90YWJsZTEueG1sfVJPb9MwHP0qlu80aYGxVcsmNDSpEvSwceDqNW5jyX8i26HZrSsHDiDtwmEX" +
+        "hPgGFVJYNtb0K/z8jVBS8BamcLOe33t+v+ff/mEuOHpPtWFKRrjfCzGicqJiJmcRzuz0yS4+PNjPh5accYpYHOE+RpIIGuHxu3EmzqhmcnZCZ8xY" +
+        "qjGKmUk5OR93MzSdRvhlfzgaYJRQElN9ouZHKpO28bbKEm7uofABdJqouWygXHBphnmEE2vTYRCYSUIFMT2VUpkLPlVaEGt6Ss8Ck2pKYpNQagUP" +
+        "BmG4EwjCJK6nIplVx4xbqluxAj/xkeKZkAZNtmH28D837UbgCu7cJYINrGADt1A+tmoEAy/4ChXcQeEWHcynnvnNLaCCAm7dsoP77J4LFfyCtfsE" +
+        "Nwg27oNbus/1wTvAqsPjuff4Aquah6BE8MMtoKhH61DttFIW8BPWUECBoPyP6IUXfYfKXbglVO4S1lBC0aHY/asYvUJw3XRcuovOlvdaqcqm54+w" +
+        "evBE0P5lb3Jqzzkdyan6Y/DWg29ozDIxwMgkan7MtLFbbbOUNfaaPILqxbWapdQ0q1JDW4ZHw1aag99QSwMEFAAAAAAASGc0XdybgbQoAQAAKAEA" +
+        "AAsAAABfcmVscy8ucmVsc++7vzw/eG1sIHZlcnNpb249IjEuMCIgZW5jb2Rpbmc9InV0Zi04Ij8+PFJlbGF0aW9uc2hpcHMgeG1sbnM9Imh0dHA6" +
+        "Ly9zY2hlbWFzLm9wZW54bWxmb3JtYXRzLm9yZy9wYWNrYWdlLzIwMDYvcmVsYXRpb25zaGlwcyI+PFJlbGF0aW9uc2hpcCBUeXBlPSJodHRwOi8v" +
+        "c2NoZW1hcy5vcGVueG1sZm9ybWF0cy5vcmcvb2ZmaWNlRG9jdW1lbnQvMjAwNi9yZWxhdGlvbnNoaXBzL29mZmljZURvY3VtZW50IiBUYXJnZXQ9" +
+        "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";
 
     public static int GetUnloadOption(string dummy) { return (int)Session.LibraryUnloadOption.Immediately; }
 }
