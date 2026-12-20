@@ -88,10 +88,10 @@
       "id": "NX_Spiral_Pocket",
       "name": "Спиральная обработка карманов · тест",
       "file": "NX_Spiral_Pocket.cs",
-      "version": "V1.09",
+      "version": "V1.10",
       "path": "scripts/NX_Spiral_Pocket.cs",
-      "sha256": "24166a6d44ae946805ae4a7ff71516d266d427c578ea55a37e7581289d382856",
-      "description": "Автоподключение SPIRAL_POCKET в NX 2606. Запустите журнал один раз в Manufacturing и выберите «Да». Нужна лицензия NX Open Author.",
+      "sha256": "cd7ce9b08ba57855c8c89d7f27a946ce4f7e636eef683f5392d4253114e4528d",
+      "description": "Ramp on Shape. Из центра — винт постоянного диаметра по Minimum Ramp Length и касательная дуга. Снаружи — спуск по контуру. Выберите Follow Periphery и Pattern Direction. Обновите подключение и перезапустите NX. Нужна лицензия NX Open Author.",
       "release_date": "2026-12-20"
     },
     {

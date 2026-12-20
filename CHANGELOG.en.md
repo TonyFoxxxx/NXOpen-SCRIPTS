@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-20 — NX_Spiral_Pocket V1.10
+
+Choose **Outward** or **Inward** under **Follow Periphery → Pattern Direction**. For **Ramp on Shape** from the center, **Minimum Ramp Length** sets the diameter of a fixed helix with a tangent arc to the spiral. From the outside, the cutter descends along the outer pass. Run the updated journal to refresh automatic loading and restart NX. [Guide](docs/en/spiral-pocket.md#latest-release).
+
 ## 2026-12-20 — Clean operation names V1.01
 
 - Operations with the same base name share one counter in Program Order. The sequence continues across different or missing Z values, folders and intervening operations with other names.
