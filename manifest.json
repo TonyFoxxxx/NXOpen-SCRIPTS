@@ -88,11 +88,11 @@
       "id": "NX_Spiral_Pocket",
       "name": "Спиральная обработка карманов · тест",
       "file": "NX_Spiral_Pocket.cs",
-      "version": "V1.14",
+      "version": "V1.15",
       "path": "scripts/NX_Spiral_Pocket.cs",
-      "sha256": "5f2f4c7af7f4b746af5dd476414bc7b7a0dab293cb2f015ab30cae340f84ce60",
-      "description": "В новых операциях Progressive Stepover и Linearize Helix находятся в Main → Start Events. Уточнён вход по дуге через соосное отверстие. Запустите журнал, выберите «Да» и перезапустите NX 2606. Нужна лицензия NX Open Author.",
-      "release_date": "2026-12-20"
+      "sha256": "bc1f8b4e4a90fabe15624fdc39794a9f05351713d9a62589782c0acf3324a177",
+      "description": "В круглых карманах спираль строится сопряжёнными дугами с учётом Intol и Outtol. Исправлена ошибка при 0,030 мм. Запустите журнал, выберите «Да», перезапустите NX 2606 и пересчитайте операцию. Нужна лицензия NX Open Author.",
+      "release_date": "2026-12-21"
     },
     {
       "id": "PATTERN_CURVE",

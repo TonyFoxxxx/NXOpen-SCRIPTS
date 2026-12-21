@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-21 — NX_Spiral_Pocket V1.15
+
+**SPIRAL_POCKET** fits tangent arcs to the cutting spiral in circular pockets. Posts that preserve G2/G3 can produce much smaller NC files. Fixed a check that rejected **Intol** or **Outtol** values other than 0.001 mm, including 0.030 mm. Clear the selection, run the updated journal once, choose **Да** (Yes), restart NX and run **Generate**. [Guide](docs/en/spiral-pocket.md#latest-release).
+
 ## 2026-12-20 — NX_Spiral_Pocket V1.14
 
 New **SPIRAL_POCKET** operations show **Progressive Stepover** and **Linearize Helix** below the stepover fields in **Main → Start Events → Spiral Pocket**. Keep **Status = Inactive**. The tool can enter the **Open Area** arc directly after descending into a concentric opening. Clear the selection, run the updated journal once, choose **Да** (Yes), restart NX and create a new operation. [Guide](docs/en/spiral-pocket.md#latest-release).
