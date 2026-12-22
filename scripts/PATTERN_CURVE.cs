@@ -1,5 +1,5 @@
 // PATTERN_CURVE — добавление кривых и создание массива границ CAM.
-// SCRIPT_VERSION: V1.10
+// SCRIPT_VERSION: V1.11
 // Рабочее имя: PATTERN_CURVE.cs. Siemens NX / Designcenter, Windows x64.
 
 using System;
@@ -19,7 +19,7 @@ using V = PatternChains.V;
 
 public class PATTERN_CURVE
 {
-    private const string SCRIPT_VERSION = "V1.10";
+    private const string SCRIPT_VERSION = "V1.11";
     internal static readonly string Title = "PATTERN_CURVE — " + SCRIPT_VERSION + " — " +
         Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
 
@@ -244,7 +244,18 @@ public class PATTERN_CURVE
                     SetTimer(window,(UIntPtr)23,45000,IntPtr.Zero);
                     PostMessageW(window,StartBrowser,IntPtr.Zero,IntPtr.Zero);
                     // NX selectors and CAM edits run on the journal's STA outside COM and HWND callbacks.
-                    while(!done&&!closing&&problem==null){
+                    while(!done&&!closing){
+                        // Recover outside event callbacks, before any WebView command can run.
+                        if(problem!=null){
+                            if(!reused||ready)break;
+                            reused=false;
+                            ReleaseBrowser();
+                            browser.Dispose();
+                            problem=null;
+                            SetTimer(window,(UIntPtr)23,45000,IntPtr.Zero);
+                            StartCold();
+                            continue;
+                        }
                         if(requests.Count!=0){Dispatch(requests.Dequeue());continue;}
                         Msg m;int code=GetMessageW(out m,IntPtr.Zero,0,0);
                         if(code<0)throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
@@ -256,7 +267,7 @@ public class PATTERN_CURVE
                 }finally{
                     closing=true;
                     try{Park();Shutdown();frame.Dispose();if(window!=IntPtr.Zero&&IsWindow(window))DestroyWindow(window);}
-                    finally{ReleaseOwner();GC.KeepAlive(callbacks);GC.KeepAlive(handler);CoUninitialize();}
+                    finally{ReleaseOwner();GC.KeepAlive(callbacks);GC.KeepAlive(handler);if(!parked)CoUninitialize();}
                 }
             }
         }
@@ -679,6 +690,9 @@ public class PATTERN_CURVE
             stage="загрузка WebView2";Rect r;GetClientRect(window,out r);
             container=CreateWindowExW(0,"STATIC","",0x56000000u,quick==null?0:r.W+8,0,r.W,r.H,window,IntPtr.Zero,GetModuleHandleW(null),IntPtr.Zero);
             if(container==IntPtr.Zero)throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+            if(!ResumeBrowser())StartCold();
+        }
+        private void StartCold(){
             if(browser.Environment!=IntPtr.Zero){GotEnvironment(0,browser.Environment);return;}
             string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"NXOpen-Scripts","DXF","WebView2");
             var cb=Marshal.GetComInterfaceForObject(callbacks,typeof(IEnvDone));
@@ -761,9 +775,13 @@ public class PATTERN_CURVE
             if(Method<Query>(c,0)(c,ref iid,out c2)>=0){try{Method<IntOp>(c2,27)(c2,unchecked((int)0xfaf6f7ff));}finally{Marshal.Release(c2);}}
             Check(Method<GetPtr>(c,25)(c,out web));IntPtr settings;Check(Method<GetPtr>(web,3)(web,out settings));
             try{foreach(int i in new[]{8,10,12,14,16,18,20})Check(Method<IntOp>(settings,i)(settings,0));}finally{Marshal.Release(settings);}
-            stage="загрузка HTML из памяти";Attach(55,typeof(IResource));Check(Method<Filter>(web,57)(web,"*",0));
+            OpenDocument();
+        }
+        private void OpenDocument(){
+            stage="загрузка HTML из памяти";
+            Attach(55,typeof(IResource));Check(Method<Filter>(web,57)(web,"*",0));filtered=true;
             Attach(7,typeof(INav));Attach(44,typeof(INewWindow));Attach(25,typeof(IProcess));Attach(34,typeof(IMessage));
-            SizeWeb();Check(Method<IntOp>(c,4)(c,1));Check(Method<StringOp>(web,5)(web,LocalPage));
+            SizeWeb();Check(Method<IntOp>(controller,4)(controller,1));Check(Method<StringOp>(web,5)(web,LocalPage));
         }
         private void Resource(IntPtr args)
         {
@@ -784,11 +802,93 @@ public class PATTERN_CURVE
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]private delegate int MakeResponse(IntPtr env,IntPtr stream,int status,[MarshalAs(UnmanagedType.LPWStr)]string reason,[MarshalAs(UnmanagedType.LPWStr)]string headers,out IntPtr response);
         private struct Hook{internal int remove;internal long token;}
         private void Attach(int slot,Type type){IntPtr cb=Marshal.GetComInterfaceForObject(callbacks,type);try{long t;Check(Method<Subscribe>(web,slot)(web,cb,out t));hooks.Add(new Hook{remove=slot+1,token=t});}finally{Marshal.Release(cb);}}
+        // NX may compile the next invocation into a different AssemblyLoadContext.
+        // Only BCL values live in this thread slot. No journal code, delegates, CAM
+        // objects or window procedures from this invocation are needed while idle.
+        private const string HostKey="NXOpen-Scripts.PATTERN_CURVE.WebView2.v1";
+        private static readonly LocalDataStoreSlot IdleSlot=System.Threading.Thread.GetNamedDataSlot(HostKey);
+        [DllImport(U32,ExactSpelling=true,CharSet=CharSet.Unicode)]
+        private static extern bool SetPropW(IntPtr hwnd,string key,IntPtr value);
+        [DllImport(U32,ExactSpelling=true,CharSet=CharSet.Unicode)]
+        private static extern IntPtr GetPropW(IntPtr hwnd,string key);
+        [DllImport(U32,ExactSpelling=true,CharSet=CharSet.Unicode)]
+        private static extern IntPtr RemovePropW(IntPtr hwnd,string key);
+        private static void DestroyHost(IntPtr host,IntPtr owner){
+            if(GetPropW(host,HostKey)==owner){RemovePropW(host,HostKey);DestroyWindow(host);}
+        }
+        private bool reused,parked,filtered;
+        private static void MemoryTarget(IntPtr view,int level)
+        {
+            // ICoreWebView2_19 is optional. The runtime decides how much to trim.
+            Guid iid=new Guid("6921f954-79b0-437f-a997-c85811897c68");IntPtr v19;
+            if(Method<Query>(view,0)(view,ref iid,out v19)<0)return;
+            try{Method<IntOp>(v19,120)(v19,level);}finally{Marshal.Release(v19);}
+        }
+        private bool ResumeBrowser()
+        {
+            var saved=System.Threading.Thread.GetData(IdleSlot) as Tuple<IntPtr,IntPtr,IntPtr,IntPtr,IntPtr>;
+            if(saved==null)return false;
+            System.Threading.Thread.SetData(IdleSlot,null);
+            // Show has acquired its own COM initialization on this same STA.
+            CoUninitialize();
+            IntPtr host=saved.Item1;
+            environment=saved.Item3;controller=saved.Item4;web=saved.Item5;
+            reused=true;controllerRequested=true;
+            try{
+                stage="повторное подключение WebView2";
+                if(ownerWindow!=saved.Item2||GetPropW(host,HostKey)!=saved.Item2)
+                    throw new InvalidOperationException("Изменилось родительское окно NX.");
+                Check(Method<PutPtr>(controller,22)(controller,container));
+                Check(Method<NoArgs>(controller,23)(controller));
+                MemoryTarget(web,0);
+                browser.Remember(environment);
+                SetTimer(window,(UIntPtr)23,5000,IntPtr.Zero);
+                OpenDocument();
+                return true;
+            }finally{DestroyHost(host,saved.Item2);}
+        }
+        private bool KeepBrowser()
+        {
+            if(ownerWindow==IntPtr.Zero||!IsWindow(ownerWindow)||System.Threading.Thread.GetData(IdleSlot)!=null)return false;
+            // Hidden, non-activating system window owned by NX. No managed WndProc.
+            IntPtr host=CreateWindowExW(0x08000080,"STATIC","",0x80000000u,0,0,1,1,ownerWindow,
+                IntPtr.Zero,GetModuleHandleW(null),IntPtr.Zero);
+            if(host==IntPtr.Zero)return false;
+            if(!SetPropW(host,HostKey,ownerWindow)){DestroyWindow(host);return false;}
+            try{
+                if(Method<IntOp>(controller,4)(controller,0)<0||
+                   Method<PutPtr>(controller,22)(controller,host)<0||
+                   Method<StringOp>(web,5)(web,"about:blank")<0)return false;
+                MemoryTarget(web,1);
+                // Transfer the three existing references and one balanced STA initialization.
+                System.Threading.Thread.SetData(IdleSlot,Tuple.Create(host,ownerWindow,environment,controller,web));
+                environment=controller=web=IntPtr.Zero;
+                parked=true;
+                return true;
+            }finally{if(!parked)DestroyHost(host,ownerWindow);}
+        }
+        private bool Detach()
+        {
+            bool ok=true;
+            foreach(Hook h in hooks)if(Method<Unsubscribe>(web,h.remove)(web,h.token)<0)ok=false;
+            hooks.Clear();
+            if(filtered){filtered=false;if(Method<Filter>(web,58)(web,"*",0)<0)ok=false;}
+            return ok;
+        }
         private void Shutdown()
         {
-            if(web!=IntPtr.Zero){foreach(Hook h in hooks)Method<Unsubscribe>(web,h.remove)(web,h.token);hooks.Clear();}
+            try{
+                if(done&&ready&&problem==null&&controller!=IntPtr.Zero&&Detach())KeepBrowser();
+            }finally{if(!parked)ReleaseBrowser();}
+        }
+        private void ReleaseBrowser()
+        {
+            Detach();
             if(controller!=IntPtr.Zero)Method<NoArgs>(controller,24)(controller);
-            if(web!=IntPtr.Zero){Marshal.Release(web);web=IntPtr.Zero;}if(controller!=IntPtr.Zero){Marshal.Release(controller);controller=IntPtr.Zero;}if(environment!=IntPtr.Zero){Marshal.Release(environment);environment=IntPtr.Zero;}
+            if(web!=IntPtr.Zero){Marshal.Release(web);web=IntPtr.Zero;}
+            if(controller!=IntPtr.Zero){Marshal.Release(controller);controller=IntPtr.Zero;}
+            if(environment!=IntPtr.Zero){Marshal.Release(environment);environment=IntPtr.Zero;}
+            controllerRequested=false;
         }
         private static void Check(int h){if(h<0)Marshal.ThrowExceptionForHR(h);}
         private static string ReadString(IntPtr obj,int slot){IntPtr p=IntPtr.Zero;try{if(Method<GetPtr>(obj,slot)(obj,out p)<0||p==IntPtr.Zero)return null;return Marshal.PtrToStringUni(p);}finally{if(p!=IntPtr.Zero)Marshal.FreeCoTaskMem(p);}}

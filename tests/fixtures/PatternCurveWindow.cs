@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 // The Windows runner supplies the real WebView2. Only the CAM selections are supplied by the fixture.
 public partial class PATTERN_CURVE
 {
-    private const string SCRIPT_VERSION="V1.10";
+    private const string SCRIPT_VERSION="V1.11";
     private const string Title="PATTERN_CURVE — " + SCRIPT_VERSION + " — WebView2 fixture";
     private sealed class Session { }
     private static IntPtr owner;
@@ -13,6 +13,74 @@ public partial class PATTERN_CURVE
     {
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
         private delegate int SetZoom(IntPtr self,double zoom);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate int GetInt(IntPtr self,out int value);
+        [DllImport("user32.dll",ExactSpelling=true)]
+        private static extern bool PeekMessageW(out Msg m,IntPtr h,uint first,uint last,uint flags);
+        private readonly System.Diagnostics.Stopwatch startup=System.Diagnostics.Stopwatch.StartNew();
+        internal IntPtr Active;
+        internal bool WasReused;
+        private void RecordStart(){
+            if(ready)return;
+            Active=controller;WasReused=reused;
+            string mode=flow.Page=="report"?"report":reopening?(reused?"warm":"recovery"):"cold";
+            Console.WriteLine("WebView2 "+mode+" "+startup.ElapsedMilliseconds+" ms");
+        }
+        private static Tuple<IntPtr,IntPtr,IntPtr,IntPtr,IntPtr> Saved(){
+            var p=System.Threading.Thread.GetData(IdleSlot) as Tuple<IntPtr,IntPtr,IntPtr,IntPtr,IntPtr>;
+            int visible;
+            if(p==null||p.Item2!=owner||!IsWindow(p.Item1)||IsWindowVisible(p.Item1)||
+               GetPropW(p.Item1,HostKey)!=owner||Method<GetInt>(p.Item4,3)(p.Item4,out visible)<0||visible!=0)
+                throw new Exception("Expected a single hidden WebView2 on the owner thread");
+            return p;
+        }
+        internal static void WaitIdle(IntPtr expected,bool measure){
+            var p=Saved();
+            if(p.Item4!=expected)throw new Exception("The controller changed when parked");
+            var clock=System.Diagnostics.Stopwatch.StartNew();
+            do{
+                Msg m;
+                while(PeekMessageW(out m,IntPtr.Zero,0,0,1)){TranslateMessage(ref m);DispatchMessageW(ref m);}
+                System.Threading.Thread.Sleep(10);
+            }while(clock.ElapsedMilliseconds<2500 && (clock.ElapsedMilliseconds<(measure?1500:100)||ReadString(p.Item5,4)!="about:blank"));
+            if(ReadString(p.Item5,4)!="about:blank")throw new Exception("Old document still active while idle");
+            if(measure){
+                int pid;Check(Method<GetInt>(p.Item5,37)(p.Item5,out pid));
+                MeasureMemory(pid);
+            }
+        }
+        private static void MeasureMemory(int pid){
+            // English Windows hosted image. Count only this browser and its WebView2 subprocesses.
+            try{
+                var sample=new System.Diagnostics.PerformanceCounterCategory("Process").ReadCategory();
+                var ids=sample["ID Process"];var parents=sample["Creating Process ID"];
+                var memory=sample["Working Set - Private"];
+                var tree=new System.Collections.Generic.HashSet<long>{pid};
+                long bytes=0;
+                int before;
+                do{
+                    before=tree.Count;
+                    foreach(string key in ids.Keys)
+                        if(key.StartsWith("msedgewebview2",StringComparison.OrdinalIgnoreCase)&&tree.Contains(parents[key].RawValue))
+                            tree.Add(ids[key].RawValue);
+                }while(before!=tree.Count);
+                foreach(string key in ids.Keys)if(tree.Contains(ids[key].RawValue))bytes+=memory[key].RawValue;
+                if(bytes>0&&tree.Count>1)Console.WriteLine("WebView2 idle "+(bytes/1024)+" KiB");
+            }catch(Exception e){Console.WriteLine("Performance counter unavailable: "+e.Message);}
+        }
+        internal static void Invalidate(){
+            var p=Saved();
+            Check(Method<NoArgs>(p.Item4,24)(p.Item4));
+        }
+        internal static void Finish(){
+            var p=Saved();
+            System.Threading.Thread.SetData(IdleSlot,null);
+            Check(Method<NoArgs>(p.Item4,24)(p.Item4));
+            Marshal.Release(p.Item5);Marshal.Release(p.Item4);Marshal.Release(p.Item3);
+            DestroyHost(p.Item1,p.Item2);
+            CoUninitialize();
+            if(IsWindow(p.Item1)||System.Threading.Thread.GetData(IdleSlot)!=null)throw new Exception("Idle host leaked");
+        }
         internal void QuickCheck()
         {
             if(quick==null||quick.Bar==0||!presented||!NativeVisible(window)||NativeEnabled(owner)||
@@ -106,7 +174,7 @@ public partial class PATTERN_CURVE
             string rows=Page=="boundaries"?
                 "[{\"id\":0,\"ordinal\":1,\"role\":0,\"count\":1,\"closed\":false,\"mode\":\"ON\",\"label\":\"Engraving\",\"problem\":\"\"},"+
                 "{\"id\":1,\"ordinal\":1,\"role\":1,\"count\":1,\"closed\":false,\"mode\":\"ON\",\"label\":\"Engraving\",\"problem\":\"\"}]":"[]";
-            string counts=selected==0?"[31,0]":selected==1?"[0,100]":"[null,3100]";
+            string counts=reopening?"[7,2]":selected==0?"[31,0]":selected==1?"[0,100]":"[null,3100]";
             string roles=selected==2?"[false,true]":"[true,true]";
             return "{\"page\":"+J(Page)+",\"notice\":"+J(Notice)+",\"rev\":1,\"operations\":[\"ENGRAVE\",\"FASKA\",\"FACE_MILLING_MANUAL\"],\"selected\":"+selected+",\"roles\":"+roles+",\"existing\":"+counts+",\"points\":["+String.Join(",",coords)+"],\"geometry\":"+(picked?1:0)+",\"plane\":"+J(plane)+",\"rows\":"+rows+"}";
         }
@@ -118,8 +186,27 @@ public partial class PATTERN_CURVE
     [DllImport("user32.dll")]private static extern bool DestroyWindow(IntPtr hwnd);
     private static readonly string[] Expected={"menu","curves","boundaries","report"};
     private static int steps;
+    private static bool reopening,clean;
+    public static void Reopen(IntPtr parent,IntPtr previous,bool recover){
+        owner=parent;reopening=true;
+        using(var session=new BrowserSession()){
+            var again=new Panel(new Workflow(),session);
+            again.Show(owner);
+            if(!clean||again.WasReused==recover||(!recover&&again.Active!=previous)||!NativeEnabled(owner))
+                throw new Exception("Wrong WebView reuse or stale state in next journal");
+            Panel.WaitIdle(again.Active,false);
+        }
+    }
+    private static void NextJournal(IntPtr previous,bool recover){
+        // Fresh static fields and runtime types, same NX UI thread.
+        var image=System.IO.File.ReadAllBytes(typeof(PATTERN_CURVE).Assembly.Location);
+        var copy=System.Reflection.Assembly.Load(image).GetType("PATTERN_CURVE",true);
+        if(copy==typeof(PATTERN_CURVE))throw new Exception("Expected a separate assembly");
+        copy.GetMethod("Reopen").Invoke(null,new object[]{owner,previous,recover});
+    }
     private static int nativeCase;
     private static void TraceProbe(string value){
+        if(reopening&&value=="fresh"){clean=true;return;}
         if(steps>=Expected.Length||Expected[steps]!=value)throw new InvalidOperationException("Browser check: "+value+" at "+steps);
         Console.WriteLine("PASS "+value);++steps;
     }
@@ -140,11 +227,19 @@ public partial class PATTERN_CURVE
                     }
                     Console.WriteLine("NATIVE MENU PASSED");return 0;
                 }
-                var flow=new Workflow();new Panel(flow,browser).Show(owner);
+                var flow=new Workflow();var setup=new Panel(flow,browser);setup.Show(owner);
+                if(setup.WasReused||setup.Active==IntPtr.Zero)throw new Exception("No cold start");
                 if(!picked||!directChecked||!replaced||!applied||flow.Result==null||!NativeEnabled(owner)||FindWindowW(null,Title)!=IntPtr.Zero)throw new InvalidOperationException("Setup did not finish cleanly");
-                var report=new Workflow{Page="report",Result=flow.Result};new Panel(report,browser).Show(owner);
-                if(steps!=4||!NativeEnabled(owner))throw new InvalidOperationException("Report did not finish");
+                var report=new Workflow{Page="report",Result=flow.Result};
+                var summary=new Panel(report,browser);summary.Show(owner);
+                if(steps!=4||!NativeEnabled(owner)||!summary.WasReused||summary.Active!=setup.Active)
+                    throw new InvalidOperationException("Report did not reuse the setup controller");
+                Panel.WaitIdle(setup.Active,true);
+                NextJournal(setup.Active,false);
+                Panel.Invalidate();
+                NextJournal(IntPtr.Zero,true);
             }
+            Panel.Finish();
         }finally{DestroyWindow(owner);}
         Console.WriteLine("PATTERN WINDOW PASSED");return 0;
     }

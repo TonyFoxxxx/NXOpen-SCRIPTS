@@ -4,7 +4,9 @@
 
 ## Latest release
 
-**V1.10 · 2026-12-22.** The **Что добавить?** menu now opens before WebView2 finishes loading. Choose a mode immediately. The journal starts reading the CAM operation and opens the selected panel as soon as it is ready. Double-clicking opens the panel only once.
+**V1.11 · 2026-12-22.** When you reopen PATTERN_CURVE in the same NX session, the settings panels and report can reuse WebView2. The journal reads the current CAM operation and its boundaries again. Previous selections are cleared.
+
+The first run still starts WebView2 after the mode menu appears. When you close the panel, the journal replaces the page with a blank document and keeps one hidden browser control on the NX UI thread. This uses some RAM until NX exits. On supported runtimes the journal requests lower memory use while idle. If the control is unavailable when you reopen the panel, the journal starts WebView2 again. Restarting NX also gives you a fresh browser.
 
 Use the mouse or the arrow keys and **Enter** to choose a mode. **Esc** closes the menu, including during startup. When you see **Открываю раздел…**, your choice has been accepted. The menu remembers its size. The `--curves` and `--boundaries` shortcuts still skip the menu. NX compiles the C# journal before showing the menu.
 

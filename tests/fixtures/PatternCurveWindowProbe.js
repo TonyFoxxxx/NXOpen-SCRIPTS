@@ -85,6 +85,13 @@
   try {
     await waitFor(() => $('dialog').getBoundingClientRect().width || s.page==='report');
     await new Promise(resolve=>setTimeout(resolve,300));
+    if (window.testReopen) {
+      check(s.page==='menu' && !window.switched,'new menu');
+      click('enter-curves');await waitFor(()=>window.switched && !busy && s.page==='curves');
+      check(!s.geometry && !s.plane && !s.points.some(Boolean) && !$('replace-curves').checked &&
+            s.existing.join(',')==='7,2' && $('apply').disabled,'old part or stale form restored');
+      send('qa','fresh');click('close');return;
+    }
     if (s.page === 'report') {
       send('qa-size',s.page);
       check($('dialog').hidden && $('report-text').textContent==='fixture report','report');

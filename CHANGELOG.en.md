@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-22 — PATTERN_CURVE V1.11
+
+When you reopen PATTERN_CURVE in the same NX session, the settings panels and report can reuse WebView2. The journal reads the current CAM operation and its boundaries again. Previous selections are cleared. [Guide](docs/en/pattern-curve.md#latest-release).
+
 ## 2026-12-22 — PATTERN_CURVE V1.10
 
 The **Что добавить?** menu now opens before WebView2 finishes loading. Choose a mode immediately. The journal starts reading the CAM operation and opens the selected panel as soon as it is ready. Double-clicking opens the panel only once. [Guide](docs/en/pattern-curve.md#latest-release).
