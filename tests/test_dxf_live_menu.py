@@ -32,11 +32,13 @@ def packet():
 
 
 MOCK = """
-const sink=[],calls=[],events=[];window.historyLog=calls;window.fixtureState={taken:false};
+const sink=[],calls=[],events=[];window.historyLog=calls;window.receipts=[];window.picks=[];window.fixtureState={taken:false};
 const identity=[1,0,0,0,1,0,0,0,1], normal=[1,0,0,0,.9701425001453319,.24253562503633297,0,-.24253562503633297,.9701425001453319];
 window.chrome=window.chrome||{};window.chrome.webview={
  addEventListener:(name,f)=>sink.push(f),
- postMessage:t=>{const [key,type,n,op,data]=String(t).split('|');if(type!=='live'){events.push(type==='size'?'size|'+n:type);return;}
+ postMessage:t=>{const [key,type,n,op,data]=String(t).split('|');if(type==='faceReady'){window.receipts.push([n,document.querySelector('.window').inert]);return;}
+ if(op==='pickFace')window.picks.push([n,false]);
+ if(type!=='live'){events.push(type==='size'?'size|'+n:type);return;}
  calls.push([op,data]);
  let value=op==='init'?{name:'Деталь',file:'Деталь.prt',matrix:identity,years:[['R12','AC1009'],['2007','AC1021']]}:
  op==='begin'?1:op==='chunk'?PACKET:op==='end'?(window.fixtureState.pre||[]):op==='pickFace'?(window.fixtureState.cancelFace?null:data==='projection'?{id:window.fixtureState.faceID||1,matrix:normal}:data==='outer'?[2,3]:[2,3,4,5]):op==='snap'?(data.startsWith('0;')?identity:normal):
@@ -109,6 +111,8 @@ class LiveMenuTests(unittest.TestCase):
                     until("document.querySelector('#note2').textContent.includes('Прежняя грань сохранена')")
                     pg.evaluate('fixtureState.cancelFace=false;fixtureState.failFace=true');click('#repickFace')
                     until("document.querySelector('#note2').textContent.includes('недоступна')")
+                    self.assertEqual(pg.evaluate('picks.length'),4)
+                    self.assertEqual(pg.evaluate('receipts'),pg.evaluate('picks'))  # unlocked on cancel, success, retry and error
                     self.assertTrue(present('#copyLiveError'));pg.evaluate('fixtureState.failFace=false')
                     click('#head3');self.assertEqual(pg.locator('#filename').input_value(),'Фланец_12');self.assertIn('R12',pg.locator('#yearVal').inner_text())
                     click('#viewToggle');drag();click('#go');waitfire('export',1)

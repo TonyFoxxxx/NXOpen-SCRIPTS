@@ -1,5 +1,5 @@
 ﻿// Экспорт DXF
-// SCRIPT_VERSION: V1.20
+// SCRIPT_VERSION: V1.21
 // Рабочий файл: NX_Export_Current_View_To_DXF.cs
 // Siemens NX / Designcenter • Windows • Alt+F8
 // Ортогональная проекция по плоской грани или текущему виду; масштаб 1:1.
@@ -20,7 +20,7 @@ using NXOpen.Preferences;
 
 public class NX_Export_Current_View_To_DXF
 {
-    private const string SCRIPT_VERSION = "V1.20";
+    private const string SCRIPT_VERSION = "V1.21";
     private static readonly string Title = "Экспорт DXF — " + SCRIPT_VERSION + " — "
         + Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
     private enum ExportMode { Cancel, VisibleEdges, OuterContour, SelectedCurves }
@@ -348,8 +348,8 @@ public class NX_Export_Current_View_To_DXF
             if(!plane&&!SurfaceRule(intent))throw new InvalidOperationException("Это правило не использует грань.");
             Point3d cursor;
             Face face=AskModelFace(UI.GetUI(),intent,out cursor);
-            Current(); // The picker can run other NX view commands.
             if(face==null)return "null";
+            Current(); // The picker can run other NX view commands.
             if(plane&&face.SolidFaceType!=Face.FaceType.Planar)throw new InvalidOperationException("Для направления DXF нужна плоская грань или плоская листовая поверхность.");
             int id;if(!numbers.TryGetValue(face.Tag,out id)||!(objects[id] is Face))
                 throw new InvalidOperationException("Этой грани нет в показанной модели. Выберите грань загруженного видимого тела или его вхождения.");
@@ -402,7 +402,7 @@ public class NX_Export_Current_View_To_DXF
         return answer==1?scene.Result:null;
     }
 
-    // Native selection instructions belong in the dialog body: stock SelectTaggedObject displays its cue in the NX status line.
+    // Put the action first in the narrow NX title bar; the full cue goes to the NX status line.
     private static string[] FaceInstructions(string intent)
     {
         switch(intent){
@@ -417,64 +417,40 @@ public class NX_Export_Current_View_To_DXF
         }
     }
 
+    private static void CheckFaceInterrupt()
+    {
+        bool stopped;UFSession.GetUFSession().Abort.AskFlagStatus(out stopped);
+        if(stopped)throw new OperationCanceledException("Выбор прерван в NX.");
+    }
+
     private static Face AskModelFace(UI ui,string intent,out Point3d point)
     {
         string[] help=FaceInstructions(intent);
-        string title=Title+" — "+help[0];
-        point=new Point3d();
-        using(var dialog=ui.CreateSnapDialog(title)){
-            dialog.AddItem("Label","pickHeading");dialog.AddItem("Label","pickWhere");dialog.AddItem("Label","pickEffect");
-            dialog.AddItem("Select Object","dxfFace");dialog.AddItem("Label","pickKeys");
-            NXOpen.BlockStyler.SelectObject field=null;Face result=null;Point3d hit=new Point3d();
-            Exception failure=null;bool shown=false,acceptRequested=false;
-            dialog.AddInitializeHandler(delegate {
-                try{
-                    dialog.TopBlock.Label=title;
-                    dialog.TopBlock.FindBlock("pickHeading").Label=help[0];
-                    dialog.TopBlock.FindBlock("pickWhere").Label=help[1];
-                    dialog.TopBlock.FindBlock("pickEffect").Label=help[2];
-                    dialog.TopBlock.FindBlock("pickKeys").Label="ОК — подтвердить выбор, Esc — вернуться без изменений.";
-                    field=(NXOpen.BlockStyler.SelectObject)dialog.TopBlock.FindBlock("dxfFace");
-                    field.LabelString="Грань на модели";field.Cue=help[1];
-                    field.SelectModeAsString="Single";field.MaximumScopeAsString="Entire Assembly";
-                    field.InterpartSelectionAsString="Simple";field.CreateInterpartLink=false;field.StepStatusAsString="Required";
-                    field.SetSelectionFilter(Selection.SelectionAction.ClearAndEnableSpecific,new[]{
-                        new Selection.MaskTriple(UFConstants.UF_solid_type,0,intent=="projection"?UFConstants.UF_UI_SEL_FEATURE_PLANAR_FACE:UFConstants.UF_UI_SEL_FEATURE_ANY_FACE)});
-                    field.SetSelectedObjects(new TaggedObject[0]);
-                }catch(Exception ex){failure=ex;}
-            });
-            dialog.AddDialogShownHandler(delegate {
-                shown=true;
-                if(failure!=null)try{dialog.PerformCancel();}catch(Exception){/* User can still close the dialog. */}
-            });
-            dialog.AddUpdateHandler(delegate(NXOpen.BlockStyler.UIBlock changed){
-                if(!shown||failure!=null||acceptRequested||changed!=field)return 0;
-                try{
-                    var a=field.GetSelectedObjects();
-                    if(a!=null&&a.Length==1&&a[0] is Face){
-                        acceptRequested=true;
-                        // Ask NX to perform its standard OK action; NX owns callback scheduling and dismissal.
-                        dialog.PerformOK();
-                    }
-                }catch(Exception){acceptRequested=false;} // Never unwind into NX; the user can still click the normal OK button.
-                return 0;
-            });
-            dialog.AddOkHandler(delegate {
-                try{
-                    var a=field.GetSelectedObjects();
-                    if(a==null||a.Length!=1||!(a[0] is Face)){acceptRequested=false;return 1;}
-                    if(intent=="region")hit=field.PickPoint; // Displayed occurrence coordinates, while the block is alive.
-                    result=(Face)a[0];
-                }catch(Exception ex){failure=ex;}
-                return 0;
-            });
-            var response=dialog.LaunchInDialogMode(NXOpen.BlockStyler.BlockDialog.DialogMode.Edit);
-            if(failure!=null)throw new InvalidOperationException("Не удалось выбрать грань: "+help[1],failure);
-            if(response==NXOpen.BlockStyler.BlockDialog.DialogResponse.Cancel||response==NXOpen.BlockStyler.BlockDialog.DialogResponse.Back)return null;
-            if(response!=NXOpen.BlockStyler.BlockDialog.DialogResponse.Ok||result==null)
-                throw new InvalidOperationException("NX не подтвердил выбор грани: "+response+".");
-            point=hit;return result;
+        // Use the NX selection manager directly. SNAP block names depend on installed DLX templates.
+        var mask=new[]{new Selection.MaskTriple(UFConstants.UF_solid_type,0,
+            intent=="projection"?UFConstants.UF_UI_SEL_FEATURE_PLANAR_FACE:UFConstants.UF_UI_SEL_FEATURE_ANY_FACE)};
+        TaggedObject picked;Selection.Response response;
+        try{
+            CheckFaceInterrupt();
+            response=ui.SelectionManager.SelectTaggedObject(help[1]+" "+help[2]+" Esc — отмена.",help[0]+" — "+Title,
+                Selection.SelectionScope.AnyInAssembly,Selection.SelectionAction.ClearAndEnableSpecific,
+                false,false,mask,out picked,out point);
+            CheckFaceInterrupt();
+        }catch(NXException e){
+            if(e.ErrorCode==66||e.ErrorCode==UFConstants.UF_STD_ERR_USER_ABORT||e.ErrorCode==UFConstants.USER_ABORT)
+                throw new OperationCanceledException("Выбор прерван в NX.",e);
+            throw;
         }
+        if(response==Selection.Response.Cancel||response==Selection.Response.Back||
+           (response==Selection.Response.Ok&&picked==null))return null;
+        Face face=picked as Face;
+        if(face==null||(response!=Selection.Response.ObjectSelected&&response!=Selection.Response.ObjectSelectedByName&&response!=Selection.Response.Ok))
+            throw new InvalidOperationException("NX не подтвердил выбор грани: "+response+". "+help[1]);
+        if(intent=="region"&&(response!=Selection.Response.ObjectSelected||
+            Double.IsNaN(point.X)||Double.IsNaN(point.Y)||Double.IsNaN(point.Z)||
+            Double.IsInfinity(point.X)||Double.IsInfinity(point.Y)||Double.IsInfinity(point.Z)))
+            throw new InvalidOperationException("Для выбора области нужна точка. "+help[1]);
+        return face;
     }
 
     // Values defined by NX Block UI Styler (CurveCollectorDemo / selection-intent mask).
@@ -651,22 +627,47 @@ public class NX_Export_Current_View_To_DXF
             var b=new StringBuilder("\"");foreach(char c in s??""){
                 if(c=='"'||c=='\\')b.Append('\\').Append(c);else if(c<' '||c=='\u2028'||c=='\u2029')b.Append("\\u").Append(((int)c).ToString("x4",CultureInfo.InvariantCulture));else b.Append(c);}
             return b.Append('"').ToString();}
-        private void CompleteLive(Neo p,string[] q){
-            string reply;try{string value=p.action(q[2],q[3]);p.liveAccepted=q[2]=="export"&&value=="{\"accepted\":true}";reply="{\"value\":"+value+"}";}
-            catch(Exception e){reply="{\"error\":"+J(q[2]=="pickFace"?e.ToString():e.Message)+"}";}
-            if(!closing&&!done&&!leaving&&problem==null&&current==p&&web!=IntPtr.Zero)
-                Send("reply|"+p.key+"|"+q[1]+"|"+reply);
+        private string pendingFace;
+        private int faceSentAt,startedAt;
+        private string LiveReply(Neo p,string[] q){
+            string reply;
+            try{
+                string value=p.action(q[2],q[3]);
+                p.liveAccepted=q[2]=="export"&&value=="{\"accepted\":true}";
+                reply="{\"value\":"+value+"}";
+            }catch(Exception e){
+                // NX Stop ends this pick. An ordinary Cancel/Back instead returns a null choice.
+                if(q[2]=="pickFace"&&e is OperationCanceledException){answer=2;done=leaving=true;return null;}
+                reply="{\"error\":"+J(q[2]=="pickFace"?e.ToString():e.Message)+"}";
+            }
+            return "reply|"+p.key+"|"+q[1]+"|"+reply;
         }
-        private void DeliverLive(){
+        private void DeliverLive(DpiContext hostDpi){
             if(liveRequests.Count==0)return;string[] q=liveRequests.Dequeue();Neo p=current;
             if(closing||done||leaving||p==null||p.page!="live"||p.key!=q[0])return;
-            if(q[2]!="pickFace"){CompleteLive(p,q);return;}
-            // Executed by our own STA message loop, after the WebView callback and HWND procedure returned.
-            // The same controller and DOM stay alive; NX must have an enabled owner for its native selector.
-            if(nativeFaceActive)return;nativeFaceActive=true;
-            try{ParkForNX();CompleteLive(p,q);}
-            finally{nativeFaceActive=false;
-                if(!closing&&!done&&!leaving&&problem==null&&current==p&&IsWindow(window)){BlockOwner();Present();}}
+            bool pick=q[2]=="pickFace";string reply;
+            if(pick){
+                // Only the originating STA may call NX. Neither the WebView callback nor WndProc is on the stack.
+                nativeFaceActive=true;
+                try{
+                    ParkForNX();
+                    if(closing||leaving||done||problem!=null)return;
+                    if(ownerWindow!=IntPtr.Zero&&(!IsWindow(ownerWindow)||!IsWindowEnabled(ownerWindow)))
+                        throw new InvalidOperationException("Окно NX недоступно для выбора грани.");
+                    // NX owns its own DPI policy, which can differ from the WebView host's.
+                    using(hostDpi.Original())reply=LiveReply(p,q);
+                }finally{nativeFaceActive=false;}
+            }else reply=LiveReply(p,q);
+            if(closing||done||leaving||problem!=null||current!=p)return;
+            if(pick){
+                if(!ready||web==IntPtr.Zero||controller==IntPtr.Zero||!IsWindow(window))
+                    throw new InvalidOperationException("Не удалось восстановить меню после выбора грани.");
+                Present();
+                if(closing||done||leaving||problem!=null)return;
+                // Bound the time spent waiting for HTML to unlock, never the user's native selection.
+                pendingFace=q[1];faceSentAt=Environment.TickCount;
+            }
+            Send(reply);
         }
         internal static Neo SurfacePage(string note)
         {
@@ -867,7 +868,12 @@ public class NX_Export_Current_View_To_DXF
         private sealed class DpiContext : IDisposable
         {
             private IntPtr previous;
-            internal DpiContext(){try{previous=SetThreadDpiAwarenessContext((IntPtr)(-4));}catch(EntryPointNotFoundException){}}
+            internal DpiContext():this((IntPtr)(-4)){}
+            private DpiContext(IntPtr target){
+                if(target==IntPtr.Zero)return;
+                try{previous=SetThreadDpiAwarenessContext(target);}catch(EntryPointNotFoundException){}
+            }
+            internal DpiContext Original(){return new DpiContext(previous);}
             public void Dispose(){if(previous!=IntPtr.Zero)SetThreadDpiAwarenessContext(previous);}
         }
         private Neo current;
@@ -891,10 +897,13 @@ public class NX_Export_Current_View_To_DXF
                     int sw,sh;
                     if(p.page!="live"&&!hasSize&&Int32.TryParse(a[2],out sw)&&Int32.TryParse(a[3],out sh)
                         &&sw>=320&&sh>=230&&sw<=16384&&sh<=16384){wantedW=sw;wantedH=sh;hasSize=true;WindowSize.Write(sw,sh);if(quick!=null&&presented)FitSavedSize();}
-                    if(sizePending){SendSize();sizePending=false;}ready=true;KillTimer(window,(UIntPtr)23);PostMessageW(window,FocusWeb,IntPtr.Zero,IntPtr.Zero);
+                    if(sizePending){SendSize();sizePending=false;}ready=true;
+                    if(!PostMessageW(window,FocusWeb,IntPtr.Zero,IntPtr.Zero))
+                        throw new InvalidOperationException("Не удалось показать окно экспорта.");
                 }return;
             }
             if(!ready)return;
+            if(cmd=="faceReady"&&a.Length==3&&a[2]==pendingFace){pendingFace=null;return;}
             if(p.page=="live"&&cmd=="live"&&a.Length==5){
                 int request;if(Int32.TryParse(a[2],out request)&&request>0){liveRequests.Enqueue(new string[]{p.key,a[2],a[3],a[4]});PostMessageW(window,DispatchLive,IntPtr.Zero,IntPtr.Zero);}return;}
             if(p.page=="live"&&cmd=="accepted"&&p.liveAccepted){leaving=true;answer=1;PostMessageW(window,Finish,IntPtr.Zero,IntPtr.Zero);return;}
@@ -926,7 +935,7 @@ public class NX_Export_Current_View_To_DXF
         }
         private int Display(Neo model,IntPtr owner)
         {
-            using(new DpiContext())try{
+            using(var hostDpi=new DpiContext())try{
                 if(problem!=null)throw problem;
                 if(closing)throw new InvalidOperationException("Окно NX уже закрыто.");
                 bool familyChange=current!=null&&((current.page=="live")!=(model.page=="live"));
@@ -936,11 +945,12 @@ public class NX_Export_Current_View_To_DXF
                     SetWindowTextW(window,model.caption);
                     stage="обновление страницы";if(familyChange&&web!=IntPtr.Zero){domUsable=false;Check(Method<StringOp>(web,5)(web,LocalPage));}else if(domUsable)Send("page|"+model.Render(false));
                 }
-                BlockOwner();
-                SetTimer(window,(UIntPtr)23,45000,IntPtr.Zero);
+                startedAt=Environment.TickCount;pendingFace=null;
+                if(SetTimer(window,(UIntPtr)23,1000,IntPtr.Zero)==UIntPtr.Zero)
+                    throw new InvalidOperationException("Не удалось включить контроль окна экспорта.");
                 // Pump the originating NX STA. Finish is posted so a WebView callback never enters a native picker.
                 while(!done&&!closing&&problem==null){
-                    if(liveRequests.Count>0&&!dispatchingLive){dispatchingLive=true;try{DeliverLive();}finally{dispatchingLive=false;}continue;}
+                    if(liveRequests.Count>0&&!dispatchingLive){dispatchingLive=true;try{DeliverLive(hostDpi);}finally{dispatchingLive=false;}continue;}
                     Msg m;int code=GetMessageW(out m,IntPtr.Zero,0,0);
                     if(code==-1)throw new InvalidOperationException("Ошибка обработки сообщений Windows: "+Marshal.GetLastWin32Error());
                     if(code==0){PostQuitMessage(m.wParam.ToInt32());answer=2;closing=true;break;}
@@ -957,6 +967,11 @@ public class NX_Export_Current_View_To_DXF
                 if(quick!=null){ParkForNX();DropFirst();} // No old surface buttons during a pending Settings page.
                 return answer;
             }catch(Exception ex){ParkForNX();Unavailable=ex.Message;throw new InvalidOperationException("HTML-интерфейс WebView2: "+ex.Message,ex);}
+            finally{
+                if(window!=IntPtr.Zero)KillTimer(window,(UIntPtr)23);
+                pendingFace=null;
+                if(closing||problem!=null||answer==2)ReleaseOwner();
+            }
         }
         private void OpenHost(IntPtr owner)
         {
@@ -979,12 +994,22 @@ public class NX_Export_Current_View_To_DXF
             if(current.page=="surface"){
                 if(ownerWindow!=IntPtr.Zero){uint d=GetDpiForWindow(ownerWindow);if(d!=0)dpi=(int)d;}
                 // Show and synchronously paint usable controls BEFORE loader verification or Edge startup.
-                quick=new FirstPage(this);quick.Build();BlockOwner();PlaceOnScreen();SetFocus(window);UpdateWindow(window);
+                quick=new FirstPage(this);quick.Build();PlaceOnScreen();BlockOwner();SetFocus(window);UpdateWindow(window);
             }else PrepareParked();
             PostMessageW(window,StartBrowser,IntPtr.Zero,IntPtr.Zero);
         }
+        private bool OnScreen(){
+            Rect b;
+            return IsWindow(window)&&IsWindowVisible(window)&&!IsIconic(window)&&GetWindowRect(window,out b)
+                &&b.W>0&&b.H>0&&MonitorFromRect(ref b,0)!=IntPtr.Zero;
+        }
         private void BlockOwner(){
-            if(ownerWindow!=IntPtr.Zero&&!blockedOwner&&IsWindowEnabled(ownerWindow)){EnableWindow(ownerWindow,false);blockedOwner=true;}
+            if(closing||done||leaving||problem!=null)return;
+            if(!presented||!OnScreen()||!IsWindowEnabled(window))
+                throw new InvalidOperationException("Окно экспорта недоступно на экране.");
+            if(ownerWindow!=IntPtr.Zero&&!blockedOwner&&IsWindowEnabled(ownerWindow)){
+                blockedOwner=true;EnableWindow(ownerWindow,false);
+            }
         }
         private void ReleaseOwner()
         {
@@ -992,13 +1017,13 @@ public class NX_Export_Current_View_To_DXF
         }
         private void ParkForNX()
         {
-            using(new DpiContext()){
+            using(new DpiContext())try{
                 if(window!=IntPtr.Zero&&IsWindow(window)&&presented){
-                    GetWindowRect(window,out position);hasPosition=true;presented=false;
-                    frame.Show(false);ShowWindow(window,0);
+                    Rect b;
+                    if(!IsIconic(window)&&GetWindowRect(window,out b)&&b.W>0&&b.H>0){position=b;hasPosition=true;}
+                    presented=false;frame.Show(false);ShowWindow(window,0);
                 }
-                ReleaseOwner();
-            }
+            }finally{ReleaseOwner();}
         }
         private void ReleaseHost()
         {
@@ -1021,6 +1046,10 @@ public class NX_Export_Current_View_To_DXF
             IntPtr monitor=hasAnchor?MonitorFromRect(ref b,2):MonitorFromWindow(ownerWindow,2);
             Rect area=Work(monitor),a=b;
             if(!hasAnchor&&(ownerWindow==IntPtr.Zero||!GetWindowRect(ownerWindow,out a)))a=area;
+            return FitToWorkArea(area,a,hasAnchor,wantedW,wantedH,dpi);
+        }
+        internal static Rect FitToWorkArea(Rect area,Rect a,bool hasAnchor,int wantedW,int wantedH,int dpi)
+        {
             int w=Math.Min(Math.Max(1,area.W-8),Px(wantedW,dpi)),h=Math.Min(Math.Max(1,area.H-8),Px(wantedH,dpi));
             int x=Math.Max(area.left,Math.Min(area.right-w,hasAnchor?a.left:a.left+(a.W-w)/2));
             int y=Math.Max(area.top,Math.Min(area.bottom-h,hasAnchor?a.top:a.top+(a.H-h)/2));
@@ -1032,8 +1061,11 @@ public class NX_Export_Current_View_To_DXF
             // without activating it, and bring it to NX only after the populated DOM acknowledges a frame.
             if(!hasPosition&&ownerWindow!=IntPtr.Zero){uint d=GetDpiForWindow(ownerWindow);if(d!=0)dpi=(int)d;}
             Rect b=Bounds(hasPosition,position);
-            placing=true;try{SetWindowPos(window,IntPtr.Zero,GetSystemMetrics(76)-b.W-64,b.top,b.W,b.H,0x14);
-                ShowWindow(window,4);}finally{placing=false;}
+            placing=true;try{
+                if(!SetWindowPos(window,IntPtr.Zero,GetSystemMetrics(76)-b.W-64,b.top,b.W,b.H,0x14))
+                    throw new InvalidOperationException("Не удалось подготовить окно экспорта.");
+                ShowWindow(window,4);
+            }finally{placing=false;}
         }
         private void Present()
         {
@@ -1042,9 +1074,10 @@ public class NX_Export_Current_View_To_DXF
             int focused=wasKeyboard?quick.FocusedAction():0;
             // Do not destroy a native button while the mouse is held down on it.
             if(handoff&&GetKeyState(1)<0){SetTimer(window,(UIntPtr)25,35,IntPtr.Zero);return;}
-            if(!presented)PlaceOnScreen();
+            if(!presented||!OnScreen())PlaceOnScreen();
             DropFirst();SizeWeb();
             if(controller!=IntPtr.Zero)Check(Method<IntOp>(controller,12)(controller,0));
+            BlockOwner();
             if(handoff&&wasKeyboard&&focused!=0&&current.page=="surface")
                 Send("focus|"+current.key+"|"+(focused==1?"face":focused==3?"view":focused==4?"curves":"cancel"));
         }
@@ -1053,12 +1086,39 @@ public class NX_Export_Current_View_To_DXF
             SetWindowPos(window,IntPtr.Zero,box.left,box.top,box.W,box.H,0x14);
         }
         private void PlaceOnScreen(){
-                Rect b=Bounds(hasPosition,position);placing=true;
-                try{
-                    SetWindowPos(window,IntPtr.Zero,b.left,b.top,b.W,b.H,0x14);
-                    uint d=GetDpiForWindow(window);if(d!=0&&(int)d!=dpi){dpi=(int)d;b=Bounds(hasPosition,position);SetWindowPos(window,IntPtr.Zero,b.left,b.top,b.W,b.H,0x14);}
-                    presented=true;FitFrame();frame.Show(true);ShowWindow(window,5);SetActiveWindow(window);
-                }finally{placing=false;}
+            placing=true;
+            try{
+                if(IsIconic(window))ShowWindow(window,9);
+                // A monitor may have gone away while NX owned selection. Retry centred on NX once.
+                for(int attempt=0;attempt<2;attempt++){
+                    bool anchor=attempt==0&&hasPosition;
+                    Rect b=Bounds(anchor,position);
+                    if(!SetWindowPos(window,IntPtr.Zero,b.left,b.top,b.W,b.H,0x14))continue;
+                    uint d=GetDpiForWindow(window);
+                    if(d!=0&&(int)d!=dpi){
+                        dpi=(int)d;b=Bounds(anchor,position);
+                        if(!SetWindowPos(window,IntPtr.Zero,b.left,b.top,b.W,b.H,0x14))continue;
+                    }
+                    ShowWindow(window,5);
+                    if(!OnScreen())continue;
+                    presented=true;FitFrame();frame.Show(true);SetActiveWindow(window);return;
+                }
+                throw new InvalidOperationException("Не удалось разместить меню на доступном мониторе.");
+            }finally{placing=false;}
+        }
+        private void CheckPanel(){
+            if(done||closing||nativeFaceActive||placing||problem!=null)return;
+            if(leaving){done=true;return;} // Also recover if the posted Finish message was lost.
+            if(!ready||!presented){
+                if(unchecked(Environment.TickCount-startedAt)>=45000)
+                    throw new TimeoutException("Панель не загрузилась за 45 секунд. Этап: "+stage+". Проверьте Microsoft Edge WebView2 Runtime.");
+                return;
+            }
+            if(pendingFace!=null&&unchecked(Environment.TickCount-faceSentAt)>=10000)
+                throw new TimeoutException("Меню не ответило после выбора грани. Экспорт отменён.");
+            if(!OnScreen()&&(!manualSize||GetKeyState(1)>=0)){
+                manualSize=false;ReleaseOwner();hasPosition=false;PlaceOnScreen();BlockOwner();
+            }
         }
         private bool fitting,sizeTimerPending;private void FitFrame()
         {
@@ -1101,7 +1161,7 @@ public class NX_Export_Current_View_To_DXF
                 // Keep the full client area for HTML while retaining native WS_THICKFRAME resizing.
                 if(msg==0x83){SetWindowLongPtrW(hwnd,0,IntPtr.Zero);return (IntPtr)1;}
                 if(msg==0x110){window=hwnd;return IntPtr.Zero;}
-                if(msg==2){closing=true;done=true;DropFirst();KillTimer(hwnd,(UIntPtr)23);Shutdown();frame.Dispose();window=IntPtr.Zero;return IntPtr.Zero;}
+                if(msg==2){closing=true;done=true;ReleaseOwner();DropFirst();KillTimer(hwnd,(UIntPtr)23);Shutdown();frame.Dispose();window=IntPtr.Zero;return IntPtr.Zero;}
                 if(closing||window==IntPtr.Zero)return IntPtr.Zero;
                 if(msg==DispatchLive)return (IntPtr)1; // Wake the outer NX STA loop; never enter a picker here.
                 if(msg==StartBrowser){Start();return (IntPtr)1;}
@@ -1131,12 +1191,15 @@ public class NX_Export_Current_View_To_DXF
                 if(msg==0x113&&w.ToInt64()==24){KillTimer(hwnd,(UIntPtr)24);sizeTimerPending=false;FitFrame();return (IntPtr)1;}
                 if(msg==0x2e0&&presented&&!placing){dpi=(int)(w.ToInt64()&65535);Rect b=(Rect)Marshal.PtrToStructure(l,typeof(Rect));
                     b=Bounds(true,b);placing=true;try{SetWindowPos(hwnd,IntPtr.Zero,b.left,b.top,b.W,b.H,0x14);FitFrame();}finally{placing=false;}return (IntPtr)1;}
-                if(msg==0x113&&w.ToInt64()==23&&!ready){Failed(new TimeoutException("Панель не загрузилась за 45 секунд. Этап: "+stage+". Проверьте Microsoft Edge WebView2 Runtime."));return (IntPtr)1;}
+                if(msg==0x113&&w.ToInt64()==23){CheckPanel();return (IntPtr)1;}
+                if(msg==0x7e&&presented&&!nativeFaceActive&&!placing&&!manualSize){FitSavedSize();return IntPtr.Zero;}
                 if(msg==FocusWeb){Present();return (IntPtr)1;}
                 if(msg==Drag&&presented&&ready&&!leaving){PixelPoint pt;if(GetCursorPos(out pt)){
                     ReleaseCapture();SendMessageW(hwnd,0x112,(IntPtr)(w==IntPtr.Zero?0xf012:0xf000+w.ToInt32()),(IntPtr)((pt.X&65535)|((pt.Y&65535)<<16)));}return (IntPtr)1;}
                 if(msg==Finish||msg==Fail||msg==0x10||(msg==0x111&&(w.ToInt64()&65535)==2)){
-                    if(msg!=Finish)answer=2;leaving=true;done=true;return (IntPtr)1;}
+                    if(msg!=Finish)answer=2;leaving=true;done=true;
+                    if(answer==2)ReleaseOwner();
+                    return (IntPtr)1;}
             }catch(Exception e){Failed(e);}return IntPtr.Zero;
         }
         private void Failed(Exception e){if(closing||window==IntPtr.Zero)return;if(problem==null){problem=e;Unavailable=e.Message;}PostMessageW(window,Fail,IntPtr.Zero,IntPtr.Zero);}
@@ -1450,7 +1513,7 @@ public class NX_Export_Current_View_To_DXF
             }
         }
 
-        [StructLayout(LayoutKind.Sequential)] private struct Rect {internal int left,top,right,bottom; internal int W{get{return right-left;}} internal int H{get{return bottom-top;}}}
+        [StructLayout(LayoutKind.Sequential)] internal struct Rect {internal int left,top,right,bottom; internal int W{get{return right-left;}} internal int H{get{return bottom-top;}}}
         [StructLayout(LayoutKind.Sequential)] private struct PixelPoint {internal int X,Y;}
         [StructLayout(LayoutKind.Sequential)] private struct BitmapHeader
         {
@@ -1472,6 +1535,7 @@ public class NX_Export_Current_View_To_DXF
         [DllImport("user32.dll",ExactSpelling=true)]private static extern bool EnableWindow(IntPtr hwnd,bool enable);
         [DllImport("user32.dll",ExactSpelling=true)]private static extern bool IsWindowEnabled(IntPtr hwnd);
         [DllImport("user32.dll",ExactSpelling=true)]private static extern bool IsWindow(IntPtr hwnd);
+        [DllImport("user32.dll",ExactSpelling=true)]private static extern bool IsIconic(IntPtr hwnd);
         [DllImport("user32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern bool SetWindowTextW(IntPtr hwnd,string title);
         [DllImport("user32.dll",ExactSpelling=true)]private static extern IntPtr SetWindowLongPtrW(IntPtr hwnd,int index,IntPtr value);
         [DllImport("user32.dll",ExactSpelling=true)]private static extern bool GetWindowRect(IntPtr hwnd,out Rect rect);
@@ -1893,8 +1957,9 @@ html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;he
     if(!loaded||busy||exporting||s.screen!=='menu')return;
     const plane=intent==='projection',draft=s.pick;if(!plane&&(!draft||!acceptsSurface()||s.rule!==intent))return;
     const stage=s.stage;busy=true;s.list=null;paint();
+    const task=req('pickFace',intent),requestId=sequence;
     try{
-      const choice=await req('pickFace',intent);
+      const choice=await task;
       if(choice===null){s.notes[stage]=plane?(s.method==='face'&&s.face?'Выбор отменён. Прежняя грань сохранена.':'Выбор грани отменён.'):'Выбор грани отменён. Набор кривых не изменён.';say(s.notes[stage]);return;}
       if(!plane){if(s.pick===draft&&s.rule===intent){toggleGroup(choice);clearNotes();say('Выбрано: '+s.draft.size);}return;}
       if(!Number.isSafeInteger(choice.id)||choice.id<1||!Array.isArray(choice.matrix)||choice.matrix.length!==9||!choice.matrix.every(Number.isFinite))
@@ -1903,7 +1968,7 @@ html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;he
       locked=choice.matrix.slice();viewport.set(locked);modelOnly=false;viewHint='Вид по нормали к грани';clearNotes();
       if(expanded)expandModel(false,false);jump(2);say('Грань выбрана в NX. Выберите состав контура.');
     }catch(e){lastError=e.message;s.notes[stage]=e.message;say(e.message);}
-    finally{busy=false;paint();}
+    finally{busy=false;paint();send('faceReady|'+requestId);}
   }
   function flat(){return !!(secondOK()&&!s.pick&&!modelOnly);}
   async function pickActual(hit){

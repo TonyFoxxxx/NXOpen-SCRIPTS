@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-22 — DXF export V1.21
+
+Face picking now uses the NX selection manager without loading `Select Object.dlx`. After a pick or cancellation, the journal checks that the menu is on screen and responds. If the panel cannot be restored, the journal releases its lock on NX and cancels the export. [Guide](docs/en/export-dxf.md#latest-release).
+
 ## 2026-12-22 — PATTERN_CURVE V1.11
 
 When you reopen PATTERN_CURVE in the same NX session, the settings panels and report can reuse WebView2. The journal reads the current CAM operation and its boundaries again. Previous selections are cleared. [Guide](docs/en/pattern-curve.md#latest-release).

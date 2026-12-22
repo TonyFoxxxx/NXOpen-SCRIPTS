@@ -208,11 +208,11 @@
       "id": "NX_Export_Current_View_To_DXF",
       "name": "Экспорт текущего вида DXF",
       "file": "NX_Export_Current_View_To_DXF.cs",
-      "version": "V1.20",
+      "version": "V1.21",
       "path": "scripts/NX_Export_Current_View_To_DXF.cs",
-      "sha256": "1eae193f4f98f5e15641e93764a4da5b5aa2d88830522b8687262a96bbc9d49c",
+      "sha256": "883ff04ad5f69e98b0da210004eaf7ef27e24dfc8e0447cdca181a6387a0fe04",
       "description": "Выбор грани на модели NX, кривых или текущего вида. Проекция 1:1, видимые рёбра или внешний контур; DXF от R12 до 2018.",
-      "release_date": "2026-12-09"
+      "release_date": "2026-12-22"
     },
     {
       "id": "NX_Rename_Assemblies",

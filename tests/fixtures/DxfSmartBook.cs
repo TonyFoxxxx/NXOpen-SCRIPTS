@@ -29,6 +29,18 @@ public partial class Journal
     [DllImport("user32.dll")]static extern bool IsWindowEnabled(IntPtr h);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern IntPtr CreateWindowExW(uint ex,string cls,string title,uint style,int x,int y,int w,int h,IntPtr parent,IntPtr menu,IntPtr module,IntPtr param);
     [DllImport("user32.dll")]static extern bool DestroyWindow(IntPtr h);
+    [DllImport("user32.dll")]static extern IntPtr MonitorFromWindow(IntPtr hwnd,uint flags);
+    static void CheckScreens(){
+        var left=new Neo.Rect{left=-1920,top=-180,right=0,bottom=860};
+        var first=new Neo.Rect{left=0,top=0,right=1366,bottom=728};
+        var old=new Neo.Rect{left=-1700,top=-80,right=-636,bottom=644};
+        var scaled=Neo.FitToWorkArea(left,old,true,1064,600,144);
+        Need(scaled.left==-1700&&scaled.top==-80&&scaled.W==1596&&scaled.H==900,"left display at 150%");
+        var moved=Neo.FitToWorkArea(first,scaled,true,1064,600,96);
+        Need(moved.left==0&&moved.top==0&&moved.W==1064&&moved.H==600,"removed display back to primary");
+        var small=Neo.FitToWorkArea(first,old,true,1064,724,192);
+        Need(small.W==1358&&small.H==720&&small.left==0&&small.top==0,"oversize at 200%");
+    }
     static bool PrivateFixtureDesktop(){var b=new StringBuilder(256);int n;return ObjectName(GetThreadDesktop(GetCurrentThreadId()),2,b,512,out n)&&b.ToString().StartsWith("NXOpenTests_",StringComparison.Ordinal);}
     static IntPtr Window(string suffix){IntPtr h=FindWindowW("#32770",Title+" — "+suffix);Need(h!=IntPtr.Zero,"missing host "+suffix);return h;}
     [DllImport("user32.dll")]static extern IntPtr GetDlgItem(IntPtr window,int id);
@@ -52,6 +64,7 @@ public partial class Journal
     }
     static int Run()
     {
+        CheckScreens();
         var formats=DxfFormat.Available();int index=0;var mode=ExportMode.VisibleEdges;
         string name="Деталь & №5";string surface=Neo.SurfacePage("").Render();
         string settings=Neo.SettingsPage("Текущий вид",0,formats,index,mode,"<img src=x onerror=alert(1)>","@TITLE@").Render();
@@ -97,26 +110,44 @@ public partial class Journal
             int submitCount=0,picks=0;int thread=System.Threading.Thread.CurrentThread.ManagedThreadId;
             IntPtr liveHost=IntPtr.Zero,owner=CreateWindowExW(0,"STATIC","DXF fixture owner",0x10000000u,10,10,120,50,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero);
             Need(owner!=IntPtr.Zero,"create test-only owner");
-            try{using(Neo.BeginRun()){
-                int result=Neo.Live(owner,delegate(string op,string data){
+            try{
+              foreach(string scenario in new[]{"normal","stop","closed","noReply"}){
+                picks=0;int result=-1;bool timedOut=false;
+                try{using(Neo.BeginRun()){
+                result=Neo.Live(owner,delegate(string op,string data){
                     Need(System.Threading.Thread.CurrentThread.ManagedThreadId==thread,"live bridge runs on the owner STA");
                     if(op=="init"){liveHost=Window("Экспорт");return "{\"name\":\"Test PRT\",\"file\":\"Test PRT.prt\",\"years\":[[\"2007\",\"AC1021\"]],\"matrix\":[1,0,0,0,1,0,0,0,1]}";}
                     if(op=="begin")return "1";
                     if(op=="chunk")return "{\"faces\":[],\"edges\":[[1,[0,0,0,1,2,3]]]}";
-                    if(op=="end")return "[]";
+                    if(op=="end"){
+                        if(scenario=="normal")Need(SetWindowPos(liveHost,IntPtr.Zero,-29000,-28000,0,0,0x15),"simulate detached screen");
+                        return "[]";
+                    }
                     if(op=="pickFace"&&data=="projection"){
                         Need(!IsWindowVisible(liveHost)&&IsWindowEnabled(owner),"host hidden and NX owner enabled throughout native selection");
-                        picks++;if(picks==1)return "null";if(picks==2)throw new InvalidOperationException("fixture pick failure");
+                        picks++;
+                        if(scenario=="stop")throw new OperationCanceledException();
+                        if(scenario=="closed"){SendMessageW(liveHost,0x10,IntPtr.Zero,IntPtr.Zero);return "null";}
+                        if(scenario=="noReply")throw new InvalidOperationException("drop receipt");
+                        if(picks==1)return "null";if(picks==2)throw new InvalidOperationException("fixture pick failure");
                         return "{\"id\":3,\"matrix\":[1,0,0,0,1,0,0,0,1]}";
                     }
                     if(op=="export"&&data.StartsWith("face;visible;3;;1,0,0,0,1,0,0,0,1;0;")){
                         Need(liveHost==Window("Экспорт")&&IsWindowVisible(liveHost)&&!IsWindowEnabled(owner),"same host restored after modal selection");
+                        Need(MonitorFromWindow(liveHost,0)!=IntPtr.Zero,"returned to a live monitor");
                         FlushWebView(liveHost);submitCount++;return "{\"accepted\":true}";}
                     throw new Exception("Unexpected live message: "+op);
                 });
-                Need(result==1&&picks==3&&submitCount==1,"cancel, exception, confirmed native face, one export");
-            }
-            Need(IsWindowEnabled(owner),"restored owner after journal exit");}finally{DestroyWindow(owner);}
+                }}catch(InvalidOperationException e){
+                    if(scenario!="noReply"||!(e.GetBaseException() is TimeoutException)||!e.Message.Contains("после выбора грани"))throw;
+                    timedOut=true;
+                }
+                if(scenario=="normal")Need(result==1&&picks==3,"cancel, exception, confirmed native face");
+                else if(scenario=="noReply")Need(timedOut&&picks==1,"lost receipt must exit instead of blocking");
+                else Need(result==2&&picks==1,"exit on "+scenario);
+                Need(submitCount==1&&IsWindowEnabled(owner),"one export and owner restored: "+scenario);
+              }
+            }finally{DestroyWindow(owner);}
             Console.WriteLine("WebView2 host and HTML bridge checks passed");
         }
         Console.WriteLine("DXF dialog checks passed");return 0;

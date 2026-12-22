@@ -46,7 +46,7 @@ class DxfDialogTests(unittest.TestCase):
     def test_native_picker_contracts(self):
         src=(ROOT/'scripts/NX_Export_Current_View_To_DXF.cs').read_text(encoding='utf-8-sig')
         cases=[('Face', '    private static string[] FaceInstructions', '    // Values defined by NX Block',
-                {'NXOpen.BlockStyler.SelectObject':'FaceBlock','NXOpen.BlockStyler.UIBlock':'Block','NXOpen.BlockStyler.BlockDialog':'PickDialog'}),
+                {}),
                ('Curve', '    [Flags] private enum CurveRuleMask', '    private static string ErrorText',
                 {'NXOpen.BlockStyler.CurveCollector':'CurveBlock','NXOpen.BlockStyler.BlockDialog':'RuleDialog'})]
         for kind,start,end,aliases in cases:
@@ -136,6 +136,9 @@ class DxfDialogTests(unittest.TestCase):
                 document.querySelector('[data-mode=visible]').click();const go=document.getElementById('go');
                 if(!go.disabled){exportedNX=true;go.click();}}
               },120);"""
+            # Only the lost-receipt case suppresses the HTML acknowledgement. Keep the real host timeout.
+            core = core.replace("send('faceReady|'+requestId);",
+                                "if(!lastError.includes('drop receipt'))send('faceReady|'+requestId);")
             core = core.replace('setTimeout(boot,80);',
                                 'setTimeout(boot,80);' + live_probe)
             (wd / 'Core.cs').write_text(core, encoding='utf-8')

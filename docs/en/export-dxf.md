@@ -6,7 +6,7 @@ Script: [NX_Export_Current_View_To_DXF.cs](../../scripts/NX_Export_Current_View_
 
 ## Latest release
 
-**V1.20 · 2026-12-09.** The NX picker now tells you where to click: on a planar face for the projection, or inside the required area for a region boundary. Each surface rule has its own instructions. The main window, report and confirmation pages now meet their rounded outline without an inset strip. Dragging any edge or corner still resizes the window.
+**V1.21 · 2026-12-22.** Face picking now uses the NX selection manager without loading `Select Object.dlx`. After a pick or cancellation, the journal checks that the menu is on screen and responds. If the panel cannot be restored, the journal releases its lock on NX and cancels the export.
 
 Requires the **Microsoft Edge WebView2 Runtime for x64** ([Microsoft installer](https://developer.microsoft.com/microsoft-edge/webview2/)). The journal works offline. HTML and styles are embedded in C#; it creates no HTML file and opens no external browser. On first use it installs the bundled Microsoft loader in a permanent per-user directory; WebView2 maintains its own profile. Both are under `%LOCALAPPDATA%\NXOpen-Scripts\DXF`. Only the export result belongs in the project directory. If the Runtime is unavailable, NX reports the cause without starting the export.
 
@@ -30,7 +30,9 @@ All modes use orthographic projection at 1:1 in part units. Nesting is classifie
 
 **Curve selection.** The toolbar over the model has Single, Tangent and Connected shortcuts. Its full list contains Single Curve, Connected Curves, Tangent Curves, Feature Curves, Face Edges, Outer Edges of Faces, Rib Top Face Edges, Sheet Edges, Body Edges, Region Boundary Curves and Tangent Edges of the Same Convexity. For a tangent chain, click one curve or edge: NX follows it in both directions using the part tolerances. The same-convexity option requires a body edge. You can change the rule while picking. Reopen a set with «Изменить выбор в NX…»; cancelling preserves it. A face or current-view export never consumes that curve set. For Face Edges, Outer Edges of Faces, Body Edges and the other face-based rules, click **«Указать грань в NX…»**. You can pick successive faces; picking a group whose members are already selected removes it. For Region Boundary, click inside the region on the NX face, or pick a sketch curve in the preview. Single or tangent edges and curves are still picked in the preview.
 
-Read the instructions in the NX picker itself: the first line names the target and the following lines explain where to click and which edges will be added. Click the model. Escape keeps the previous selection; if NX is waiting for confirmation, press OK.
+The NX picker title starts with the action. The NX status line explains where to click and what the rule selects. For Region Boundary, click **inside** the region: selection by name supplies no pick point. Escape or Back keeps the previous choice. A Stop request reported by NX ends this run without exporting.
+
+The menu hides while you select geometry in NX. There is no time limit on selecting a face. Once NX returns control, the journal positions the menu on an available monitor and waits up to 10 seconds for WebView2 to confirm it can accept input. This check cannot interrupt a native NX call that has not returned.
 
 ## Choosing a DXF revision
 
@@ -49,3 +51,5 @@ The journal does not write diagnostic files of its own. The native NX translator
 ## Checking the export in Designcenter 2606
 
 Use a saved test part with a sloped face, an offset hole and a known dimension. Compare F8 in the preview and NX (side, up and right), with and without a planar face. Rotate once more before a current-view export; pan and zoom without changing its dimensions. Compare the resulting DXF with NX at 1:1; inspect both R12 and 2007 when offered. Check separate component instances, open curves, Face Edges vs Outer Edges of Faces, holes vs exterior contours, and cancellation of a replacement. Reopen the menu at 100% and 150% Windows display scaling. The menu runs in WebView2; its mouse bindings are shown beside the model and do not implement every workstation-specific NX input mapping.
+
+Repeat face selection, then press Escape. Check that the direction, file name and revision are unchanged. Move the menu to a second display, change the Windows display layout during selection, then cancel. Verify that the menu is visible and that NX accepts input when you close it.
