@@ -21,6 +21,7 @@ class PatternCurvePanelTests(unittest.TestCase):
         probe = (ROOT / 'tests/fixtures/PatternCurveWindowProbe.js').read_text(encoding='utf8')
         core = core.replace('</script></body></html>',probe.replace('"','""')+'\n</script></body></html>')
         core = core.replace('private sealed class Panel','private sealed partial class Panel')
+        core = core.replace('if(cmd=="ready"){', 'if(cmd=="ready"){RecordStart();')
         core = core.replace('string cmd=a[1];','string cmd=a[1];if(cmd=="qa"){TraceProbe(a[2]);return;}if(cmd=="qa-size"){CheckWindowSize(a[2]);return;}')
         core = core.replace('if(msg==StartBrowser){if(!done)Start();',
                             'if(msg==StartBrowser){if(nativeCase!=0)QuickCheck();else if(!done)Start();')
@@ -31,8 +32,12 @@ class PatternCurvePanelTests(unittest.TestCase):
         core = core.replace('SwitchToWeb();return (IntPtr)1;',
                             'SwitchToWeb();Send("{\\"shown\\":true}");return (IntPtr)1;')
         core = core.replace("if('paste' in next)", "if(next.shown){window.switched=true;return;}if('paste' in next)")
-        core = core.replace('let listHeight=@LIST_HEIGHT@;', 'window.testRestart=@QA_RESTART@;let listHeight=@LIST_HEIGHT@;')
-        core = core.replace('Document.Replace(', 'Document.Replace("@QA_RESTART@",Environment.GetEnvironmentVariable("PATTERN_TEST_RESTART")=="1"?"true":"false").Replace(')
+        core = core.replace('let listHeight=@LIST_HEIGHT@;', 'window.testReopen=@QA_REOPEN@;window.testRestart=@QA_RESTART@;let listHeight=@LIST_HEIGHT@;')
+        core = core.replace('Document.Replace(', 'Document.Replace("@QA_REOPEN@",reopening?"true":"false").Replace("@QA_RESTART@",Environment.GetEnvironmentVariable("PATTERN_TEST_RESTART")=="1"?"true":"false").Replace(')
+        # NXOpen.Session belongs to the installed NXOpen.dll, even for an in-memory
+        # journal. Use the on-disk fixture host for that path in every loaded copy.
+        self.assertEqual(core.count('typeof(Session).Assembly.Location'),1)
+        core = core.replace('typeof(Session).Assembly.Location','Assembly.GetEntryAssembly().Location')
         core = core.replace('Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)','Environment.CurrentDirectory')
         key = 'Software\\PatternCurveFixture-' + uuid.uuid4().hex
         core = core.replace(r'Software\NXOpen-Scripts\PATTERN_CURVE',key)
@@ -60,6 +65,11 @@ class PatternCurvePanelTests(unittest.TestCase):
                                           env=dict(os.environ,PATTERN_TEST_RESTART=restart),errors='replace',timeout=55)
                     self.assertEqual(proc.returncode,0,proc.stdout+'\n'+proc.stderr)
                     self.assertIn('PATTERN WINDOW PASSED',proc.stdout)
+                    for mode in ('cold','report','warm','recovery'):
+                        self.assertIn('WebView2 '+mode+' ',proc.stdout)
+                    for line in proc.stdout.splitlines():
+                        if line.startswith('WebView2 '):
+                            print(line,flush=True)
             finally:
                 try:
                     winreg.DeleteKey(winreg.HKEY_CURRENT_USER,key)

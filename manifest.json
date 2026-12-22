@@ -98,10 +98,10 @@
       "id": "PATTERN_CURVE",
       "name": "PATTERN_CURVE",
       "file": "PATTERN_CURVE.cs",
-      "version": "V1.10",
+      "version": "V1.11",
       "path": "scripts/PATTERN_CURVE.cs",
-      "sha256": "22c724b05499db21ca80c4bc3724b6c02cb301098f4563a21311830478ea3525",
-      "description": "Быстрый выбор режима при открытии. Добавление и замена контуров в Part и Blank, массив в одной CAM-операции.",
+      "sha256": "6b59384272f4239d3a0ded817fd5db83bcb9c83c129167b3799d12e871d5e963",
+      "description": "Повторное использование WebView2 в сеансе NX. Добавление и замена контуров в Part и Blank, массив в одной CAM-операции.",
       "release_date": "2026-12-22"
     },
     {

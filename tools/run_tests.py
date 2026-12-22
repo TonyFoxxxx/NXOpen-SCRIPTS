@@ -3,6 +3,7 @@ import argparse
 from datetime import datetime, timezone
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess
 import sys
@@ -75,6 +76,11 @@ def main():
         log.write(("Exit code %d\n" % code).encode())
     if code:
         sys.stderr.buffer.write(path.read_bytes()[-12000:])
+    elif args.hosted_webview:
+        # Surface numeric benchmark samples only. Keep the full test log local.
+        for line in path.read_bytes().splitlines():
+            if re.fullmatch(rb"WebView2 (cold|warm|report|recovery|idle) [0-9]{1,10} (ms|KiB)", line):
+                print(line.decode("ascii"))
     return code if 0 <= code <= 255 else 1
 
 
