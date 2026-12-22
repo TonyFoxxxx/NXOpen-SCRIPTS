@@ -103,7 +103,7 @@
     send('qa-size','menu');
     await waitFor(()=>innerWidth===398 && innerHeight===261);
     checkLauncher();
-    send('qa','menu');click('enter-curves');await waitFor(()=>!busy && s.page==='curves');
+    send('qa','menu');click('enter-curves');await waitFor(()=>window.switched && !busy && s.page==='curves');
     await directCurves();
     send('qa-size','curves');await points();
     click('curve-direct');click('curve-array');

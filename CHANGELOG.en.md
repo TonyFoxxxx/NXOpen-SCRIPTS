@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-22 — PATTERN_CURVE V1.10
+
+The **Что добавить?** menu now opens before WebView2 finishes loading. Choose a mode immediately. The journal starts reading the CAM operation and opens the selected panel as soon as it is ready. Double-clicking opens the panel only once. [Guide](docs/en/pattern-curve.md#latest-release).
+
 ## 2026-12-21 — NX_Spiral_Pocket V1.15
 
 **SPIRAL_POCKET** fits tangent arcs to the cutting spiral in circular pockets. Posts that preserve G2/G3 can produce much smaller NC files. Fixed a check that rejected **Intol** or **Outtol** values other than 0.001 mm, including 0.030 mm. Clear the selection, run the updated journal once, choose **Да** (Yes), restart NX and run **Generate**. [Guide](docs/en/spiral-pocket.md#latest-release).

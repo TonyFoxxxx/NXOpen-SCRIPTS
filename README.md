@@ -22,7 +22,7 @@
 | [PlanarCHIK.cs](scripts/PlanarCHIK.cs) | V1.01 | Tool Position On для границ выбранных PLANAR_MILL и единый припуск Stock по запросу. | [Все функции](docs/planarchik.md) |
 | [NX_Planar_Add_Curves.cs](scripts/NX_Planar_Add_Curves.cs) | V1.12 | По одной границе на кривую в Part и/или Blank, ON/TANTO, плоскость со смещением и живая палитра подсветки. | [Все функции](docs/planar-add-curves.md) |
 | [NX_Spiral_Pocket.cs](scripts/NX_Spiral_Pocket.cs) | V1.15 | Спираль из сопряжённых дуг в круглых карманах с учётом Intol и Outtol. Тест для NX 2606. Нужна лицензия NX Open Author. | [Все функции](docs/spiral-pocket.md) |
-| [PATTERN_CURVE.cs](scripts/PATTERN_CURVE.cs) | V1.09 | Добавление и замена контуров из кривых в Part и Blank, создание массива в одной CAM-операции. | [Все функции](docs/pattern-curve.md) |
+| [PATTERN_CURVE.cs](scripts/PATTERN_CURVE.cs) | V1.10 | Добавление и замена контуров из кривых в Part и Blank, создание массива в одной CAM-операции. | [Все функции](docs/pattern-curve.md) |
 | [NX_PlanarMill_Select_Curves.cs](scripts/NX_PlanarMill_Select_Curves.cs) | V1.25 | Оси гравировки и точки D/2 для выбранной или новой PLANAR_MILL. | [Все функции](docs/planar-mill-curves.md) |
 | [NX_Engraving_Operation_Diagnostic.cs](scripts/NX_Engraving_Operation_Diagnostic.cs) | V1.01 | Снимок параметров операции гравировки, отчёт и JSON для диагностики. | [Все функции](docs/engraving-operation-diagnostic.md) |
 | [NX_GOST_Smooth_Text.cs](scripts/NX_GOST_Smooth_Text.cs) | V1.01 | Создание однолинейного текста ГОСТ А из линий и гладких сплайнов по внешнему FON. | [Все функции](docs/gost-smooth-text.md) |
@@ -41,7 +41,11 @@
 
 По ссылке **«Все функции»** доступны возможности скрипта, порядок запуска, настройки, создаваемые файлы и ограничения. Изменения между версиями перечислены в [CHANGELOG.md](CHANGELOG.md).
 
-### Последнее обновление — NX_Spiral_Pocket V1.15 · 21.12.2026
+### Последнее обновление — PATTERN_CURVE V1.10 · 22.12.2026
+
+Меню **«Что добавить?»** открывается до завершения загрузки WebView2. Можно сразу выбрать режим. Журнал начнёт читать данные CAM и покажет выбранный раздел, как только он будет готов. Двойной щелчок открывает раздел один раз. [Руководство](docs/pattern-curve.md#изменения-последней-версии).
+
+### Также опубликовано — NX_Spiral_Pocket V1.15 · 21.12.2026
 
 В круглых карманах **SPIRAL_POCKET** строит рабочую спираль сопряжёнными дугами. Если пост сохраняет G2/G3, объём УП уменьшается. Исправлена проверка **Intol** и **Outtol**, из-за которой расчёт прерывался при значениях, отличных от 0,001 мм, в том числе при 0,030 мм. Снимите выделение, один раз запустите обновлённый журнал, выберите **«Да»**, перезапустите NX и выполните **Generate**. [Руководство](docs/spiral-pocket.md#изменения-последней-версии).
 

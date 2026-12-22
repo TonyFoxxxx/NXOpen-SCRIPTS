@@ -22,6 +22,15 @@ class PatternCurvePanelTests(unittest.TestCase):
         core = core.replace('</script></body></html>',probe.replace('"','""')+'\n</script></body></html>')
         core = core.replace('private sealed class Panel','private sealed partial class Panel')
         core = core.replace('string cmd=a[1];','string cmd=a[1];if(cmd=="qa"){TraceProbe(a[2]);return;}if(cmd=="qa-size"){CheckWindowSize(a[2]);return;}')
+        core = core.replace('if(msg==StartBrowser){if(!done)Start();',
+                            'if(msg==StartBrowser){if(nativeCase!=0)QuickCheck();else if(!done)Start();')
+        core = core.replace('quick.Prepared=true;SendFirstPage();return;',
+                            'quick.Prepared=true;SendFirstPage();if(nativeCase!=0)done=true;return;')
+        core = core.replace('if(cmd=="opened"&&quick.Sent)',
+                            'if(cmd=="enter"){Choose(a[2]=="curves"?1:2);return;}if(cmd=="opened"&&quick.Sent)')
+        core = core.replace('SwitchToWeb();return (IntPtr)1;',
+                            'SwitchToWeb();Send("{\\"shown\\":true}");return (IntPtr)1;')
+        core = core.replace("if('paste' in next)", "if(next.shown){window.switched=true;return;}if('paste' in next)")
         core = core.replace('let listHeight=@LIST_HEIGHT@;', 'window.testRestart=@QA_RESTART@;let listHeight=@LIST_HEIGHT@;')
         core = core.replace('Document.Replace(', 'Document.Replace("@QA_RESTART@",Environment.GetEnvironmentVariable("PATTERN_TEST_RESTART")=="1"?"true":"false").Replace(')
         core = core.replace('Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)','Environment.CurrentDirectory')
@@ -36,6 +45,10 @@ class PatternCurvePanelTests(unittest.TestCase):
             subprocess.run([str(csc),'/nologo','/codepage:65001','/out:Panel.exe',str(wd/'Core.cs'),
                             str(ROOT/'tests/fixtures/PatternCurveWindow.cs'),str(ROOT/'tests/fixtures/ManagedTestHost.cs')],
                            cwd=wd,check=True,timeout=35)
+            trial = subprocess.run([str(wd/'Panel.exe')],cwd=wd,capture_output=True,text=True,encoding='utf8',
+                                   env=dict(os.environ,PATTERN_NATIVE_TEST='1'),errors='replace',timeout=15)
+            self.assertEqual(trial.returncode,0,trial.stdout+'\n'+trial.stderr)
+            self.assertIn('NATIVE MENU PASSED',trial.stdout)
             if os.environ.get('NX_PATTERN_HOSTED_WEBVIEW') != '1':
                 return
             self.assertEqual(os.environ.get('RUNNER_ENVIRONMENT'),'github-hosted')

@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 // The Windows runner supplies the real WebView2. Only the CAM selections are supplied by the fixture.
 public partial class PATTERN_CURVE
 {
-    private const string SCRIPT_VERSION="V1.09";
+    private const string SCRIPT_VERSION="V1.10";
     private const string Title="PATTERN_CURVE — " + SCRIPT_VERSION + " — WebView2 fixture";
     private sealed class Session { }
     private static IntPtr owner;
@@ -13,6 +13,28 @@ public partial class PATTERN_CURVE
     {
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
         private delegate int SetZoom(IntPtr self,double zoom);
+        internal void QuickCheck()
+        {
+            if(quick==null||quick.Bar==0||!presented||!NativeVisible(window)||NativeEnabled(owner)||
+               ready||web!=IntPtr.Zero||controller!=IntPtr.Zero)
+                throw new InvalidOperationException("Menu must be painted and interactive before WebView2");
+            if(nativeCase==3){
+                PostMessageW(window,0x100,(IntPtr)27,IntPtr.Zero);return;
+            }
+            if(nativeCase==4){
+                PostMessageW(window,0x100,(IntPtr)40,IntPtr.Zero);
+                PostMessageW(window,0x100,(IntPtr)40,IntPtr.Zero);
+                PostMessageW(window,0x100,(IntPtr)13,IntPtr.Zero);return;
+            }
+            Rect r;GetClientRect(window,out r);
+            int y=r.H/2+(nativeCase==2?Px(78,dpi):0);
+            IntPtr point=(IntPtr)(r.W/2+y*65536);
+            for(int i=0;i<2;i++){
+                SendMessageW(window,0x201,(IntPtr)1,point);
+                SendMessageW(window,0x202,IntPtr.Zero,point);
+            }
+            if(requests.Count!=1)throw new Exception("An early double click must queue exactly one action");
+        }
         internal void CheckWindowSize(string page)
         {
             if(sizePage=="menu" && (page=="menu-2x" || page=="menu-min")){
@@ -96,6 +118,7 @@ public partial class PATTERN_CURVE
     [DllImport("user32.dll")]private static extern bool DestroyWindow(IntPtr hwnd);
     private static readonly string[] Expected={"menu","curves","boundaries","report"};
     private static int steps;
+    private static int nativeCase;
     private static void TraceProbe(string value){
         if(steps>=Expected.Length||Expected[steps]!=value)throw new InvalidOperationException("Browser check: "+value+" at "+steps);
         Console.WriteLine("PASS "+value);++steps;
@@ -106,6 +129,17 @@ public partial class PATTERN_CURVE
         if(owner==IntPtr.Zero)throw new InvalidOperationException("No fixture owner");
         try{
             using(var browser=new BrowserSession()){
+                if(Environment.GetEnvironmentVariable("PATTERN_NATIVE_TEST")=="1"){
+                    foreach(int i in new[]{1,2,3,4}){
+                        nativeCase=i;
+                        var early=new Workflow();
+                        new Panel(early,browser).Show(owner);
+                        string expected=i==3?"menu":i==1?"curves":"boundaries";
+                        if(!NativeEnabled(owner)||early.Page!=expected||FindWindowW(null,Title)!=IntPtr.Zero)
+                            throw new Exception("Early action "+i+" owner or route failed: "+early.Page);
+                    }
+                    Console.WriteLine("NATIVE MENU PASSED");return 0;
+                }
                 var flow=new Workflow();new Panel(flow,browser).Show(owner);
                 if(!picked||!directChecked||!replaced||!applied||flow.Result==null||!NativeEnabled(owner)||FindWindowW(null,Title)!=IntPtr.Zero)throw new InvalidOperationException("Setup did not finish cleanly");
                 var report=new Workflow{Page="report",Result=flow.Result};new Panel(report,browser).Show(owner);

@@ -4,7 +4,9 @@
 
 ## Latest release
 
-**V1.09 · 2026-12-20.** In **Кривые с модели** (model curves), the counts next to **Part Boundaries** and **Blank Boundaries** show how many contours the selected operation already has. They update when you switch operations so you can decide whether to replace existing contours.
+**V1.10 · 2026-12-22.** The **Что добавить?** menu now opens before WebView2 finishes loading. Choose a mode immediately. The journal starts reading the CAM operation and opens the selected panel as soon as it is ready. Double-clicking opens the panel only once.
+
+Use the mouse or the arrow keys and **Enter** to choose a mode. **Esc** closes the menu, including during startup. When you see **Открываю раздел…**, your choice has been accepted. The menu remembers its size. The `--curves` and `--boundaries` shortcuts still skip the menu. NX compiles the C# journal before showing the menu.
 
 ## Launch
 
@@ -43,4 +45,4 @@ The journal accepts work-part curves, including sketch segments. It reads bounda
 
 After applying, the journal reopens the editor and checks curve membership, Open/Closed, ON/TANTO and the selected manual plane. When appending, a matching source contour counts as already assigned. If NX rejects a boundary or loses a contour that should have been kept, the journal rolls back the run and checks the result. One **Ctrl+Z** undoes the entire addition or replacement.
 
-The interface requires the x64 Microsoft Edge WebView2 Runtime. The HTML and report are served from memory. The journal uses the NX-supplied loader when available and otherwise the verified loader shared with Export DXF. The WebView2 profile is shared with Export DXF. The launcher, setup panel and report remember their own sizes.
+The settings panels and report require the x64 Microsoft Edge WebView2 Runtime. The HTML and report are served from memory. The journal uses the NX-supplied loader when available and otherwise the verified loader shared with Export DXF. The WebView2 profile is shared with Export DXF. The launcher, setup panel and report remember their own sizes.
