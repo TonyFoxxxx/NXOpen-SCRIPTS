@@ -108,11 +108,11 @@
       "id": "REST_BOUNDARY",
       "name": "REST_BOUNDARY",
       "file": "REST_BOUNDARY.cs",
-      "version": "V1",
+      "version": "V1.01",
       "path": "scripts/REST_BOUNDARY.cs",
-      "sha256": "f7228787c464301835bc5405ba6988577d3d6b200895c6af5e1d826ae1d6372b",
-      "description": "Замкнутые контуры по остатку между IPW и Part. Выбор областей, расширение наружу и плоскость Z для доработки.",
-      "release_date": "2026-12-23"
+      "sha256": "0daef969c34c6f9712aebfa664c3326bf22601b797345e8df3d827163df2cc15",
+      "description": "Границы остатка по IPW и Part. Выбор участков, расширение и сглаживание замкнутым сплайном. Уточнённый поиск на больших деталях.",
+      "release_date": "2026-12-24"
     },
     {
       "id": "NX_PlanarMill_Select_Curves",

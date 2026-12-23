@@ -2,6 +2,11 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-24 — REST_BOUNDARY V1.01
+
+- Optional smoothing creates a closed NX spline. The search checks four points per XY cell, then joins regions across strips before filtering by area.
+- The XY step of 0.05 mm uses a 0.025 mm sample pitch. A 420 × 280 mm test plate passed at this setting. Check the [guide](docs/en/rest-boundary.md) for the smoothing fallback and limits.
+
 ## 2026-12-23 — REST_BOUNDARY V1
 
 - Compare IPW and Part along the Z axis of the operation MCS or the current WCS. Set the stock threshold, XY grid step and minimum area.

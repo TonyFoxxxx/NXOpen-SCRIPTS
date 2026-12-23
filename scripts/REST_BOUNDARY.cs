@@ -1,5 +1,5 @@
 // REST_BOUNDARY — плоские границы по остатку материала в Siemens Designcenter NX 2606.
-// SCRIPT_VERSION: V1
+// SCRIPT_VERSION: V1.01
 // Рабочее имя REST_BOUNDARY.cs. Windows x64, NX Manufacturing.
 // Выделить одну операцию в навигаторе. Координаты и размеры в диалоге в мм.
 // Для трёхосевой обработки вдоль +Z выбранной системы. Сравниваются верхние поверхности.
@@ -19,7 +19,7 @@ using Operation = NXOpen.CAM.Operation;
 
 public class REST_BOUNDARY
 {
-    internal const string SCRIPT_VERSION = "V1";
+    internal const string SCRIPT_VERSION = "V1.01";
     internal static readonly string Title = "REST_BOUNDARY — " + SCRIPT_VERSION + " — by @Tony_Foxxx (TG)";
     public static int GetUnloadOption(string dummy) { return (int)Session.LibraryUnloadOption.Immediately; }
 
@@ -76,7 +76,7 @@ public class REST_BOUNDARY
                     result=Engine.Analyze(mesh,cfg);
                 }catch(ArgumentException ex){Dialog.Info(owner,"Параметры",ex.Message,true);continue;}
                 if(result.Areas.Count==0) {
-                    Dialog.Info(owner,"Расчёт","При пороге "+F(cfg.Threshold)+" мм не найдено подходящих участков.\nШаг "+F(result.Grid.H)+" мм. Проверьте порог, шаг и минимальную площадь.",false);
+                    Dialog.Info(owner,"Расчёт","При пороге "+F(cfg.Threshold)+" мм не найдено подходящих участков.\nШаг поиска "+F(result.Grid.H)+" мм. Проверьте порог, шаг и минимальную площадь.",false);
                     continue;
                 }
                 Status("Выберите области в окне предварительного просмотра.");
@@ -86,9 +86,9 @@ public class REST_BOUNDARY
                 Status("Создание кривых…");
                 int segments=ctx.Create(result);
                 Dialog.Info(owner,"Готово",op.Name+"\n\nОбластей выбрано "+result.SelectedCount+" из "+result.Areas.Count+
-                    "\nЗамкнутых контуров "+result.SelectedLoops+"  ·  отрезков "+segments+
+                    "\nЗамкнутых контуров "+result.SelectedLoops+"  ·  сплайнов "+result.Splines+"  ·  отрезков "+(segments-result.Splines)+
                     "\nПлоскость "+result.Basis.Label+"   Z = "+F(result.Z)+" мм"+
-                    "\nПорог "+F(cfg.Threshold)+" мм   ·   расширение "+F(cfg.Margin)+" мм   ·   шаг "+F(result.Grid.H)+" мм"+
+                    "\nПорог "+F(cfg.Threshold)+" мм   ·   расширение "+F(cfg.Margin)+" мм   ·   шаг поиска "+F(result.Grid.H)+" мм"+
                     "\n\nИспользуйте кривые в Trim Boundaries. Проверьте траекторию и подводы в Verify. Отмена всех кривых одним Undo.",false);
                 return;
             }
@@ -100,7 +100,7 @@ public class REST_BOUNDARY
         internal double Threshold=.02, Margin=.5, Step=.05, Minimum=.05;
         internal double? Level;
         internal int Source;
-        internal bool Wcs;
+        internal bool Wcs,Smooth=true;
         internal double MeshTol {get{return Math.Min(.005,Math.Min(Threshold*.15,Step*.2));}}
         internal void Check() {
             if(!(Threshold>=.001 && Threshold<=1000 && Margin>=0 && Margin<=100 && Step>=.005 && Step<=5 &&
@@ -324,15 +324,47 @@ public class REST_BOUNDARY
             }
             mesh.Add(data);if(extra.Count!=0)mesh.Add(extra.ToArray());
         }
+        // Clamp at the common midpoint. The first and last derivatives agree,
+        // so NX can preserve the closure as a periodic quadratic spline.
+        void CreateSmooth(Result result,P[] poles) {
+            int n=poles.Length;
+            var data=new UFCurve.Spline();
+            data.order=3;data.num_poles=n+2;data.is_rational=0;
+            data.start_param=0;data.end_param=1;
+            data.knots=new double[n+5];data.poles=new double[n+2,4];
+            for(int i=0;i<=n;i++)data.knots[i+2]=(double)i/n;
+            data.knots[n+3]=data.knots[n+4]=1;
+            P seam=new P((poles[0].X+poles[n-1].X)*.5,(poles[0].Y+poles[n-1].Y)*.5);
+            for(int i=0;i<n+2;i++) {
+                P p=i==0||i==n+1 ? seam : poles[i-1];
+                Point3d a=result.Basis.World(result.Grid.X+p.X*result.Grid.H,result.Grid.Y+p.Y*result.Grid.H,result.Z);
+                data.poles[i,0]=a.X;data.poles[i,1]=a.Y;data.poles[i,2]=a.Z;data.poles[i,3]=1;
+            }
+            Tag key;int count;UFCurve.State[] states;
+            Uf.Curve.CreateSpline(ref data,out key,out count,out states);
+            if(key==Tag.Null)throw new InvalidOperationException("NX не создал сплайн. Отключите сглаживание и повторите построение.");
+            double[] range=new double[2];int periodic;Uf.Curve.AskParameterization(key,range,out periodic);
+            var a0=new double[12];var a1=new double[12];
+            Uf.Curve.EvaluateCurve(key,range[0],1,a0);
+            Uf.Curve.EvaluateCurve(key,range[1],1,a1);
+            double gap=0,dot=0,u=0,v=0;
+            for(int i=0;i<3;i++) {
+                double diff=a0[i]-a1[i];gap+=diff*diff;
+                dot+=a0[i+3]*a1[i+3];u+=a0[i+3]*a0[i+3];v+=a1[i+3]*a1[i+3];
+            }
+            if(gap*Scale*Scale>1e-12 || !(dot>0 && dot>=.999999*Math.Sqrt(u*v)))
+                throw new InvalidOperationException("NX не подтвердил гладкое замыкание. Повторите построение без сглаживания.");
+        }
         internal int Create(Result r) {
             if(S.Parts.Work==null || S.Parts.Work.Tag!=Part.Tag)throw new InvalidOperationException("Рабочая деталь изменилась. Повторите запуск.");
             Validate();
             int count=r.Segments;
-            if(count<3 || count>25000)throw new InvalidOperationException("Выберите меньше областей. На один запуск допускается до 25 000 отрезков.");
+            if(count<1 || count>25000)throw new InvalidOperationException("Выберите меньше областей. На один запуск допускается до 25 000 кривых.");
             var mark=S.SetUndoMark(Session.MarkVisibility.Visible,Title);
             try {
                 int made=0;
                 foreach(Region area in r.Areas)if(area.Selected)foreach(Loop loop in area.Loops) {
+                    if(loop.Poles!=null){CreateSmooth(r,loop.Poles);made++;continue;}
                     P[] pts=loop.Points;Point3d[] abs=new Point3d[pts.Length];
                     for(int i=0;i<pts.Length;i++)abs[i]=r.Basis.World(r.Grid.X+pts[i].X*r.Grid.H,r.Grid.Y+pts[i].Y*r.Grid.H,r.Z);
                     for(int i=0;i<abs.Length;i++) {
@@ -341,7 +373,7 @@ public class REST_BOUNDARY
                         made++;
                     }
                 }
-                if(made!=count)throw new InvalidOperationException("Количество созданных отрезков не совпадает с расчётом.");
+                if(made!=count)throw new InvalidOperationException("Количество созданных кривых не совпадает с расчётом.");
                 return made;
             } catch {
                 S.UndoToMark(mark,null);S.DeleteUndoMark(mark,null);throw;
@@ -357,7 +389,7 @@ public class REST_BOUNDARY
     }
     internal sealed class Loop
     {
-        internal P[] Points;
+        internal P[] Points,Poles,Source;
         internal double Area;
         internal Loop(P[] points) {
             Points=points;
@@ -371,28 +403,56 @@ public class REST_BOUNDARY
         internal bool Selected;
         internal int Samples;
     }
-    internal sealed class Grid
-    {
-        internal int W,D,N;
-        internal double X,Y,H;
-        internal int[] Id;
+    // Horizontal runs in global lattice coordinates. One component may span many bands.
+    internal sealed class RunSpan {
+        internal int A,B,Size,Tag;
+        internal RunSpan Parent;
+        internal RunSpan(int a,int b){A=a;B=b;Size=b-a+1;}
+        internal RunSpan Root() {
+            RunSpan p=this;
+            while(p.Parent!=null)p=p.Parent;
+            if(p!=this)Parent=p;
+            return p;
+        }
+        internal void Join(RunSpan other) {
+            RunSpan p=Root(),q=other.Root();if(p==q)return;
+            if(p.Size<q.Size){RunSpan z=p;p=q;q=z;}
+            q.Parent=p;p.Size+=q.Size;
+        }
+    }
+    internal sealed class Grid {
+        internal int W,D,Stride,Pitch;
+        internal double X,Y,H,Step;
+        internal List<RunSpan>[] Raw,Expanded;
         internal byte[] Shade;
-        internal bool[] Raw;
         internal Grid(Mesh model,Options c) {
             X=model.Min.X;Y=model.Min.Y;
             double a=model.Max.X-X,b=model.Max.Y-Y;
             if(!(a>1e-7 && b>1e-7))throw new ArgumentException("Проекция детали пуста.");
-            H=c.Step;
-            // Memory bound. Never coarsen the pitch silently.
-            double w=Math.Ceiling((a+2*c.Margin)/H)+8, d=Math.Ceiling((b+2*c.Margin)/H)+8;
-            if(w*d>16000000 || Math.Max(w,d)>60000) {
-                double suggested=Math.Ceiling(Math.Max(Math.Sqrt(w*d/15000000),Math.Max(w,d)/59000)*H*100)/100;
-                throw new ArgumentException("Слишком мелкая сетка для "+F(a)+" × "+F(b)+" мм. Введите шаг от "+F(suggested)+" мм. Выбранный шаг не изменён.");
+            // The half-pitch lattice has four samples per requested cell.
+            Step=c.Step;H=Step*.5;
+            double w=Math.Ceiling((a+2*c.Margin)/H)+8,d=Math.Ceiling((b+2*c.Margin)/H)+8;
+            if(w*d>1000000000 || Math.Max(w,d)>400000) {
+                double f=Math.Max(Math.Sqrt(w*d/970000000),Math.Max(w,d)/390000);
+                throw new ArgumentException("Проекция "+F(a)+" × "+F(b)+" мм слишком велика для двойной детализации. Попробуйте шаг от "+F(Math.Ceiling(f*Step*1000)/1000)+" мм.");
             }
-            W=(int)w;D=(int)d;N=W*D;
+            W=(int)w;D=(int)d;
             X-=(H*(W-1)-a)/2;Y-=(H*(D-1)-b)/2;
-            Id=new int[N];Raw=new bool[N];Shade=new byte[N];
+            Stride=Math.Max(1,(Math.Max(W,D)+3071)/3072);Pitch=(W+Stride-1)/Stride;
+            Shade=new byte[Pitch*((D+Stride-1)/Stride)];
+            Raw=new List<RunSpan>[D];Expanded=new List<RunSpan>[D];
         }
+        internal static int Index(List<RunSpan> row,int x) {
+            int l=0,r=row.Count;
+            while(l<r){int mid=(l+r)>>1;if(row[mid].B<x)l=mid+1;else r=mid;}
+            return l;
+        }
+        internal static int At(List<RunSpan> row,int x) {
+            if(row==null)return 0;
+            int i=Index(row,x);return i<row.Count && row[i].A<=x ? row[i].Tag : 0;
+        }
+        internal int Hit(int x,int y){return At(Expanded[y],x);}
+        internal byte Gray(int x,int y){return Shade[(y/Stride)*Pitch+x/Stride];}
     }
     internal sealed class Result
     {
@@ -401,7 +461,8 @@ public class REST_BOUNDARY
         internal List<Region> Areas=new List<Region>();
         internal int SelectedCount {get{int n=0;foreach(Region a in Areas)if(a.Selected)n++;return n;}}
         internal int SelectedLoops {get{int n=0;foreach(Region a in Areas)if(a.Selected)n+=a.Loops.Count;return n;}}
-        internal int Segments {get{int n=0;foreach(Region a in Areas)if(a.Selected)foreach(Loop l in a.Loops)n+=l.Points.Length;return n;}}
+        internal int Segments {get{int n=0;foreach(Region a in Areas)if(a.Selected)foreach(Loop l in a.Loops)n+=l.Poles==null?l.Points.Length:1;return n;}}
+        internal int Splines {get{int n=0;foreach(Region a in Areas)if(a.Selected)foreach(Loop l in a.Loops)if(l.Poles!=null)n++;return n;}}
         internal void SelectAll(bool yes){foreach(Region a in Areas)a.Selected=yes;}
     }
     internal static class Engine
@@ -411,59 +472,119 @@ public class REST_BOUNDARY
             if(m.Stock.Count<1 || m.Part.Count<1)throw new ArgumentException("Нужны обе сетки для сравнения.");
             var grid=new Grid(m.Part,cfg);
             var r=new Result{Grid=grid,Basis=m.Frame,Z=cfg.Level.HasValue?cfg.Level.Value:m.Part.Max.Z};
-            bool any=Compare(grid,m,cfg.Threshold);
-            if(!any)return r;
-            int[] queue=new int[grid.N];
-            Label(grid,grid.Raw,queue,Math.Max(1,Math.Ceiling(cfg.Minimum/(grid.H*grid.H)-1e-9)),null);
-            if(Array.IndexOf(grid.Raw,true)<0)return r;
+            if(!Compare(grid,m,cfg.Threshold))return r;
+            if(!Label(grid.Raw,Math.Max(1,Math.Ceiling(cfg.Minimum/(grid.H*grid.H)-1e-9)),null))return r;
             double radius=cfg.Margin/grid.H+.5;
-            float[] dist=Distance(grid);
-            bool[] expanded=new bool[grid.N];double r2=radius*radius;
-            for(int i=0;i<grid.N;i++)expanded[i]=dist[i]<=r2;
-            Array.Clear(grid.Id,0,grid.Id.Length);
-            Label(grid,expanded,queue,1,r.Areas);
-            Trace(r,dist,radius);
+            Dilate(grid,radius);
+            Label(grid.Expanded,1,r.Areas);
+            Trace(r,radius);
+            if(cfg.Smooth)Fair(r,cfg);
             if(r.Areas.Count==1)r.SelectAll(true);
             return r;
         }
-        // Height field along the selected Z. Reject material below the part, holes
-        // without a target surface, and stock within the 3D distance threshold.
-        static bool Compare(Grid g,Pair m,double threshold) {
-            var nom=new double[g.N];var stock=new double[g.N];
-            for(int i=0;i<g.N;i++){nom[i]=double.NegativeInfinity;stock[i]=double.NegativeInfinity;}
-            Raster(g,m.Part,nom);Raster(g,m.Stock,stock);
-            int overlap=0,available=0,found=0;
-            double z0=m.Part.Min.Z,dz=Math.Max(1e-9,m.Part.Max.Z-z0);
-            for(int i=0;i<g.N;i++) {
-                if(double.IsNegativeInfinity(nom[i]))continue;
-                available++;
-                double grad=0;
-                if(i>=g.W && !double.IsNegativeInfinity(nom[i-g.W]))grad+=Math.Abs(nom[i]-nom[i-g.W])/g.H;
-                if(i>0 && !double.IsNegativeInfinity(nom[i-1]))grad+=Math.Abs(nom[i]-nom[i-1])/g.H;
-                g.Shade[i]=(byte)Math.Max(1,Math.Min(210,64+122*(nom[i]-z0)/dz-Math.Min(62,grad*22)));
-                if(double.IsNegativeInfinity(stock[i]))continue;
-                overlap++;
-                if(stock[i]-nom[i]>threshold+1e-9){g.Raw[i]=true;found++;}
+        // Only two local Z fields and one mask are held, then reused in the next band.
+        sealed class Band {
+            internal int W,D,Capacity;
+            internal double X,Y,H;
+            internal double[] Nom,Stock;
+            internal bool[] Raw;
+            internal Band(Grid g) {
+                W=g.W;X=g.X;H=g.H;
+                Capacity=Math.Min(g.D,Math.Max(1,1200000/W));
+                int n=Capacity*W;Nom=new double[n];Stock=new double[n];Raw=new bool[n];
             }
-            if(available==0||overlap==0)throw new ArgumentException("Проекции IPW и Part не пересекаются. Проверьте источник IPW и систему координат.");
-            if(found==0)return false;
-            // A steep wall may produce a large Z difference with almost no normal
-            // stock. Remove samples inside a sphere of radius threshold about any
-            // nominal triangle, including vertical triangles skipped by Raster.
-            foreach(Tri[] set in m.Part.Blocks)foreach(Tri t in set)RejectNear(g,t,stock,threshold);
-            return true;
+            internal void Begin(Grid g,int row) {
+                Y=g.Y+row*g.H;D=Math.Min(g.D-row,Capacity);
+                for(int i=0;i<W*D;i++){Nom[i]=Stock[i]=double.NegativeInfinity;Raw[i]=false;}
+            }
+        }
+        // A long triangle moves to the next band without copying its vertices.
+        sealed class Bin {
+            int[] Head,Next;
+            Tri[] Faces;
+            internal Bin(Grid g,Band band,Tri[] data,double e) {
+                Faces=data;Next=new int[data.Length];
+                Head=new int[(g.D+band.Capacity-1)/band.Capacity];
+                for(int k=0;k<Head.Length;k++)Head[k]=-1;
+                for(int i=data.Length-1;i>=0;i--) {
+                    Tri t=data[i];int y=First((Lo(t.A.Y,t.B.Y,t.C.Y)-e-g.Y)/g.H,g.D);
+                    if(y>=g.D||Hi(t.A.Y,t.B.Y,t.C.Y)+e<g.Y-1e-8*g.H)continue;
+                    int b=y/band.Capacity;Next[i]=Head[b];Head[b]=i;
+                }
+            }
+            internal void Scan(Band b,int strip,double[] z,double e,bool near,bool advance) {
+                double end=b.Y+(b.D-1e-8)*b.H;
+                for(int i=Head[strip];i>=0;) {
+                    int next=Next[i];Tri t=Faces[i];
+                    if(near)RejectNear(b,t,b.Stock,e);
+                    else if(z!=null)Raster(b,t,z);
+                    if(advance && strip+1<Head.Length && Hi(t.A.Y,t.B.Y,t.C.Y)+e>=end){
+                        Next[i]=Head[strip+1];Head[strip+1]=i;
+                    }
+                    i=next;
+                }
+            }
+        }
+        static bool Compare(Grid g,Pair m,double threshold) {
+            Band b=new Band(g);
+            var part=new List<Bin>();var stock=new List<Bin>();
+            foreach(Tri[] block in m.Part.Blocks)part.Add(new Bin(g,b,block,threshold));
+            foreach(Tri[] block in m.Stock.Blocks)stock.Add(new Bin(g,b,block,0));
+            bool overlap=false;int spans=0;
+            double z0=m.Part.Min.Z,dz=Math.Max(1e-9,m.Part.Max.Z-z0);
+            var previous=new double[g.W];
+            for(int y0=0,k=0;y0<g.D;y0+=b.Capacity,k++) {
+                b.Begin(g,y0);
+                foreach(Bin bin in part)bin.Scan(b,k,b.Nom,threshold,false,false);
+                foreach(Bin bin in stock)bin.Scan(b,k,b.Stock,0,false,true);
+                bool found=false;
+                for(int y=0;y<b.D;y++) {
+                    int gy=y0+y,row=y*b.W;
+                    if(gy%g.Stride==0)for(int x=0;x<b.W;x+=g.Stride) {
+                        double z=b.Nom[row+x];
+                        if(double.IsNegativeInfinity(z)){previous[x]=z;continue;}
+                        double grad=0;
+                        if(gy>0 && !double.IsNegativeInfinity(previous[x]))grad+=Math.Abs(z-previous[x])/(g.H*g.Stride);
+                        if(x>0 && !double.IsNegativeInfinity(b.Nom[row+x-g.Stride]))grad+=Math.Abs(z-b.Nom[row+x-g.Stride])/(g.H*g.Stride);
+                        previous[x]=z;
+                        g.Shade[gy/g.Stride*g.Pitch+x/g.Stride]=(byte)Math.Max(1,Math.Min(210,64+122*(z-z0)/dz-Math.Min(62,grad*22)));
+                    }
+                    for(int i=row;i<row+g.W;i++){
+                        if(double.IsNegativeInfinity(b.Nom[i])||double.IsNegativeInfinity(b.Stock[i]))continue;
+                        overlap=true;
+                        if(b.Stock[i]-b.Nom[i]>threshold+1e-9){b.Raw[i]=true;found=true;}
+                    }
+                }
+                // The nominal bins include the 3D distance threshold on both sides
+                // of each band, including triangles on vertical faces.
+                foreach(Bin bin in part)bin.Scan(b,k,null,threshold,found,true);
+                if(!found)continue;
+                for(int y=0;y<b.D;y++) {
+                    int row=y*g.W;List<RunSpan> runs=null;
+                    for(int x=0;x<g.W;) {
+                        if(!b.Raw[row+x]){x++;continue;}
+                        int start=x++;while(x<g.W && b.Raw[row+x])x++;
+                        if(runs==null)runs=new List<RunSpan>();
+                        if(++spans>2500000)throw new ArgumentException("Слишком много разрозненных остатков. Проверьте качество IPW и порог остатка.");
+                        runs.Add(new RunSpan(start,x-1));
+                    }
+                    g.Raw[y0+y]=runs;
+                }
+            }
+            if(!overlap)throw new ArgumentException("Проекции IPW и Part не пересекаются. Проверьте источник IPW и систему координат.");
+            return spans>0;
         }
         static double Lo(double a,double b,double c){return Math.Min(a,Math.Min(b,c));}
         static double Hi(double a,double b,double c){return Math.Max(a,Math.Max(b,c));}
         static int First(double t,int count){return t>=count?count:t<=0?0:(int)Math.Ceiling(t-1e-8);}
         static int Last(double t,int count){return t<=-1?-1:t>=count-1?count-1:(int)Math.Floor(t+1e-8);}
-        static void Raster(Grid g,Mesh mesh,double[] z) {
-            foreach(Tri[] set in mesh.Blocks)foreach(Tri t in set) {
+        static void Raster(Band g,Tri t,double[] z) {
+            {
                 V a=t.A,b=t.B,c=t.C;
                 double x1=b.X-a.X,y1=b.Y-a.Y,x2=c.X-a.X,y2=c.Y-a.Y,det=x1*y2-y1*x2;
-                if(Math.Abs(det)<1e-16)continue;
+                if(Math.Abs(det)<1e-16)return;
                 int x0=First((Lo(a.X,b.X,c.X)-g.X)/g.H,g.W),xe=Last((Hi(a.X,b.X,c.X)-g.X)/g.H,g.W);
-                if(x0>xe)continue;
+                if(x0>xe)return;
                 int y0=First((Lo(a.Y,b.Y,c.Y)-g.Y)/g.H,g.D),ye=Last((Hi(a.Y,b.Y,c.Y)-g.Y)/g.H,g.D);
                 double du=g.H*y2/det,dv=-g.H*y1/det,dx=g.X+x0*g.H-a.X;
                 for(int y=y0;y<=ye;y++) {
@@ -478,7 +599,7 @@ public class REST_BOUNDARY
                 }
             }
         }
-        static void RejectNear(Grid g,Tri t,double[] stock,double e) {
+        static void RejectNear(Band g,Tri t,double[] stock,double e) {
             V a=t.A,b=t.B,c=t.C;
             int x0=First((Lo(a.X,b.X,c.X)-e-g.X)/g.H,g.W),xe=Last((Hi(a.X,b.X,c.X)+e-g.X)/g.H,g.W);
             if(x0>xe)return;
@@ -504,86 +625,129 @@ public class REST_BOUNDARY
             double k=len<=1e-28?0:Math.Max(0,Math.Min(1,d.Dot(e)/len));
             V v=d-e*k;return v.Dot(v);
         }
-        // Four-connected foreground. A corner touch alone must not produce a bow tie.
-        static void Label(Grid g,bool[] mask,int[] queue,double min,List<Region> areas) {
-            int[] id=g.Id;int label=0;
-            for(int start=0;start<g.N;start++){
-                if(!mask[start]||id[start]!=0)continue;
-                label++;
-                int end=1;queue[0]=start;id[start]=label;
-                for(int k=0;k<end;k++){
-                    int p=queue[k],x=p%g.W;
-                    if(x==0 || x==g.W-1 || p<g.W || p>=g.N-g.W)throw new ArgumentException("Область вышла за пределы расчётной сетки.");
-                    int b=p-1;if(mask[b]&&id[b]==0){id[b]=label;queue[end++]=b;}
-                    b=p+1;if(mask[b]&&id[b]==0){id[b]=label;queue[end++]=b;}
-                    b=p-g.W;if(mask[b]&&id[b]==0){id[b]=label;queue[end++]=b;}
-                    b=p+g.W;if(mask[b]&&id[b]==0){id[b]=label;queue[end++]=b;}
-                }
-                if(end<min)for(int k=0;k<end;k++)mask[queue[k]]=false;
-                if(areas!=null) {
-                    if(label>10000)throw new ArgumentException("Найдено больше 10 000 областей. Увеличьте порог или минимальную площадь.");
-                    areas.Add(new Region{Samples=end});
+        // Label four-connected runs globally before filtering or applying the offset.
+        static bool Label(List<RunSpan>[] rows,double minimum,List<Region> areas) {
+            for(int y=1;y<rows.Length;y++) {
+                var a=rows[y-1];var b=rows[y];if(a==null||b==null)continue;
+                int i=0,j=0;
+                while(i<a.Count && j<b.Count) {
+                    RunSpan p=a[i],q=b[j];
+                    if(p.A<=q.B && q.A<=p.B)p.Join(q);
+                    if(p.B<=q.B)i++;
+                    if(p.B>=q.B)j++;
                 }
             }
-        }
-        // Exact squared Euclidean distance transform on a rectangular lattice.
-        static float[] Distance(Grid g) {
-            const float far=1e15f;
-            var f=new float[g.N];
-            for(int y=0;y<g.D;y++){
-                int line=y*g.W,k=-1;
-                for(int x=0;x<g.W;x++) {
-                    if(g.Raw[line+x])k=x;
-                    f[line+x]=k<0?far:(float)(x-k)*(x-k);
-                }
-                k=-1;
-                for(int x=g.W-1;x>=0;x--) {
-                    if(g.Raw[line+x])k=x;
-                    if(k>=0)f[line+x]=Math.Min(f[line+x],(float)(k-x)*(k-x));
-                }
-            }
-            var pos=new int[g.D];var cut=new double[g.D];var cost=new float[g.D];
-            for(int x=0;x<g.W;x++){
-                int last=-1;
-                for(int y=0;y<g.D;y++){
-                    float a=f[y*g.W+x];if(a>=far)continue;
-                    double split=double.NegativeInfinity;
-                    while(last>=0){
-                        int j=pos[last];
-                        split=((double)a-cost[last]+((double)y-j)*(y+j))/(2.0*(y-j));
-                        if(split>cut[last])break;
-                        last--;
+            int label=0;
+            for(int y=0;y<rows.Length;y++){
+                var row=rows[y];if(row==null)continue;
+                int write=0;
+                for(int i=0;i<row.Count;i++) {
+                    RunSpan a=row[i],p=a.Root();
+                    if(p.Size<minimum)continue;
+                    if(p.Tag==0) {
+                        p.Tag=++label;
+                        if(areas!=null) {
+                            if(label>10000)throw new ArgumentException("Найдено больше 10 000 областей. Увеличьте порог или минимальную площадь.");
+                            areas.Add(new Region{Samples=p.Size});
+                        }
                     }
-                    last++;pos[last]=y;cut[last]=last==0?double.NegativeInfinity:split;cost[last]=a;
+                    a.Tag=p.Tag;row[write++]=a;
                 }
-                if(last<0)continue;
-                int k=0;
-                for(int y=0;y<g.D;y++){
-                    while(k<last && cut[k+1]<y)k++;
-                    f[y*g.W+x]=cost[k]+(float)(y-pos[k])*(y-pos[k]);
+                if(write==0)rows[y]=null;
+                else if(write<row.Count)row.RemoveRange(write,row.Count-write);
+            }
+            return label>0;
+        }
+        struct SpanPart {
+            internal int A,B;
+            internal SpanPart(int a,int b){A=a;B=b;}
+        }
+        // A disk swept along a horizontal interval contributes one interval per row.
+        static void Dilate(Grid g,double radius) {
+            int k=(int)radius;int[] reach=new int[k+1];
+            for(int i=0;i<=k;i++)reach[i]=(int)Math.Floor(Math.Sqrt(Math.Max(0,radius*radius-(double)i*i))+1e-10);
+            var list=new List<SpanPart>();int total=0;
+            for(int y=0;y<g.D;y++) {
+                list.Clear();
+                for(int j=Math.Max(0,y-k);j<=Math.Min(g.D-1,y+k);j++) {
+                    var spans=g.Raw[j];if(spans==null)continue;
+                    int d=reach[Math.Abs(y-j)];
+                    foreach(RunSpan p in spans)list.Add(new SpanPart(p.A-d,p.B+d));
+                }
+                if(list.Count==0)continue;
+                list.Sort(delegate(SpanPart a,SpanPart b){return a.A.CompareTo(b.A);});
+                var row=new List<RunSpan>();g.Expanded[y]=row;
+                int lo=list[0].A,hi=list[0].B;
+                for(int i=1;i<list.Count;i++) {
+                    if(list[i].A>hi+1){row.Add(new RunSpan(lo,hi));lo=list[i].A;}
+                    hi=Math.Max(hi,list[i].B);
+                }
+                row.Add(new RunSpan(lo,hi));
+                if(row[0].A<1||hi>=g.W-1||y<1||y>=g.D-1)throw new ArgumentException("Область вышла за пределы расчётной сетки.");
+                total+=row.Count;
+                if(total>900000)throw new ArgumentException("Слишком много границ. Увеличьте порог или минимальную площадь.");
+            }
+        }
+        // Intersect the actual offset disks with the grid edge, starting from the
+        // covered endpoint. This also works at a zero user offset (half a sample).
+        static double Reach(Grid g,int x,int y,bool horizontal,int sign,double r) {
+            int k=(int)r;
+            double best=0,r2=r*r;
+            for(int j=Math.Max(0,y-k);j<=Math.Min(g.D-1,y+k);j++) {
+                var row=g.Raw[j];if(row==null)continue;
+                int i=Grid.Index(row,x);
+                if(horizontal) {
+                    double dx=Math.Sqrt(Math.Max(0,r2-(double)(j-y)*(j-y)));
+                    if(i<row.Count && row[i].A<=x+dx+1e-9) {
+                        int edge=sign>0 ? row[i].B : row[i].A;
+                        best=Math.Max(best,dx+sign*(edge-x));
+                    }
+                    if(i>0 && row[i-1].B>=x-dx-1e-9) {
+                        int edge=sign>0 ? row[i-1].B : row[i-1].A;
+                        best=Math.Max(best,dx+sign*(edge-x));
+                    }
+                } else {
+                    int dx=i<row.Count?Math.Max(0,row[i].A-x):int.MaxValue;
+                    if(i>0)dx=Math.Min(dx,x-row[i-1].B);
+                    if(dx>k)continue;
+                    double dy=Math.Sqrt(Math.Max(0,r2-(double)dx*dx));
+                    if(dy+1e-9>=Math.Abs(y-j))best=Math.Max(best,dy+sign*(j-y));
                 }
             }
-            return f;
+            return Math.Max(.04,Math.Min(.96,best));
         }
-        static void Trace(Result result,float[] dist,double radius) {
-            Grid g=result.Grid;int[] id=g.Id;int w=g.W;
+        static int Transition(List<RunSpan> row,int idx) {
+            if(row==null||idx/2>=row.Count)return int.MaxValue;
+            return (idx&1)==0?row[idx/2].A-1:row[idx/2].B;
+        }
+        static void Trace(Result result,double radius) {
+            Grid g=result.Grid;int w=g.W;
             var next=new Dictionary<int,int>();var keys=new List<int>();
-            for(int y=0;y<g.D-1;y++)for(int x=0;x<w-1;x++) {
-                int i=y*w+x;
-                int bits=(id[i]>0?1:0)|(id[i+1]>0?2:0)|(id[i+1+w]>0?4:0)|(id[i+w]>0?8:0);
-                if(bits==0||bits==15)continue;
-                int b=2*i,r=b+3,t=b+2*w,l=b+1;
-                switch(bits){
-                    case 1: next.Add(b,l);break; case 2: next.Add(r,b);break;
-                    case 3: next.Add(r,l);break; case 4: next.Add(t,r);break;
-                    case 5: next.Add(b,l);next.Add(t,r);break;
-                    case 6: next.Add(t,b);break; case 7: next.Add(t,l);break;
-                    case 8: next.Add(l,t);break; case 9: next.Add(b,t);break;
-                    case 10: next.Add(r,b);next.Add(l,t);break;
-                    case 11: next.Add(r,t);break; case 12: next.Add(l,r);break;
-                    case 13: next.Add(b,r);break; case 14: next.Add(l,b);break;
+            // Skip uniform stretches. The graph keys are shared between rows.
+            for(int y=0;y<g.D-1;y++) {
+                var lower=g.Expanded[y];var upper=g.Expanded[y+1];
+                int il=0,ih=0,x=0;
+                for(;;) {
+                    int lo=Transition(lower,il),hi=Transition(upper,ih);
+                    int change=Math.Min(lo,hi);if(change==int.MaxValue)break;
+                    if((il&1)==(ih&1))x=change;
+                    int i=y*w+x,b=2*i,r=b+3,t=b+2*w,l=b+1;
+                    int bits=(il&1)+((ih&1)*8);
+                    if(x==lo)il++;if(x==hi)ih++;
+                    bits+=(il&1)*2+(ih&1)*4;
+                    switch(bits){
+                        case 1: next.Add(b,l);break; case 2: next.Add(r,b);break;
+                        case 3: next.Add(r,l);break; case 4: next.Add(t,r);break;
+                        case 5: next.Add(b,l);next.Add(t,r);break;
+                        case 6: next.Add(t,b);break; case 7: next.Add(t,l);break;
+                        case 8: next.Add(l,t);break; case 9: next.Add(b,t);break;
+                        case 10: next.Add(r,b);next.Add(l,t);break;
+                        case 11: next.Add(r,t);break; case 12: next.Add(l,r);break;
+                        case 13: next.Add(b,r);break; case 14: next.Add(l,b);break;
+                    }
+                    x++;
+                    if(next.Count>1800000)throw new ArgumentException("Слишком много шумовых контуров. Увеличьте порог или минимальную площадь.");
                 }
-                if(next.Count>1800000)throw new ArgumentException("Слишком много шумовых контуров. Увеличьте порог или минимальную площадь.");
             }
             keys.AddRange(next.Keys);
             foreach(int first in keys) {
@@ -591,18 +755,19 @@ public class REST_BOUNDARY
                 int p=first,owner=0;
                 var pts=new List<P>();
                 do {
-                    int i=p/2,j=i+((p&1)==0?1:w);
-                    int tag=id[i]!=0?id[i]:id[j];
-                    if(owner!=0 && tag!=owner)throw new InvalidOperationException("Ошибка связности границы.");
+                    int i=p/2,x=i%w,y=i/w;bool horiz=(p&1)==0;
+                    int tag=g.Hit(x,y),sign=1;
+                    if(tag==0){if(horiz)x++;else y++;tag=g.Hit(x,y);sign=-1;}
+                    if(tag==0||owner!=0 && tag!=owner)throw new InvalidOperationException("Ошибка связности границы.");
                     owner=tag;
-                    double u=Math.Sqrt(dist[i]),v=Math.Sqrt(dist[j]);
-                    double k=Math.Min(.94,Math.Max(.06,(radius-u)/(v-u)));
-                    pts.Add(new P(i%w+((p&1)==0?k:0),i/w+((p&1)==0?0:k)));
+                    double k=sign*Reach(g,x,y,horiz,sign,radius);
+                    pts.Add(new P(x+(horiz?k:0),y+(horiz?0:k)));
                     int q;if(!next.TryGetValue(p,out q))throw new InvalidOperationException("Незамкнутая граница.");
                     next.Remove(p);p=q;
                 }while(p!=first);
-                var loop=new Loop(Simplify(pts));
+                var loop=new Loop(Simplify(pts,.20));
                 if(loop.Points.Length<3 || Math.Abs(loop.Area)<1e-8)throw new InvalidOperationException("Вырожденный контур.");
+                loop.Source=pts.ToArray();
                 result.Areas[owner-1].Loops.Add(loop);
             }
             foreach(Region a in result.Areas) {
@@ -610,9 +775,132 @@ public class REST_BOUNDARY
                 if(positive!=1)throw new InvalidOperationException("Не удалось выделить внешний контур.");
             }
         }
+        static P Mix(P a,P b,double t){return new P(a.X+t*(b.X-a.X),a.Y+t*(b.Y-a.Y));}
+        // Symmetric, arc-length weighted filter across the seam as well as the
+        // interior. A displacement cap keeps the filter local at sharp corners.
+        static P[] Filter(P[] src,double reach,double limit) {
+            int n=src.Length;var lengths=new double[n];double perimeter=0;
+            for(int i=0;i<n;i++){lengths[i]=Math.Sqrt(src[i].D2(src[(i+1)%n]));perimeter+=lengths[i];}
+            reach=Math.Min(reach,perimeter*.20);
+            P[] result=new P[n];
+            for(int i=0;i<n;i++){
+                double total=lengths[i]+lengths[(i+n-1)%n],dx=0,dy=0;
+                for(int sign=-1;sign<=1;sign+=2) {
+                    int j=i;double along=0;
+                    for(int k=1;k<n;k++){
+                        int next=(j+n+sign)%n;
+                        along+=lengths[sign>0?j:next];if(along>=reach)break;
+                        double t=along/reach,weight=(1-t*t)*(1-t*t)*(lengths[next]+lengths[(next+n-1)%n]);
+                        total+=weight;dx+=weight*(src[next].X-src[i].X);dy+=weight*(src[next].Y-src[i].Y);j=next;
+                    }
+                }
+                dx/=total;dy/=total;
+                double scale=Math.Max(1,Math.Sqrt(dx*dx+dy*dy)/limit);
+                result[i]=new P(src[i].X+dx/scale,src[i].Y+dy/scale);
+            }
+            return result;
+        }
+        // A uniform quadratic spline consists of Bezier pieces between adjacent
+        // edge midpoints. Limit the rounding at corners by inserting collinear
+        // poles where necessary. Collinear straight runs need no extra poles.
+        static P[] Controls(P[] poly,double tol) {
+            int n=poly.Length;double[] caps=new double[n];
+            for(int i=0;i<n;i++) {
+                P p=poly[i],a=poly[(i+n-1)%n],b=poly[(i+1)%n];
+                double l=Math.Sqrt(a.D2(p)),r=Math.Sqrt(b.D2(p));
+                if(Math.Min(l,r)<1e-6)return null;
+                double ux=(a.X-p.X)/l+(b.X-p.X)/r,uy=(a.Y-p.Y)/l+(b.Y-p.Y)/r;
+                double turn=Math.Sqrt(ux*ux+uy*uy);
+                if(turn>1.99999)return null;
+                caps[i]=8*tol/Math.Max(1e-10,turn);
+            }
+            var points=new List<P>();
+            for(int i=0;i<n;i++) {
+                int j=(i+1)%n;P a=poly[i],b=poly[j];double length=Math.Sqrt(a.D2(b));
+                points.Add(a);
+                if(length>caps[i])points.Add(Mix(a,b,Math.Min(.42,caps[i]/length)));
+                if(length>caps[j])points.Add(Mix(b,a,Math.Min(.42,caps[j]/length)));
+            }
+            return points.ToArray();
+        }
+        // Render and validate the same piecewise quadratic sent to NX.
+        static P[] Flatten(P[] poles,double tolerance) {
+            int n=poles.Length;var samples=new List<P>();
+            for(int i=0;i<n;i++) {
+                P b=poles[i],a=Mix(poles[(i+n-1)%n],b,.5),c=Mix(b,poles[(i+1)%n],.5);
+                double bow=.5*Math.Sqrt(b.D2(Mix(a,c,.5)));
+                int steps=Math.Max(1,(int)Math.Ceiling(Math.Sqrt(bow/tolerance)));
+                for(int k=0;k<steps;k++){
+                    double u=(double)k/steps;
+                    samples.Add(Mix(Mix(a,b,u),Mix(b,c,u),u));
+                }
+                if(samples.Count>25000)return null;
+            }
+            return samples.ToArray();
+        }
+        sealed class Candidate {
+            internal Loop Loop;
+            internal P[] Path,Poles;
+            internal double X0=double.MaxValue,Y0=double.MaxValue,X1=double.MinValue,Y1=double.MinValue;
+            internal bool Keep;
+            internal Candidate(Loop l) {
+                Loop=l;Path=l.Points;
+                foreach(P p in l.Source) {
+                    X0=Math.Min(X0,p.X);X1=Math.Max(X1,p.X);
+                    Y0=Math.Min(Y0,p.Y);Y1=Math.Max(Y1,p.Y);
+                }
+            }
+        }
+        // If loops approach within the motion budget, keep the original geometry
+        // on both sides of the gap. This includes holes and separate islands.
+        static bool Nearby(P[] a,P[] b,double gap) {
+            if(a.Length>b.Length)return Nearby(b,a,gap);
+            double[] xs=new double[b.Length];int[] order=new int[b.Length];
+            for(int i=0;i<b.Length;i++){xs[i]=b[i].X;order[i]=i;}
+            Array.Sort(xs,order);
+            foreach(P p in a) {
+                int lo=0,hi=xs.Length;
+                while(lo<hi){int j=(lo+hi)/2;if(xs[j]<p.X-gap)lo=j+1;else hi=j;}
+                for(int j=lo;j<xs.Length && xs[j]<=p.X+gap;j++)
+                    if(p.D2(b[order[j]])<=gap*gap)return true;
+            }
+            return false;
+        }
+        static void Fair(Result r,Options cfg) {
+            double h=r.Grid.H,limit=Math.Min(.96,Math.Min(.025/h,.24+.35*cfg.Margin/h));
+            var choices=new List<Candidate>();
+            foreach(Region area in r.Areas)foreach(Loop loop in area.Loops) {
+                var c=new Candidate(loop);choices.Add(c);
+                P[] source=loop.Source;
+                if(source.Length<6 || source.Length>150000)continue;
+                P[] filtered=Filter(source,Math.Min(7,.18/h),.56*limit);
+                P[] corners=Simplify(new List<P>(filtered),.19*limit);
+                P[] controls=Controls(corners,.25*limit);
+                if(controls==null||controls.Length>12000)continue;
+                P[] path=Flatten(controls,Math.Min(.04,limit*.15));
+                if(path==null || path.Length<3 || Crosses(path))continue;
+                double measured=new Loop(path).Area;
+                if(measured*loop.Area<=0 || Math.Abs(measured/loop.Area-1)>.20)continue;
+                c.Path=path;c.Poles=controls;c.Keep=true;
+            }
+            choices.Sort(delegate(Candidate a,Candidate b){return a.X0.CompareTo(b.X0);});
+            double gap=2*limit+1.5;
+            for(int i=0;i<choices.Count;i++) {
+                var a=choices[i];
+                for(int j=i+1;j<choices.Count && choices[j].X0<=a.X1+gap;j++) {
+                    var b=choices[j];
+                    if((!a.Keep&&!b.Keep)||a.Y0>b.Y1+gap||b.Y0>a.Y1+gap)continue;
+                    if(Nearby(a.Loop.Source,b.Loop.Source,gap)){a.Keep=false;b.Keep=false;}
+                }
+            }
+            foreach(Candidate c in choices) {
+                if(c.Keep){c.Loop.Poles=c.Poles;c.Loop.Points=c.Path;c.Loop.Area=new Loop(c.Path).Area;}
+                c.Loop.Source=null;
+            }
+        }
         // Closed Douglas–Peucker with a sub-cell bound. Validate after simplifying;
         // keep the original traced loop if it would change winding or intersect itself.
-        static P[] Simplify(List<P> src) {
+        static P[] Simplify(List<P> src,double tolerance) {
             int n=src.Count,opposite=1;P a=src[0];
             for(int i=2;i<n;i++)if(a.D2(src[i])>a.D2(src[opposite]))opposite=i;
             var pts=new List<P>(src);pts.Add(a);
@@ -622,7 +910,7 @@ public class REST_BOUNDARY
                 int hi=jobs[jobs.Count-1],lo=jobs[jobs.Count-2];jobs.RemoveRange(jobs.Count-2,2);
                 if(hi<=lo+1)continue;
                 P s=pts[lo],t=pts[hi];double dx=t.X-s.X,dy=t.Y-s.Y,len=dx*dx+dy*dy;
-                double top=.36*.36;int mid=-1;
+                double top=tolerance*tolerance;int mid=-1;
                 if(hi-lo>4096)mid=(lo+hi)/2;
                 else for(int k=lo+1;k<hi;k++) {
                     double x=pts[k].X-s.X,y=pts[k].Y-s.Y;
@@ -732,7 +1020,7 @@ public class REST_BOUNDARY
         void Initialize() {
             bool preview=res!=null;
             SetWindowTextW(win,Title+(preview?" — Выбор областей":" — Параметры"));
-            int width=preview?826:504,height=preview?620:514;
+            int width=preview?826:504,height=preview?620:549;
             var mi=new MonitorInfo();mi.Size=Marshal.SizeOf(typeof(MonitorInfo));
             if(!GetMonitorInfoW(MonitorFromWindow(win,2),ref mi))throw new InvalidOperationException("Не определены границы экрана.");
             Rect limit=mi.Work;
@@ -754,11 +1042,14 @@ public class REST_BOUNDARY
                 Field("Шаг сетки XY, мм",14,291,F(cfg.Step));
                 Field("Минимальная площадь, мм²",15,328,F(cfg.Minimum));
                 Field("Высота контура Z, мм",16,365,cfg.Level.HasValue?F(cfg.Level.Value):"");
-                Label("Пустое поле Z — верх детали. Для фиксированной оси фрезы.\r\nМелкие участки могут потеряться при большом шаге сетки.",24,401,456,45,small);
-                Button("Отмена",20,24,459,112,false);Button("Рассчитать",1,316,459,164,true);
+                IntPtr check=Item("BUTTON","Сглаживание",17,24,400,164,27,Tab|3u,regular);
+                SendMessageW(check,241,(IntPtr)(cfg.Smooth?1:0),IntPtr.Zero);
+                Label("Замкнутый сплайн по контуру",196,405,284,22,small);
+                Label("Пустое поле Z — верх детали. Поиск выполняется с половиной\r\nзаданного шага XY. Ось инструмента должна совпадать с +Z.",24,437,461,45,small);
+                Button("Отмена",20,24,494,112,false);Button("Рассчитать",1,316,494,164,true);
             } else {
                 Label("Выбор областей",22,15,310,32,heading);
-                Label(res.Basis.Label+"   ·   Z = "+F(res.Z)+" мм   ·   шаг "+F(res.Grid.H)+" мм",358,23,455,25,bold);
+                Label(res.Basis.Label+"   ·   Z = "+F(res.Z)+" мм   ·   поиск "+F(res.Grid.H)+" мм",358,23,455,25,bold);
                 Label(ctx.Name+"    /    "+ctx.Sources[cfg.Source],23,54,784,22,small);
                 cx=(res.Grid.W-1)*.5;cy=(res.Grid.D-1)*.5;
                 canvas=Item("STATIC","",40,22,85,782,378,0x10D,regular);
@@ -776,7 +1067,7 @@ public class REST_BOUNDARY
         void UpdateSelection() {
             int n=res.SelectedCount,k=res.Segments;
             SetWindowTextW(controls[41],"Выбрано "+n+" из "+res.Areas.Count+"    ·    контуров "+res.SelectedLoops+
-                "    ·    отрезков "+k+(k>25000?"   (лимит 25 000)":""));
+                "    ·    сплайнов "+res.Splines+"    ·    отрезков "+(k-res.Splines)+(k>25000?"   (лимит 25 000)":""));
             EnableWindow(controls[1],n>0 && k<=25000);
             InvalidateRect(canvas,IntPtr.Zero,false);
         }
@@ -801,6 +1092,7 @@ public class REST_BOUNDARY
                         try{
                             cfg.Source=SendMessageW(controls[10],327,IntPtr.Zero,IntPtr.Zero).ToInt32();
                             cfg.Wcs=SendMessageW(controls[11],327,IntPtr.Zero,IntPtr.Zero).ToInt32()==1;
+                            cfg.Smooth=SendMessageW(controls[17],240,IntPtr.Zero,IntPtr.Zero).ToInt32()==1;
                             cfg.Threshold=Number(12);cfg.Margin=Number(13);cfg.Step=Number(14);cfg.Minimum=Number(15);
                             cfg.Level=Value(16).Length>0?(double?)Number(16):null;cfg.Check();
                             if(cfg.Source<0 || cfg.Source>=ctx.Sources.Count)throw new ArgumentException("Выберите источник IPW.");
@@ -837,7 +1129,7 @@ public class REST_BOUNDARY
             int target=0;double best=double.MaxValue;
             for(int j=Math.Max(0,iy-r);j<=Math.Min(g.D-1,iy+r);j++)
                 for(int i=Math.Max(0,ix-r);i<=Math.Min(g.W-1,ix+r);i++){
-                    int a=g.Id[j*g.W+i];if(a==0)continue;
+                    int a=g.Hit(i,j);if(a==0)continue;
                     double d=(i-x)*(i-x)+(j-y)*(j-y);
                     if(d<best){best=d;target=a;}
                 }
@@ -856,12 +1148,12 @@ public class REST_BOUNDARY
                 for(int i=0;i<pw;i++) {
                     int x=col[i],rgb=0x142332;
                     if(x>=0&&x<g.W&&y>=0&&y<g.D) {
-                        int k=y*g.W+x,id=g.Id[k];
-                        int shade=g.Shade[k];
+                        int id=g.Hit(x,y);
+                        int shade=g.Gray(x,y);
                         if(shade>0)rgb=0x24303D+(shade/2)*0x010101;
                         if(id>0) {
                             bool selected=res.Areas[id-1].Selected;
-                            rgb=g.Raw[k]?(selected?0x31CDE9:0x2486A7):(selected?0x786346:0x315569);
+                            rgb=Grid.At(g.Raw[y],x)>0?(selected?0x31CDE9:0x2486A7):(selected?0x786346:0x315569);
                         }
                     }
                     frame[j*pw+i]=rgb;

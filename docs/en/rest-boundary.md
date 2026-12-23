@@ -4,7 +4,7 @@
 
 ## Latest release
 
-**V1 · 2026-12-23.** [REST_BOUNDARY.cs](../../scripts/REST_BOUNDARY.cs) creates closed chains of line segments around selected areas of excess stock. It compares the in-process workpiece (IPW) after an operation with the nominal Part geometry. The IPW already reflects the cutter diameter and corner radius.
+**V1.01 · 2026-12-24.** [REST_BOUNDARY.cs](../../scripts/REST_BOUNDARY.cs) outlines selected areas of excess material by comparing the IPW after an operation with the nominal Part. Optional smoothing creates a closed NX spline. The search checks four points per XY cell, then joins regions across strips before filtering by area.
 
 ## Outline stock left by a D6 R0.5 cutter
 
@@ -13,7 +13,7 @@
 3. Run **REST_BOUNDARY.cs**. Select an IPW source and coordinate system. Align +Z with the fixed tool axis.
 4. Start with the **0.5 mm** outward offset and click **Рассчитать** (Calculate). To reduce the margin, choose **Назад** (Back) and decrease the offset.
 5. Blue shows remaining stock. Orange marks selected boundaries. Use the mouse wheel to zoom and click the area near the boss. A single region is selected automatically.
-6. Click **Создать кривые** (Create curves). Assign the resulting chain to the cleanup operation, for example in **Trim Boundaries**. Check the cutting side, tool position and simulation in **Verify**.
+6. Click **Создать кривые** (Create curves). Assign the spline or chain to the cleanup operation, for example in **Trim Boundaries**. Check the cutting side, tool position and simulation in **Verify**.
 
 ## IPW source
 
@@ -28,12 +28,15 @@
 | +Z projection | Operation MCS | The current WCS is also available if its +Z follows the tool axis. |
 | Stock threshold | 0.02 mm | Deviations at or below the threshold are ignored. |
 | Outward offset | 0.5 mm | Adds clearance around each region. Overlapping offsets merge. Interior loops remain if the opening survives the offset. |
-| XY grid step | 0.05 mm | Use a smaller step for narrow features. The journal suggests a coarser value if the grid exceeds its limit. |
+| XY grid step | 0.05 mm | The search pitch is half the setting on both axes (0.025 mm by default). Halving this setting checks roughly four times as many samples. |
 | Minimum area | 0.05 mm² | Filters small regions. |
 | Contour Z | Blank | Uses the top of Part in the chosen frame unless a height is entered. |
+| Smoothing | On | Use a closed quadratic spline with a smooth seam. Clear the checkbox to create line chains. |
 
 ## Validation and limits
 
 Tests in NX 2606 covered selecting a region, closed chains, Undo and reopening a saved copy of a sample part. The journal leaves the operation intact and does not save the part. One **Undo** removes all the curves from a run.
 
-Use a fixed tool axis. The calculation compares the upper surfaces of IPW and Part where their projections overlap. It cannot detect hidden undercuts or material outside the projected Part. Boundary accuracy depends on the grid step and IPW quality. One run can create up to 25,000 line segments.
+The offset is applied before smoothing. The journal checks the curve orientation, intersections and the clearance between neighboring loops. Very small, complex or closely spaced loops may remain line chains. The preview reports the number of splines and line segments. One run can create up to 25,000 curves.
+
+Only upper surfaces in the common XY projection are compared. Hidden undercuts remain outside the search. Results depend on the input mesh. The search limit is one billion samples and 400,000 points along each axis. A 420 × 280 mm synthetic test passed with a 0.05 mm XY step. This is a test case, not a guaranteed accuracy rating.

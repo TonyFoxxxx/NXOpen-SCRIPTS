@@ -46,12 +46,13 @@ public class REST_BOUNDARY {
             exe = d / "geometry.exe"
             log = d / "geometry.txt"
             check.write_text(code, encoding="utf-8-sig")
-            for cmd in ([str(csc), "/nologo", "/define:GEOMETRY_ONLY", "/out:" + str(exe),
+            for cmd in ([str(csc), "/nologo", "/optimize+", "/define:GEOMETRY_ONLY", "/out:" + str(exe),
                          str(check), str(FIXTURES / "ManagedTestHost.cs")], [str(exe)]):
-                proc = subprocess.run(cmd, cwd=d, env=dict(os.environ, RBQA=str(log)), timeout=45,
+                proc = subprocess.run(cmd, cwd=d, env=dict(os.environ, RBQA=str(log)), timeout=110,
                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
                 self.assertEqual(proc.returncode, 0, proc.stdout.decode("utf-8", "replace"))
             self.assertIn("geometry tests passed", log.read_text(encoding="utf-8-sig"))
+            print(log.read_text(encoding="utf-8-sig"), flush=True)
 
     def test_saved_stock_in_disposable_nx_part(self):
         nx = Path(os.environ.get("UGII_BASE_DIR", ""))
@@ -89,6 +90,7 @@ public class REST_BOUNDARY {
             detail = result + "\n" + proc.stdout.decode("utf-8", "replace")[-2000:]
             self.assertEqual(proc.returncode, 0, detail)
             self.assertIn("QA COMPLETE", result, detail)
+            print(result, flush=True)
 
 
 if __name__ == "__main__":
