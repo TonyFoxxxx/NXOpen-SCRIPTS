@@ -2,6 +2,12 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-23 — REST_BOUNDARY V1
+
+- Compare IPW and Part along the Z axis of the operation MCS or the current WCS. Set the stock threshold, XY grid step and minimum area.
+- Select areas in the preview and create closed chains of line segments on one plane. Overlapping offsets merge. A single Undo removes the new curves.
+- [Guide](docs/en/rest-boundary.md) with instructions for selecting a saved IPW if automatic retrieval is unavailable.
+
 ## 2026-12-23 — PATTERN_CURVE V1.15
 
 Select **Inside** or **Outside** separately for Part and Blank with **TANTO**. **ON** hides the selector and clears the pending choice. This release also includes edge selection from V1.14. Use **Single Curve** for one edge or **Face Edges** for all edges of a face. **Припуск Part** remains available. [Guide](docs/en/pattern-curve.md#latest-release).

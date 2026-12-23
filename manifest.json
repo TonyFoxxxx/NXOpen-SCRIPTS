@@ -105,6 +105,16 @@
       "release_date": "2026-12-23"
     },
     {
+      "id": "REST_BOUNDARY",
+      "name": "REST_BOUNDARY",
+      "file": "REST_BOUNDARY.cs",
+      "version": "V1",
+      "path": "scripts/REST_BOUNDARY.cs",
+      "sha256": "f7228787c464301835bc5405ba6988577d3d6b200895c6af5e1d826ae1d6372b",
+      "description": "Замкнутые контуры по остатку между IPW и Part. Выбор областей, расширение наружу и плоскость Z для доработки.",
+      "release_date": "2026-12-23"
+    },
+    {
       "id": "NX_PlanarMill_Select_Curves",
       "name": "Оси гравировки для PLANAR_MILL",
       "file": "NX_PlanarMill_Select_Curves.cs",
