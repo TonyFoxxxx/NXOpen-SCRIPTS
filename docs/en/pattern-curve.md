@@ -4,7 +4,15 @@
 
 ## Latest release
 
-**V1.11 · 2026-12-22.** When you reopen PATTERN_CURVE in the same NX session, the settings panels and report can reuse WebView2. The journal reads the current CAM operation and its boundaries again. Previous selections are cleared.
+**V1.12 · 2026-12-23.** Fixed NX error **580079** when closing a part after adding or replacing CAM boundaries from model curves. The journal now releases the temporary boundary used to read the default tool side.
+
+If NX already reported “Attempt to delete an object which is still referenced” with an earlier version, save your work, verify the saved files and restart NX. Updating the journal leaves objects created earlier in that session in memory.
+
+Tested in Designcenter 2606 with Planar Mill and Planar Profiling. The tests covered Part and Blank, repeated selections, replacement, undo, saving, closing, reopening and checking the saved boundaries. Other NX builds and turning operations were not tested for this release.
+
+## Menu and WebView2
+
+When you reopen PATTERN_CURVE in the same NX session, the settings panels and report can reuse WebView2. The journal reads the current CAM operation and its boundaries again. Previous selections are cleared.
 
 The first run still starts WebView2 after the mode menu appears. When you close the panel, the journal replaces the page with a blank document and keeps one hidden browser control on the NX UI thread. This uses some RAM until NX exits. On supported runtimes the journal requests lower memory use while idle. If the control is unavailable when you reopen the panel, the journal starts WebView2 again. Restarting NX also gives you a fresh browser.
 

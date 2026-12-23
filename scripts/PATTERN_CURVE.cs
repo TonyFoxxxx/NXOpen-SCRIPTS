@@ -1,5 +1,5 @@
 // PATTERN_CURVE — добавление кривых и создание массива границ CAM.
-// SCRIPT_VERSION: V1.11
+// SCRIPT_VERSION: V1.12
 // Рабочее имя: PATTERN_CURVE.cs. Siemens NX / Designcenter, Windows x64.
 
 using System;
@@ -19,7 +19,7 @@ using V = PatternChains.V;
 
 public class PATTERN_CURVE
 {
-    private const string SCRIPT_VERSION = "V1.11";
+    private const string SCRIPT_VERSION = "V1.12";
     internal static readonly string Title = "PATTERN_CURVE — " + SCRIPT_VERSION + " — " +
         Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
 
@@ -4327,12 +4327,11 @@ internal static class PatternEngine
             var builder = part.CAMSetup.CAMOperationCollection.CreateBuilder(op);
             try
             {
-                var available = new Boundary[2];
                 for (int k=0; k<2; k++)
                 {
                     var target = targets[k];
-                    available[k] = BoundaryFor(builder, k == 0);
-                    if (available[k] == null)
+                    var boundary = BoundaryFor(builder, k == 0);
+                    if (boundary == null)
                     {
                         if (target.Enabled) throw new InvalidOperationException(target.Name + " недоступны.");
                         continue;
@@ -4340,24 +4339,30 @@ internal static class PatternEngine
                     target.Before = PatternSnapshot.Read(uf.Cambnd, op.Tag, target.Kind);
                     if (!target.Enabled) continue;
                     target.Effective = Effective(uf, op, target);
-                    BoundarySet defaults;
-                    if (available[k] is BoundaryPlanarMill) defaults = available[k].CreateBoundarySetPlanarMill();
-                    else if (builder.GetType().Name.IndexOf("Turning", StringComparison.OrdinalIgnoreCase) >= 0)
-                        defaults = available[k].CreateBoundaryTurnSet();
-                    else defaults = available[k].CreateBoundaryMillingSet();
-                    target.MaterialSide = defaults.ToolSide == BoundarySet.ToolSideTypes.OutsideOrRight
-                        ? CamMaterialSide.CamMaterialSideOutRight : CamMaterialSide.CamMaterialSideInLeft;
-                    if (replaceCurves && !target.Before.Inherited) continue;
-                    foreach (var row in available[k].BoundaryList.GetContents())
+                    var list = boundary.BoundaryList;
+                    if (!replaceCurves || target.Before.Inherited)
                     {
-                        string key = Members(row);
-                        if (key != null && (job.Plane == null || job.Plane.SamePlane(row)))
+                        foreach (var row in list.GetContents())
                         {
-                            string match = key + "/" + row.BoundaryType;
-                            target.Existing.Add(match);
-                            if (!target.MatchesPosition(row)) target.Existing.Add(match + "/change");
+                            string key = Members(row);
+                            if (key != null && (job.Plane == null || job.Plane.SamePlane(row)))
+                            {
+                                string match = key + "/" + row.BoundaryType;
+                                target.Existing.Add(match);
+                                if (!target.MatchesPosition(row)) target.Existing.Add(match + "/change");
+                            }
                         }
                     }
+                    // Give the temporary set to this uncommitted builder before reading ToolSide.
+                    // Otherwise its member list can survive Destroy() and block part close (NX 580079).
+                    BoundarySet defaults;
+                    if (boundary is BoundaryPlanarMill) defaults = boundary.CreateBoundarySetPlanarMill();
+                    else if (builder.GetType().Name.IndexOf("Turning", StringComparison.OrdinalIgnoreCase) >= 0)
+                        defaults = boundary.CreateBoundaryTurnSet();
+                    else defaults = boundary.CreateBoundaryMillingSet();
+                    list.Append(defaults);
+                    target.MaterialSide = defaults.ToolSide == BoundarySet.ToolSideTypes.OutsideOrRight
+                        ? CamMaterialSide.CamMaterialSideOutRight : CamMaterialSide.CamMaterialSideInLeft;
                 }
             }
             finally { builder.Destroy(); }

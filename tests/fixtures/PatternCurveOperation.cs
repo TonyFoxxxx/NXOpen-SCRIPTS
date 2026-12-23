@@ -288,6 +288,20 @@ internal static class AssignedFixture
         Check(mixed.Count==2 && mixed.Exists(row=>row.Raw.Tags[0]==circle.Tag) &&
               mixed.Exists(row=>row.Raw.Tags[0]==edges[0] && row.Raw.Members[0].has_stock==1 &&
                 Math.Abs(row.Raw.Members[0].stock-.12)<1e-6),"preserve edge and member stock during replacement");
+        // An orphaned boundary can survive a successful save and fail only on explicit unload (NX 580079).
+        string file=p.FullPath;
+        using(var save=p.Save(BasePart.SaveComponents.False,BasePart.CloseAfterSave.False))
+            Check(save.NumberUnsavedParts==0,"save disposable part");
+        p.Close(BasePart.CloseWholeTree.True,BasePart.CloseModified.CloseModified,null);
+        Check(s.Parts.Work==null,"part still loaded after PATTERN_CURVE");
+        p=(Part)s.Parts.OpenBaseDisplay(file,out load);
+        using(load) Check(load.NumberUnloadedParts==0,"reopen saved part");
+        var restored=Job("PLANAR_MILL");
+        Check(restored.PartCount==2 && AssignedCatalog.Read(restored).Rows.Count==2,
+              "expected only the original edge and the replacement circle after reload");
+        p.Close(BasePart.CloseWholeTree.True,BasePart.CloseModified.CloseModified,null);
+        Check(s.Parts.Work==null,"reloaded part still open");
+        Say("PASS save, explicit close, reopen, persisted boundaries and second close.");
         Say("ALL CHECKS PASSED");
     }
 }

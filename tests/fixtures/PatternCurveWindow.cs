@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 // The Windows runner supplies the real WebView2. Only the CAM selections are supplied by the fixture.
 public partial class PATTERN_CURVE
 {
-    private const string SCRIPT_VERSION="V1.11";
+    private const string SCRIPT_VERSION="V1.12";
     private const string Title="PATTERN_CURVE — " + SCRIPT_VERSION + " — WebView2 fixture";
     private static IntPtr owner;
     private static bool picked, directChecked, replaced, applied;

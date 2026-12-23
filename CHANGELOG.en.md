@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-23 — PATTERN_CURVE V1.12
+
+Fixed NX error **580079** when closing a part after adding or replacing CAM boundaries from model curves. The journal now releases the temporary boundary used to read the default tool side. [Guide](docs/en/pattern-curve.md#latest-release).
+
 ## 2026-12-22 — DXF export V1.21
 
 Face picking now uses the NX selection manager without loading `Select Object.dlx`. After a pick or cancellation, the journal checks that the menu is on screen and responds. If the panel cannot be restored, the journal releases its lock on NX and cancels the export. [Guide](docs/en/export-dxf.md#latest-release).
