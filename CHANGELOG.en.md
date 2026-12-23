@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-23 — PATTERN_CURVE V1.13
+
+Use **Припуск Part** to set member stock for selected Part contours and their copies in Planar Mill and Planar Profiling. The option works with model curves and existing operation boundaries. It leaves the ON/TANTO choice intact. [Guide](docs/en/pattern-curve.md#latest-release).
+
 ## 2026-12-23 — PATTERN_CURVE V1.12
 
 Fixed NX error **580079** when closing a part after adding or replacing CAM boundaries from model curves. The journal now releases the temporary boundary used to read the default tool side. [Guide](docs/en/pattern-curve.md#latest-release).

@@ -22,7 +22,7 @@
 | [PlanarCHIK.cs](scripts/PlanarCHIK.cs) | V1.01 | Tool Position On для границ выбранных PLANAR_MILL и единый припуск Stock по запросу. | [Все функции](docs/planarchik.md) |
 | [NX_Planar_Add_Curves.cs](scripts/NX_Planar_Add_Curves.cs) | V1.12 | По одной границе на кривую в Part и/или Blank, ON/TANTO, плоскость со смещением и живая палитра подсветки. | [Все функции](docs/planar-add-curves.md) |
 | [NX_Spiral_Pocket.cs](scripts/NX_Spiral_Pocket.cs) | V1.15 | Спираль из сопряжённых дуг в круглых карманах с учётом Intol и Outtol. Тест для NX 2606. Нужна лицензия NX Open Author. | [Все функции](docs/spiral-pocket.md) |
-| [PATTERN_CURVE.cs](scripts/PATTERN_CURVE.cs) | V1.12 | Добавление и замена контуров из кривых в Part и Blank, создание массива в одной CAM-операции. | [Все функции](docs/pattern-curve.md) |
+| [PATTERN_CURVE.cs](scripts/PATTERN_CURVE.cs) | V1.13 | Добавление, замена и массив контуров в Part и Blank. Припуск для элементов Part. | [Все функции](docs/pattern-curve.md) |
 | [NX_PlanarMill_Select_Curves.cs](scripts/NX_PlanarMill_Select_Curves.cs) | V1.25 | Оси гравировки и точки D/2 для выбранной или новой PLANAR_MILL. | [Все функции](docs/planar-mill-curves.md) |
 | [NX_Engraving_Operation_Diagnostic.cs](scripts/NX_Engraving_Operation_Diagnostic.cs) | V1.01 | Снимок параметров операции гравировки, отчёт и JSON для диагностики. | [Все функции](docs/engraving-operation-diagnostic.md) |
 | [NX_GOST_Smooth_Text.cs](scripts/NX_GOST_Smooth_Text.cs) | V1.01 | Создание однолинейного текста ГОСТ А из линий и гладких сплайнов по внешнему FON. | [Все функции](docs/gost-smooth-text.md) |
@@ -41,7 +41,11 @@
 
 По ссылке **«Все функции»** доступны возможности скрипта, порядок запуска, настройки, создаваемые файлы и ограничения. Изменения между версиями перечислены в [CHANGELOG.md](CHANGELOG.md).
 
-### Последнее обновление — PATTERN_CURVE V1.12 · 23.12.2026
+### Последнее обновление — PATTERN_CURVE V1.13 · 23.12.2026
+
+В обоих разделах появилась галочка **«Припуск Part»** для Planar Mill и Planar Profiling. Заданное значение применяется к каждому элементу выбранных контуров Part и их копий. Положение ON или TANTO выбирается независимо. [Руководство](docs/pattern-curve.md#изменения-последней-версии).
+
+### Также опубликовано — PATTERN_CURVE V1.12 · 23.12.2026
 
 Исправлена ошибка NX **580079** при закрытии детали после добавления или замены контуров из кривых модели. Скрипт освобождает временную границу, по которой определяет сторону инструмента. [Руководство](docs/pattern-curve.md#изменения-последней-версии).
 

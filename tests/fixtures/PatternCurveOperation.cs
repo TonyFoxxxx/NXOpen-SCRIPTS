@@ -220,6 +220,71 @@ internal static class AssignedFixture
         s.UndoToMark(start,null);s.DeleteUndoMark(start,null);
         Say("PASS curve replacement in one or both roles, shared grid, original geometry, single undo and rollback.");
     }
+    private static void TestStock(Part p,string op){
+        Check(MemberStock.Parse(" +0,12 ")==.12 && MemberStock.Parse("-.3")==-.3 && MemberStock.Parse("0")==0,"stock decimals");
+        foreach(var invalid in new[]{"", "1.2,3", "1e3", "NaN", "Infinity", "0\0"}){
+            bool refused=false;
+            try{MemberStock.Parse(invalid);}catch(ArgumentException){refused=true;}
+            Check(refused,"bad stock input "+invalid);
+        }
+        var first=Job(op);
+        var mark=first.Session.SetUndoMark(Session.MarkVisibility.Visible,"member stock fixture");
+        var circle=p.Curves.CreateArc(new Point3d(0,12,11.33),new Vector3d(1,0,0),new Vector3d(0,1,0),2,0,2*Math.PI);
+        first.Sources.Add(circle);
+        PatternEngine.Apply(first,1,1,true,true,false,true,false,.33);
+        var seed=AssignedCatalog.Read(first);
+        Check(seed.Rows.Count==2 && seed.Rows[0].Raw.Members[0].has_stock==1 &&
+              seed.Rows[0].Raw.Members[0].stock==.33 && seed.Rows[1].Raw.Members[0].has_stock==0,"only Part has Stock");
+        var line=p.Curves.CreateLine(new Point3d(0,4,0),new Point3d(5,4,0));
+        var end=p.Curves.CreateLine(new Point3d(5,4,0),new Point3d(5,6,0));
+        var add=Job(op);add.Sources.Add(line);add.Sources.Add(end);
+        PatternEngine.Apply(add,2,1,true,true,true,false,false,.15);
+        var mid=AssignedCatalog.Read(add);
+        Check(mid.Rows.Count==6 && mid.Rows.FindAll(x=>x.Role==0 && x.Raw.Tags.Length==2 && x.Tanto &&
+              Array.TrueForAll(x.Raw.Members,m=>m.has_stock==1&&m.stock==.15)).Count==2,"stock on entire TANTO chain and copy");
+        Check(mid.Rows.Exists(x=>x.Raw.Key==seed.Rows[0].Raw.Key)&&mid.Rows.Exists(x=>x.Raw.Key==seed.Rows[1].Raw.Key),"unrelated contours");
+        var repeat=Job(op);repeat.Sources.Add(line);repeat.Sources.Add(end);
+        PatternEngine.Apply(repeat,1,1,true,false,true,false,false,-.025);
+        var orig=AssignedCatalog.Read(repeat);
+        var source=orig.Rows.Find(x=>x.Role==0&&Array.IndexOf(x.Raw.Tags,line.Tag)>=0);
+        Check(orig.Rows.Count==6 && source.Tanto && Array.TrueForAll(source.Raw.Members,m=>m.has_stock==1&&m.stock==-.025),"revise original without duplicate");
+        Check(mid.Before[1].SameAs(orig.Before[1]),"Blank untouched on revision");
+        var again=Job(op);
+        var inner=first.Session.SetUndoMark(Session.MarkVisibility.Visible,"member stock only");
+        AssignedPattern.Apply(again,orig,new[]{source.Id},1,1,true,new[]{false,false},new[]{-1,-1},0);
+        var zero=AssignedCatalog.Read(again);
+        Check(zero.Rows.Count==6 && zero.Rows.Exists(x=>x.Role==0 && x.Tanto && Array.IndexOf(x.Raw.Tags,line.Tag)>=0 &&
+              Array.TrueForAll(x.Raw.Members,m=>m.has_stock==1&&m.stock==0)),"explicit zero");
+        first.Session.UndoToMark(inner,null);first.Session.DeleteUndoMark(inner,null);
+        orig.CheckCurrent(Job(op));
+        var keep=Job(op);
+        AssignedPattern.Apply(keep,orig,new[]{source.Id},2,1,true,new[]{false,false},new[]{-1,-1});
+        var clone=AssignedCatalog.Read(keep);
+        Check(clone.Rows.FindAll(x=>x.Role==0&&x.Raw.Tags.Length==2&&Array.TrueForAll(x.Raw.Members,m=>m.has_stock==1&&m.stock==-.025)).Count==2,
+              "without override source stock copied");
+        var selected=clone.Rows.Find(x=>x.Role==0&&Array.IndexOf(x.Raw.Tags,line.Tag)>=0);
+        var edit=Job(op);
+        AssignedPattern.Apply(edit,clone,new[]{selected.Id},2,1,false,new[]{true,true},new[]{0,1},.2);
+        var after=AssignedCatalog.Read(edit);
+        Check(after.Rows.Count==9 && after.Rows.FindAll(x=>x.Role==0&&!x.Tanto&&x.Raw.Tags.Length==2&&
+              Array.TrueForAll(x.Raw.Members,m=>m.has_stock==1&&m.stock==.2)).Count==2,"explicit new and existing Part stock");
+        Check(after.Rows.FindAll(x=>x.Role==1&&Array.Exists(x.Raw.Members,m=>m.has_stock!=0&&m.stock==.2)).Count==0,"never apply Part override to Blank");
+        Check(after.Rows.Exists(x=>x.Raw.Key==seed.Rows[0].Raw.Key),"nonselected Part unchanged");
+        var blocked=Job(op);blocked.Sources.Add(circle);bool refusedBlank=false;
+        try{PatternEngine.Apply(blocked,1,1,false,true,false,false,true,.1);}catch(ArgumentException){refusedBlank=true;}
+        Check(refusedBlank,"stock with no Part destination");
+        after.CheckCurrent(Job(op));
+        var rollback=Job(op);rollback.Sources.Add(circle);
+        int total=Curves(p);Remaining=2;bool interrupted=false;
+        try{PatternEngine.Apply(rollback,2,1,true,false,false,false,true,.17);}
+        catch(InvalidOperationException ex){interrupted=ex.Message.Contains("Injected");}
+        Check(interrupted&&!rollback.UndoUncertain&&total==Curves(p),"rollback stock replacement");
+        after.CheckCurrent(Job(op));
+        first.Session.UndoToMark(mark,null);first.Session.DeleteUndoMark(mark,null);
+        Check(AssignedCatalog.Read(Job(op)).Rows.Count==0,"undo stock fixture");
+        Say("PASS "+op+" custom member stock, signed inputs, OFF, zero, copy, selective override, blank protection and rollback.");
+    }
+
     internal static void Run(){
         var s=Session.GetSession();PartLoadStatus load;
         var p=(Part)s.Parts.OpenBaseDisplay(Path.Combine(Environment.GetEnvironmentVariable("PC_QA"),"sample.prt"),out load);load.Dispose();
@@ -228,6 +293,8 @@ internal static class AssignedFixture
         TestPointPicking(Job(op),p);
         TestDirect(p,op);
         TestCounts(p,op);
+        TestStock(p,op);
+        TestStock(p,"PLANAR_MILL");
         TestReplace(p,op);
         var line=p.Curves.CreateLine(new Point3d(214,0,11.33),new Point3d(216,0,11.33));line.SetName("Engraving S");
         job.Sources.Add(line);job.Plane=new PlanarBoundaryPlane(p,uf,new Point3d(108,-108,11.33),new Vector3d(0,0,-1));
@@ -283,7 +350,7 @@ internal static class AssignedFixture
         Check(check.Rows.Count==2&&check.Rows.TrueForAll(row=>row.Raw.Members[0].has_stock==1&&Math.Abs(row.Raw.Members[0].stock-.12)<1e-6),"model edge and custom stock");
         Say("PASS work-part edge and member stock copied.");
         var replace=Job("PLANAR_MILL");replace.Sources.Add(circle);
-        PatternEngine.Apply(replace,1,1,true,false,false,false,true);
+        PatternEngine.Apply(replace,1,1,true,false,false,false,true,.075);
         var mixed=AssignedCatalog.Read(replace).Rows;
         Check(mixed.Count==2 && mixed.Exists(row=>row.Raw.Tags[0]==circle.Tag) &&
               mixed.Exists(row=>row.Raw.Tags[0]==edges[0] && row.Raw.Members[0].has_stock==1 &&
@@ -299,6 +366,9 @@ internal static class AssignedFixture
         var restored=Job("PLANAR_MILL");
         Check(restored.PartCount==2 && AssignedCatalog.Read(restored).Rows.Count==2,
               "expected only the original edge and the replacement circle after reload");
+        var savedRows=AssignedCatalog.Read(restored).Rows;
+        Check(savedRows.Exists(x=>x.Raw.Members[0].has_stock==1&&Math.Abs(x.Raw.Members[0].stock-.075)<1e-8)&&
+              savedRows.Exists(x=>x.Raw.Members[0].has_stock==1&&Math.Abs(x.Raw.Members[0].stock-.12)<1e-8),"old and new stocks after reopen");
         p.Close(BasePart.CloseWholeTree.True,BasePart.CloseModified.CloseModified,null);
         Check(s.Parts.Work==null,"reloaded part still open");
         Say("PASS save, explicit close, reopen, persisted boundaries and second close.");

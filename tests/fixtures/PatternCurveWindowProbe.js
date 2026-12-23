@@ -16,6 +16,10 @@
     check(panel.querySelectorAll('.route-choice').length===2 && panel.scrollHeight<=panel.clientHeight &&
           panel.scrollWidth<=panel.clientWidth,'launcher overflow '+innerWidth+'x'+innerHeight);
   }
+  function stock(value){
+    const box=$('stock-value');
+    box.value=value;box.dispatchEvent(new Event('input',{bubbles:true}));
+  }
   async function directCurves(){
     function checkCounts(...expected){
       for(const [r,value] of expected.entries()){
@@ -36,6 +40,7 @@
     }
     check($('count-0') && $('apply').disabled,'array by default');
     checkCounts('31','0');
+    check(!$('use-stock').checked && $('stock-value').disabled && document.querySelector('.stock-field').textContent==='мм','stock opt in');
     const replace=()=>$('replace-curves'),scope=()=>document.querySelector('.replace-curves small').textContent;
     check(!replace().checked && scope().includes('Только из Part.'),'append by default');
     count(0,'10');count(1,'');
@@ -43,10 +48,19 @@
     check(!document.querySelector('[data-action^="point-"],.counts') && $('apply').disabled,'no points, curves required');
     click('curves');await waitFor(()=>!busy && s.geometry===1);
     check(!$('apply').disabled && !$('total') && !s.points.some(Boolean),'ready without a grid');
+    $('use-stock').click();
+    check(document.activeElement===$('stock-value'),'stock focused');
+    for(const value of ['','--2','1.2.3','NaN','2e4']) {
+      stock(value);
+      check($('apply').disabled && $('stock-value').getAttribute('aria-invalid')==='true','invalid stock '+value);
+    }
+    stock('0');
+    check(!$('apply').disabled && $('stock-value').getAttribute('aria-invalid')==='false','stock zero');
     replace().click();
     document.querySelector('[data-dest="0"]').click();
     check($('apply').disabled && replace().disabled && !replace().checked,'no destination resets replacement');
     checkCounts('31','0');
+    check(!$('use-stock').checked && $('use-stock').disabled && $('stock-value').disabled,'no override for Blank');
     document.querySelector('[data-dest="1"]').click();
     check(!$('apply').disabled && !replace().disabled && scope().includes('Только из Blank.'),'blank only');
     document.querySelector('[data-dest="0"]').click();click('pos-1-TANTO');
@@ -55,16 +69,20 @@
     click('apply');await waitFor(()=>!busy);
     check(!s.notice,'direct payload '+s.notice);
     replace().click();
+    $('use-stock').click();stock('-0,025');
+    check(!$('apply').disabled && document.querySelector('.stock-row').scrollWidth<=document.querySelector('.stock-row').clientWidth,'negative comma and layout');
     check(replace().checked && scope().includes('Part и Blank') && $('apply').textContent==='Заменить границы','replace both');
     checkCounts('31','0');
     click('apply');await waitFor(()=>!busy);
     check(!s.notice && replace().checked,'replace payload '+s.notice);
     click('auto-plane');await waitFor(()=>!busy && !s.plane);
     click('curve-array');
-    check(replace().checked,'also available for grids');
+    check(replace().checked && $('use-stock').checked && $('stock-value').value==='-0,025','also available for grids');
     await choose(1);checkCounts('0','100');
+    check(!$('use-stock').checked && $('stock-value').disabled && document.querySelector('.stock-field').textContent==='in','other operation resets stock');
     check(!replace().checked && $('apply').textContent==='Добавить в операцию','new operation resets replacement');
     await choose(2);checkCounts('—','3100');
+    check(!$('use-stock') && !$('stock-value'),'unsupported operation');
     check(document.querySelector('[data-dest="0"]').disabled && scope().includes('Только из Blank.'),'unsupported Part');
     await choose(0);checkCounts('31','0');
     check($('count-0').value==='10' && $('count-1').value==='' && $('apply').disabled,'restore array inputs');
@@ -88,7 +106,7 @@
     if (window.testReopen) {
       check(s.page==='menu' && !window.switched,'new menu');
       click('enter-curves');await waitFor(()=>window.switched && !busy && s.page==='curves');
-      check(!s.geometry && !s.plane && !s.points.some(Boolean) && !$('replace-curves').checked &&
+      check(!$('use-stock').checked && !s.geometry && !s.plane && !s.points.some(Boolean) && !$('replace-curves').checked &&
             s.existing.join(',')==='7,2' && $('apply').disabled,'old part or stale form restored');
       send('qa','fresh');click('close');return;
     }
@@ -145,6 +163,9 @@
     check(getComputedStyle($('route-mode')).outlineOffset==='0px','focus outline');
     $('route-mode').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
     check($('choice-popup').hidden && s.page==='boundaries' && !$('apply').disabled,'popup escape');
+    check(!$('use-stock').checked,'stock does not cross modes');
+    $('use-stock').click();stock('0.12');
+    check(!$('apply').disabled,'positive dot stock');
     send('qa','boundaries');click('apply');
   } catch(error) {send('qa','ERROR '+error.stack);send('close');}
 })();

@@ -4,6 +4,19 @@
 
 ## Latest release
 
+**V1.13 · 2026-12-23.** Use **Припуск Part** to set member stock for selected Part contours and their copies in Planar Mill and Planar Profiling. The option works with model curves and existing operation boundaries. It leaves the ON/TANTO choice intact.
+
+## Part stock
+
+1. In **Кривые с модели** or **Границы из операции**, choose an operation with a Planar Milling editor and include **Part Boundaries** in the destination. For **Как в операции**, select a Part contour.
+2. Turn on **Припуск Part** and enter the value in work part units (mm or in). For example, both **0.2** and **0,2** set the same stock. Negative values are accepted. An explicit **0** enables a zero override.
+3. Apply the change. NX stores **Custom Member Data → Stock** on every member of each targeted Part contour, including the original position. This also works with **Без массива**. Selecting an existing contour again updates its stock without duplicating it.
+4. The option is off by default. Leave it off to preserve the existing settings when copying contours. It resets when you change operations. The entered value does not apply to Blank or unrelated contours. The separate replacement option still removes existing curve contours in the chosen destinations.
+
+The report shows the requested stock and unit. The journal checks the saved settings. You can undo the entire edit with **Ctrl+Z**.
+
+## Closing a part
+
 **V1.12 · 2026-12-23.** Fixed NX error **580079** when closing a part after adding or replacing CAM boundaries from model curves. The journal now releases the temporary boundary used to read the default tool side.
 
 If NX already reported “Attempt to delete an object which is still referenced” with an earlier version, save your work, verify the saved files and restart NX. Updating the journal leaves objects created earlier in that session in memory.

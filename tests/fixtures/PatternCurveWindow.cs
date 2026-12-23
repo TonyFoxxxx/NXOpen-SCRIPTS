@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 // The Windows runner supplies the real WebView2. Only the CAM selections are supplied by the fixture.
 public partial class PATTERN_CURVE
 {
-    private const string SCRIPT_VERSION="V1.12";
+    private const string SCRIPT_VERSION="V1.13";
     private const string Title="PATTERN_CURVE — " + SCRIPT_VERSION + " — WebView2 fixture";
     private static IntPtr owner;
     private static bool picked, directChecked, replaced, applied;
@@ -158,12 +158,12 @@ public partial class PATTERN_CURVE
             }
             if(action=="apply"||action=="replace"){
                 if(Page=="curves"){
-                    if(NativeEnabled(owner)||plane==""||data!="1;1;0;1;1;ON;TANTO;"||Array.Exists(coords,v=>v!="null"))
+                    if(NativeEnabled(owner)||plane==""||data!=("1;1;0;1;1;ON;TANTO;"+(action=="replace"?";-0,025":""))||Array.Exists(coords,v=>v!="null"))
                         throw new InvalidOperationException("Direct curve assignment: "+data);
                     if(action=="replace")replaced=true;else directChecked=true;
                     return; // Continue testing the array in this fixture.
                 }
-                if(action!="apply"||NativeEnabled(owner)||data!="10;10;1;1;0;source;source;0")throw new InvalidOperationException("Apply payload or blocked owner: "+data);
+                if(action!="apply"||NativeEnabled(owner)||data!="10;10;1;1;0;source;source;0;0.12")throw new InvalidOperationException("Apply payload or blocked owner: "+data);
                 applied=true;Result=new RunReport("fixture report","100",true);return;
             }
             throw new InvalidOperationException(action);
@@ -175,7 +175,7 @@ public partial class PATTERN_CURVE
                 "{\"id\":1,\"ordinal\":1,\"role\":1,\"count\":1,\"closed\":false,\"mode\":\"ON\",\"label\":\"Engraving\",\"problem\":\"\"}]":"[]";
             string counts=reopening?"[7,2]":selected==0?"[31,0]":selected==1?"[0,100]":"[null,3100]";
             string roles=selected==2?"[false,true]":"[true,true]";
-            return "{\"page\":"+J(Page)+",\"notice\":"+J(Notice)+",\"rev\":1,\"operations\":[\"ENGRAVE\",\"FASKA\",\"FACE_MILLING_MANUAL\"],\"selected\":"+selected+",\"roles\":"+roles+",\"existing\":"+counts+",\"points\":["+String.Join(",",coords)+"],\"geometry\":"+(picked?1:0)+",\"plane\":"+J(plane)+",\"rows\":"+rows+"}";
+            return "{\"page\":"+J(Page)+",\"notice\":"+J(Notice)+",\"rev\":1,\"operations\":[\"ENGRAVE\",\"FASKA\",\"FACE_MILLING_MANUAL\"],\"selected\":"+selected+",\"roles\":"+roles+",\"stockUnit\":"+J(selected==2?"":selected==1?"in":"мм")+",\"existing\":"+counts+",\"points\":["+String.Join(",",coords)+"],\"geometry\":"+(picked?1:0)+",\"plane\":"+J(plane)+",\"rows\":"+rows+"}";
         }
     }
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]private static extern IntPtr FindWindowW(string cls,string name);

@@ -1,5 +1,5 @@
 // PATTERN_CURVE — добавление кривых и создание массива границ CAM.
-// SCRIPT_VERSION: V1.12
+// SCRIPT_VERSION: V1.13
 // Рабочее имя: PATTERN_CURVE.cs. Siemens NX / Designcenter, Windows x64.
 
 using System;
@@ -19,7 +19,7 @@ using V = PatternChains.V;
 
 public class PATTERN_CURVE
 {
-    private const string SCRIPT_VERSION = "V1.12";
+    private const string SCRIPT_VERSION = "V1.13";
     internal static readonly string Title = "PATTERN_CURVE — " + SCRIPT_VERSION + " — " +
         Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
 
@@ -128,18 +128,19 @@ public class PATTERN_CURVE
             bool direct=false;
             job.Report="";job.Stage="Проверка параметров";
             try{
-                string[] a=data.Split(';');if(a.Length!=8)throw new ArgumentException("Неверные параметры добавления границ.");
+                string[] a=data.Split(';');if(a.Length!=8&&a.Length!=9)throw new ArgumentException("Неверные параметры добавления границ.");
                 int nx=Number(a[0]),ny=Number(a[1]);bool auto=Bit(a[2]);bool[] dest={Bit(a[3]),Bit(a[4])};
                 direct=Page=="curves" && nx==1 && ny==1;
                 if(job.Selected<0)throw new InvalidOperationException("Выберите CAM-операцию.");
                 int[] modes={Mode(a[5]),Mode(a[6])};
+                double? stock=a.Length==9?(double?)MemberStock.Parse(a[8]):null;
                 if(Page=="curves"){
                     if(modes[0]<0||modes[1]<0)throw new ArgumentException("Укажите ON или TANTO для границ.");
-                    PatternEngine.Apply(job,nx,ny,dest[0],dest[1],modes[0]==1,modes[1]==1,replaceCurves);
+                    PatternEngine.Apply(job,nx,ny,dest[0],dest[1],modes[0]==1,modes[1]==1,replaceCurves,stock);
                 }else{
                     if(catalog==null)throw new InvalidOperationException("Исходные границы операции не загружены.");
                     int[] ids=a[7].Length==0?new int[0]:Array.ConvertAll(a[7].Split(','),Number);
-                    AssignedPattern.Apply(job,catalog,ids,nx,ny,auto,dest,modes);
+                    AssignedPattern.Apply(job,catalog,ids,nx,ny,auto,dest,modes,stock);
                 }
                 Result=new RunReport(job.Report,job.Note,true,direct);
             }catch(Exception ex){
@@ -158,7 +159,9 @@ public class PATTERN_CURVE
                 b.Append(",\"operations\":[");
                 var names=job.OperationNames();for(int i=0;i<names.Count;i++){if(i>0)b.Append(',');b.Append(J(names[i]));}
                 b.Append("],\"selected\":").Append(job.Selected).Append(",\"rev\":").Append(Page=="boundaries"?sourceRevision:0).Append(",\"roles\":[").Append(job.HasPart?"true":"false").Append(',').Append(job.HasBlank?"true":"false").Append(']');
-                if(Page=="curves")b.Append(",\"existing\":[").Append(Count(job.PartCount)).Append(',').Append(Count(job.BlankCount)).Append(']');
+                if(job.Selected>=0&&job.HasPart&&job.SelectedOperation is PlanarMilling)
+                b.Append(",\"stockUnit\":").Append(J(MemberStock.Unit(job.Part)));
+            if(Page=="curves")b.Append(",\"existing\":[").Append(Count(job.PartCount)).Append(',').Append(Count(job.BlankCount)).Append(']');
                 b.Append(",\"geometry\":").Append(job.Sources.Count).Append(",\"plane\":").Append(J(job.Plane==null?"":job.Plane.Description)).Append(",\"points\":[");
                 for(int i=0;i<3;i++){if(i>0)b.Append(',');var p=job.Points[i];if(p.HasValue)b.Append('[').Append(F(p.Value.X)).Append(',').Append(F(p.Value.Y)).Append(',').Append(F(p.Value.Z)).Append(']');else b.Append("null");}
                 b.Append("],\"rows\":[");
@@ -1385,8 +1388,12 @@ input:disabled{ opacity: .55; cursor: default; }
 .none{ color: var(--muted); }
 .counts{ display: flex; flex-wrap: wrap; gap: 8px 13px; align-items: center; }
 .counts label{ display: inline-flex; align-items: center; gap: 7px; color: var(--soft); font-size: .84rem; }
-.counts input{ width: 64px; min-width: 0; height: 35px; border: 1px solid #d5d1dc; border-radius: 10px; padding: 6px 10px; background: white; font: inherit; font-size: .93rem; color: var(--ink); font-variant-numeric: tabular-nums; }
-.counts input[aria-invalid=true]{ border-color: #97444f; }
+.counts input, .stock-value{ width: 64px; min-width: 0; height: 35px; border: 1px solid #d5d1dc; border-radius: 10px; padding: 6px 10px; background: white; font: inherit; font-size: .93rem; color: var(--ink); font-variant-numeric: tabular-nums; }
+.stock-row{ display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 10px; padding:7px 0 3px; border-top:1px solid var(--fine); }
+.stock-field{ display:inline-flex; align-items:center; gap:7px; color:var(--soft); font-size:.84rem; }
+.stock-value{ width:96px; text-align:right; }
+.stock-value:disabled{ background:var(--paper); }
+.counts input[aria-invalid=true], .stock-value[aria-invalid=true]{ border-color: #97444f; }
 .total{ margin-left: auto; font-size: .83rem; color: var(--accent2); font-weight: 600; font-variant-numeric: tabular-nums; }
 .coord-rows{ margin-top: 7px; padding-top: 3px; border-top: 1px solid var(--fine); }
 .dest-row{ justify-content: space-between; }
@@ -1517,7 +1524,7 @@ function prefs(){
   if(p.op!==s.selected||p.rev!==s.rev){
     const first=s.roles.findIndex((available,i)=>available&&s.rows.some(r=>r.role===i&&!r.problem));
     const role=first>=0?first:Math.max(0,s.roles.indexOf(true));
-    Object.assign(p,{op:s.selected,rev:s.rev,scope:String(role),replace:false,checked:new Set(s.rows.filter(r=>!r.problem).map(r=>r.id)),auto:s.page==='boundaries',
+    Object.assign(p,{op:s.selected,rev:s.rev,scope:String(role),replace:false,useStock:false,stock:'0',checked:new Set(s.rows.filter(r=>!r.problem).map(r=>r.id)),auto:s.page==='boundaries',
       dest:s.roles.map((v,i)=>v&&i===role),modes:roles.map(()=>s.page==='curves'?'ON':'source')});
   }
   return p;
@@ -1701,9 +1708,14 @@ function positive(value){if(!/^\d+$/.test(value))return 0;const n=Number(value);
 const point=p=>p?'('+p.map(n=>number.format(n)).join(' / ')+')':'Не задана';
 // Keep the array inputs intact when assigning just the original model curves.
 const dimensions=p=>p.direct?[1,1]:p.counts.map(positive);
+function stockValid(p){
+  const v=p.stock.trim().replace(',','.');
+  return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(v)&&v.length<=32&&Number.isFinite(Number(v));
+}
 function error(p){
   if(s.selected<0)return 'Выберите CAM-операцию.';
   if(!s.roles.some(Boolean))return 'В этой операции NX не предоставляет Part или Blank Boundaries.';
+  if(p.useStock&&!stockValid(p))return 'Введите припуск для Part, например 0,2 или -0,05.';
   if(s.page==='curves'?!s.geometry:!pickedRows(p).length)return s.page==='curves'?'Выберите исходные кривые в модели.':'Отметьте хотя бы один исходный контур.';
   const [nx,ny]=dimensions(p);
   if(!nx||!ny||nx*ny>2147483647)return 'Введите положительные целые количества в пределах счётчика NX.';
@@ -1724,6 +1736,7 @@ function numbers(){
     $('total').textContent='Позиций: '+(n&&n<=2147483647?number.format(n):'—');
     for(let i=0;i<2;i++)$('count-'+i).setAttribute('aria-invalid',String(!positive(p.counts[i])||n>2147483647));
   }
+  if($('stock-value'))$('stock-value').setAttribute('aria-invalid',String(p.useStock&&!stockValid(p)));
   $('hint').textContent=issue||s.info||'';$('apply').disabled=!!issue;
 }
 function operation(){
@@ -1813,6 +1826,13 @@ function destination(p){
       boxSelect('mode-'+r,'Положение контура '+role,[['source','Из контура'],['ON','ON'],['TANTO','TANTO']],p.modes[r],true,off);
     rows+='<div class=""dest-row"">'+label+pos+'</div>';
   });
+  if(!active[0]||!s.stockUnit)p.useStock=false;
+  if(s.stockUnit){
+    rows+='<div class=""stock-row""><label class=""checkrow"" title=""Для каждого элемента выбранных контуров Part и их копий"">'+
+      '<input id=""use-stock"" type=""checkbox""'+flag(p.useStock,'checked')+flag(!active[0],'disabled')+'><span>Припуск Part</span></label>'+
+      '<label class=""stock-field""><input id=""stock-value"" class=""stock-value"" type=""text"" inputmode=""decimal"" maxlength=""32"" autocomplete=""off"" '+
+      'aria-label=""Припуск Part, '+eText(s.stockUnit)+'"" value=""'+eText(p.stock)+'""'+flag(!p.useStock,'disabled')+'>'+eText(s.stockUnit)+'</label></div>';
+  }
   if(curves){
     const names=roles.filter((_,i)=>active[i]).join(' и ');
     rows+='<label class=""checkrow replace-curves""><input id=""replace-curves"" type=""checkbox""'+flag(p.replace,'checked')+flag(!names,'disabled')+
@@ -1861,7 +1881,8 @@ document.addEventListener('click',e=>{
   if(a.startsWith('point-')){run('point',[a.slice(6),...p.counts.map(v=>positive(v)>1?'1':'0')].join(','));return;}
   if(a==='apply'){
     if(!error(p))run(s.page==='curves'&&p.replace?'replace':'apply',
-      [...dimensions(p),p.auto?1:0,...p.dest.map(v=>v?1:0),...p.modes,pickedRows(p).map(r=>r.id).join(',')].join(';'));
+      [...dimensions(p),p.auto?1:0,...p.dest.map(v=>v?1:0),...p.modes,pickedRows(p).map(r=>r.id).join(','),
+       ...(p.useStock?[p.stock.trim()]:[])].join(';'));
     return;
   }
   run(a);
@@ -1871,6 +1892,7 @@ document.addEventListener('change',e=>{
   if(t.id==='operation'){if(t.value!=='-1')run('operation',t.value);return;}
   if(t.id==='route-mode'){if(p.auto&&t.value==='custom')p.dest=targets(p);p.auto=t.value==='inherit';}
   else if(t.id.startsWith('mode-'))p.modes[Number(t.id.slice(5))]=t.value;
+  else if(t.id==='use-stock')p.useStock=t.checked;
   else if(t.id==='replace-curves')p.replace=t.checked;
   else if(t.dataset.dest!==undefined){
     p.dest[Number(t.dataset.dest)]=t.checked;
@@ -1879,9 +1901,19 @@ document.addEventListener('change',e=>{
   else if(t.dataset.src!==undefined)t.checked?p.checked.add(Number(t.dataset.src)):p.checked.delete(Number(t.dataset.src));
   else return;
   render();
+  if(t.id==='use-stock'){
+    const field=$(p.useStock?'stock-value':'use-stock');
+    field.focus({preventScroll:true});if(p.useStock)field.select();
+  }
   if(t.id==='replace-curves')$('replace-curves').focus({preventScroll:true});
 });
-document.addEventListener('input',e=>{if(!busy&&e.target.id.startsWith('count-')){prefs().counts[Number(e.target.id.slice(-1))]=e.target.value;s.notice='';numbers();}});
+document.addEventListener('input',e=>{
+  const t=e.target;if(busy)return;
+  if(t.id==='stock-value')prefs().stock=t.value;
+  else if(t.id.startsWith('count-'))prefs().counts[Number(t.id.slice(-1))]=t.value;
+  else return;
+  s.notice='';numbers();
+});
 let pressX=null;
 document.addEventListener('pointerdown',e=>{pressX=e.clientX;
   if(e.button!==0)return;
@@ -1894,7 +1926,7 @@ document.addEventListener('click',e=>{if(e.target.id?.startsWith('count-')&&(pre
 document.addEventListener('keydown',e=>{
   if(e.defaultPrevented||busy)return;
   if(e.key==='Escape'){e.preventDefault();if(s.page==='menu'||s.page==='report')send('close');else run('home');return;}
-  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='v'&&e.target.matches('.counts input')){e.preventDefault();send('paste');}
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='v'&&e.target.matches('.counts input,.stock-value')){e.preventDefault();send('paste');}
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='c'&&getSelection().toString()){e.preventDefault();send('copy',getSelection().toString());}
 });
 let noticeTimer;
@@ -1905,9 +1937,10 @@ function showNotice(text,duration){
 }
 window.chrome.webview.addEventListener('message',event=>{
   const next=JSON.parse(event.data);
-  if('paste' in next){const t=document.activeElement;if(t.matches('.counts input')){t.setRangeText(next.paste,t.selectionStart,t.selectionEnd,'end');t.dispatchEvent(new Event('input',{bubbles:true}));}return;}
+  if('paste' in next){const t=document.activeElement;if(t.matches('.counts input,.stock-value')){t.setRangeText(next.paste,t.selectionStart,t.selectionEnd,'end');t.dispatchEvent(new Event('input',{bubbles:true}));}return;}
   if('copied' in next){showNotice(next.copied?'Отчёт скопирован':'Не удалось открыть буфер обмена.',1700);return;}
   const scroll=s.page===next.page?$('panel').scrollTop:0;
+  if((s.page==='curves'||s.page==='boundaries')&&next.page!==s.page)prefs().useStock=false;
   if(s.page==='curves'&&next.page!=='curves')prefs().replace=false;
   s=next;busy=false;document.body.removeAttribute('aria-busy');render();$('panel').scrollTop=scroll;
   showNotice(s.page==='menu'?'':s.notice,6000);
@@ -3850,6 +3883,55 @@ internal sealed class PatternJob
     }
 }
 
+// Custom Member Data > Stock. The checkbox is independent of ON/TANTO.
+// A missing value preserves source settings. An explicit zero is a real override.
+internal static class MemberStock
+{
+    internal static string Unit(Part part) { return part.PartUnits == BasePart.Units.Inches ? "in" : "мм"; }
+
+    internal static double Parse(string text)
+    {
+        string value = text.Trim().Replace(',', '.');
+        double n;
+        if (value.Length > 32 || value.IndexOf('\0') >= 0 ||
+            !Double.TryParse(value, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+                             CultureInfo.InvariantCulture, out n) || Double.IsInfinity(n) || Double.IsNaN(n))
+            throw new ArgumentException("Введите числовой припуск, например 0,2 или -0,05.");
+        return n == 0 ? 0 : n;
+    }
+
+    internal static void Validate(PatternJob job, bool partTarget, double? value, StringBuilder log)
+    {
+        if (!value.HasValue) return;
+        if (!partTarget || !job.HasPart || !(job.SelectedOperation is PlanarMilling))
+            throw new ArgumentException("Припуск доступен для Part Boundaries в операциях Planar Milling.");
+        if (Double.IsNaN(value.Value) || Double.IsInfinity(value.Value))
+            throw new ArgumentException("Недопустимое значение припуска.");
+        log.AppendLine("Припуск Part: " + value.Value.ToString("G", CultureInfo.CurrentCulture) + " " +
+                       Unit(job.Part) + ". Только обрабатываемые контуры, включая исходную позицию.");
+    }
+
+    internal static UFCambnd.AppData With(UFCambnd.AppData data, double? value)
+    {
+        if (value.HasValue) { data.has_stock = 1; data.stock = value.Value; }
+        return data;
+    }
+
+    internal static bool Matches(BoundaryMemberSetPlanarMill member, double? value)
+    {
+        return !value.HasValue || (member != null && member.CustomStock && member.Stock == value.Value);
+    }
+
+    internal static bool Set(BoundaryMemberSetPlanarMill member, double? value)
+    {
+        if (Matches(member, value)) return false;
+        if (member == null) throw new InvalidOperationException("NX не поддерживает припуск на этом элементе границы.");
+        member.CustomStock = true;
+        member.Stock = value.Value;
+        return true;
+    }
+}
+
 internal static class PatternEngine
 {
     internal static string P(Point3d value)
@@ -3994,15 +4076,17 @@ internal static class PatternEngine
         internal string Name;
         internal CamGeomType Kind;
         internal bool Enabled, Tanto;
+        internal double? Stock;
         internal string Mode { get { return Tanto ? "TANTO" : "ON"; } }
         internal BoundarySet.ToolPositionTypes Position { get { return Tanto ? BoundarySet.ToolPositionTypes.Contact : BoundarySet.ToolPositionTypes.On; } }
-        internal bool MatchesPosition(BoundarySet row)
+        internal bool MatchesSettings(BoundarySet row)
         {
             if (row.ToolPosition != Position)
                 return false;
             foreach (var member in row.BoundaryMemberList.GetContents())
             {
                 var planar = member as BoundaryMemberSetPlanarMill;
+                if (!MemberStock.Matches(planar, Stock)) return false;
                 if (planar != null && planar.ToolPosition != (Tanto ? 1 : 0)) return false;
             }
             return true;
@@ -4099,6 +4183,7 @@ internal static class PatternEngine
         if (plane != null) plane.SetDefinition(ref definition);
         var memberData = new UFCambnd.AppData[tags.Length];
         for (int i=0; i<tags.Length; i++) memberData[i] = new UFCambnd.AppData {
+            has_stock = target.Stock.HasValue ? 1 : 0, stock = target.Stock.GetValueOrDefault(),
             // Non-planar editors may only accept the position at boundary level.
             tolerances = new double[2], has_tool_position = op is PlanarMilling ? 1 : 0,
             tool_position = target.Tanto ? CamToolPosition.CamToolPositionTanto : CamToolPosition.CamToolPositionOn
@@ -4121,12 +4206,13 @@ internal static class PatternEngine
                     string key = Members(row);
                     bool closed;
                     if (key == null || !(target.Expected.TryGetValue(key, out closed) || target.Revise.TryGetValue(key,out closed))
-                        || row.BoundaryType != Shape(closed) || (plane != null && !plane.SamePlane(row)) || target.MatchesPosition(row)) continue;
+                        || row.BoundaryType != Shape(closed) || (plane != null && !plane.SamePlane(row)) || target.MatchesSettings(row)) continue;
                     if (row.ToolPosition != target.Position) row.ToolPosition = target.Position;
                     foreach (var item in row.BoundaryMemberList.GetContents())
                     {
                         var planar = item as BoundaryMemberSetPlanarMill;
                         if (planar != null && planar.ToolPosition != (target.Tanto ? 1 : 0)) planar.ToolPosition = target.Tanto ? 1 : 0;
+                        MemberStock.Set(planar, target.Stock);
                     }
                     changed = true;
                 }
@@ -4185,7 +4271,7 @@ internal static class PatternEngine
                     if (!target.Before.SameAs(after)) throw new InvalidOperationException(target.Name + ": изменились прежние границы.");
                     continue;
                 }
-                var prior = target.Effective.Keys(target.Revise, plane);
+                var prior = target.Effective.Keys(target.Revise, plane, target.Stock);
                 var actual = after.Keys(target.Revise, plane);
                 var counts = new Dictionary<string,int>();
                 foreach (string key in actual) { int n; counts.TryGetValue(key, out n); counts[key] = n + 1; }
@@ -4207,7 +4293,7 @@ internal static class PatternEngine
                     string key = Members(row);
                     bool closed;
                     if (key == null) continue;
-                    if (!(target.Expected.TryGetValue(key, out closed) || target.Revise.TryGetValue(key,out closed)) || row.BoundaryType != Shape(closed) || !target.MatchesPosition(row) || (plane != null && !plane.SamePlane(row)))
+                    if (!(target.Expected.TryGetValue(key, out closed) || target.Revise.TryGetValue(key,out closed)) || row.BoundaryType != Shape(closed) || !target.MatchesSettings(row) || (plane != null && !plane.SamePlane(row)))
                     {
                         if (unmatched.Count < 4) unmatched.Add("[" + key + "] " + row.BoundaryType + ", " + row.ToolPosition + ", " + row.PlaneType +
                             (plane != null && row.PlaneType == BoundarySet.PlaneTypes.UserDefined && row.Plane != null ?
@@ -4223,7 +4309,7 @@ internal static class PatternEngine
                     foreach (var item in target.Revise) required.Add(item.Key,item.Value);
                     foreach (var item in required)
                         if (!found.Contains(item.Key) && missing.Count < 4) missing.Add("[" + item.Key + "] " + Shape(item.Value));
-                    throw new InvalidOperationException(target.Name + ": NX подтвердил состав кривых, плоскость, тип Open/Closed и положение " + target.Mode + " для " +
+                    throw new InvalidOperationException(target.Name + ": NX подтвердил состав кривых, плоскость, тип Open/Closed и параметры элементов, положение " + target.Mode + " для " +
                         found.Count + " из " + required.Count + " назначенных границ. Ожидались: " + String.Join(" / ",missing) +
                         ". Прочитаны: " + String.Join(" / ",unmatched) + ".");
                 }
@@ -4272,7 +4358,7 @@ internal static class PatternEngine
         target.Removed = remove.Count;
     }
 
-    internal static void Apply(PatternJob job, int nx, int ny, bool usePart, bool useBlank, bool partTanto = false, bool blankTanto = false, bool replaceCurves = false)
+    internal static void Apply(PatternJob job, int nx, int ny, bool usePart, bool useBlank, bool partTanto = false, bool blankTanto = false, bool replaceCurves = false, double? stock = null)
     {
         job.CheckPart();
         if (job.Finished || job.UndoUncertain) throw new InvalidOperationException("Этот запуск завершён.");
@@ -4284,7 +4370,7 @@ internal static class PatternEngine
         var op = job.SelectedOperation;
         var log = new StringBuilder(PATTERN_CURVE.Title).AppendLine().AppendLine("Операция: " + op.Name + " [" + op.Tag + "] " + op.GetType().Name);
         var targets = new[] {
-            new Target { Name = "Part Boundaries", Kind = CamGeomType.CamPart, Enabled = usePart, Tanto = partTanto },
+            new Target { Name = "Part Boundaries", Kind = CamGeomType.CamPart, Enabled = usePart, Tanto = partTanto, Stock = stock },
             new Target { Name = "Blank Boundaries", Kind = CamGeomType.CamBlank, Enabled = useBlank, Tanto = blankTanto }
         };
         var copies = new List<Tag>();
@@ -4292,6 +4378,7 @@ internal static class PatternEngine
         bool marked = false;
         try
         {
+            MemberStock.Validate(job, usePart, stock, log);
             bool direct = nx == 1 && ny == 1;
             job.Stage = direct ? "Проверка исходных кривых" : "Проверка геометрии массива";
             double tol;
@@ -4348,8 +4435,8 @@ internal static class PatternEngine
                             if (key != null && (job.Plane == null || job.Plane.SamePlane(row)))
                             {
                                 string match = key + "/" + row.BoundaryType;
-                                target.Existing.Add(match);
-                                if (!target.MatchesPosition(row)) target.Existing.Add(match + "/change");
+                                if (!target.Existing.Add(match) && target.Stock.HasValue) target.Existing.Add(match + "/ambiguous");
+                                if (!target.MatchesSettings(row)) target.Existing.Add(match + "/change");
                             }
                         }
                     }
@@ -4390,6 +4477,8 @@ internal static class PatternEngine
                         string match = key + "/" + Shape(chain.Closed);
                         if (original && target.Existing.Contains(match))
                         {
+                            if (target.Existing.Contains(match + "/ambiguous"))
+                                throw new InvalidOperationException("Для припуска найдено несколько совпадающих контуров Part. Уточните плоскость или выберите границу из операции.");
                             if (target.Existing.Contains(match + "/change")) target.Revise.Add(key, chain.Closed);
                             else target.Reused++;
                             continue;
@@ -4399,7 +4488,7 @@ internal static class PatternEngine
                     }
                 }
             }
-            job.Stage = "Положение инструмента на контурах";
+            job.Stage = "Положение инструмента и припуск на контурах";
             SetPositions(part, uf, op, targets, job.Plane);
             job.Stage = "Повторное чтение границ";
             Verify(part, uf, op, targets, job.Plane);
@@ -4408,7 +4497,7 @@ internal static class PatternEngine
                 if (replaceCurves)
                     log.AppendLine(target.Name + ": удалено прежних контуров из кривых " + target.Removed +
                         (target.Before.Inherited ? ". Унаследованные границы сохранены." : "."));
-                log.AppendLine(target.Name + ": добавлено " + target.Expected.Count + ", уже назначено " + target.Reused + ", изменено положение: " + target.Revise.Count + ". Положение: " + target.Mode + ".");
+                log.AppendLine(target.Name + ": добавлено " + target.Expected.Count + ", уже назначено " + target.Reused + ", обновлено контуров: " + target.Revise.Count + ". Положение: " + target.Mode + ".");
             }
             log.AppendLine("Создано копий кривых: " + copies.Count + ".");
             if (Array.TrueForAll(targets,t => t.Expected.Count == 0 && t.Revise.Count == 0 && t.Removed == 0))
@@ -4949,6 +5038,27 @@ internal static class PatternSnapshot
         internal Tag[] Tags;
         internal UFCambnd.AppData[] Members;
         internal string Key, WithoutPosition;
+        internal string ExpectedSettings(double? stock)
+        {
+            if (!stock.HasValue && WithoutPosition != null) return WithoutPosition;
+            StringBuilder key = new StringBuilder();
+            key.Append(Definition.material_side)
+                .Append('|').Append(Definition.plane_type);
+            if (Definition.plane_type == 0)
+            {
+                AppendNumbers(key, Definition.origin, 3);
+                AppendNumbers(key, Definition.matrix, 9);
+            }
+            key.Append('|').Append(Definition.ignore_holes).Append('|').Append(Definition.ignore_islands)
+                .Append('|').Append(Definition.ignore_chamfers);
+            AppendSettings(key, Settings);
+            for (int j=0; j<Tags.Length; j++)
+            {
+                key.Append(';').Append(Tags[j]);
+                AppendSettings(key, MemberStock.With(Members[j], stock));
+            }
+            return key.ToString();
+        }
     }
 
     public sealed class Saved
@@ -4956,7 +5066,7 @@ internal static class PatternSnapshot
         internal bool Inherited;
         internal readonly List<Entry> Boundaries = new List<Entry>();
         internal readonly HashSet<Tag> Sources = new HashSet<Tag>();
-        internal List<string> Keys(Dictionary<string,bool> revised = null, PlanarBoundaryPlane plane = null)
+        internal List<string> Keys(Dictionary<string,bool> revised = null, PlanarBoundaryPlane plane = null, double? stock = null)
         {
             List<string> keys = new List<string>();
             foreach (Entry entry in Boundaries)
@@ -4964,7 +5074,7 @@ internal static class PatternSnapshot
                 bool closed;
                 bool adjust = revised != null && revised.Count > 0 && revised.TryGetValue(PatternEngine.Key(entry.Tags),out closed)
                     && (plane == null || plane.SamePlane(entry.Definition));
-                keys.Add(adjust ? entry.WithoutPosition : entry.Key);
+                keys.Add(adjust ? entry.ExpectedSettings(stock) : entry.Key);
             }
             keys.Sort(StringComparer.Ordinal);
             return keys;
@@ -4996,30 +5106,16 @@ internal static class PatternSnapshot
             api.AskBoundaryItems(boundaries[i], out size, out members);
             CheckHandles(size, members, "элементов границы");
             entry.Tags = new Tag[size]; entry.Members = new UFCambnd.AppData[size];
-            StringBuilder key = new StringBuilder();
-            key.Append(entry.Definition.material_side)
-                .Append('|').Append(entry.Definition.plane_type);
-            if (entry.Definition.plane_type == 0)
-            {
-                AppendNumbers(key, entry.Definition.origin, 3);
-                AppendNumbers(key, entry.Definition.matrix, 9);
-            }
-            key.Append('|').Append(entry.Definition.ignore_holes).Append('|').Append(entry.Definition.ignore_islands)
-                .Append('|').Append(entry.Definition.ignore_chamfers);
-            StringBuilder withoutPosition = new StringBuilder(key.ToString());
             StringBuilder positions = new StringBuilder();
-            AppendSettings(withoutPosition, entry.Settings);
             AppendPosition(positions, entry.Settings);
             for (int j = 0; j < size; j++)
             {
                 api.AskItemEntity(members[j], out entry.Tags[j]);
                 api.AskItemAppData(members[j], out entry.Members[j]);
                 if (entry.Tags[j] != Tag.Null) result.Sources.Add(entry.Tags[j]);
-                withoutPosition.Append(';').Append(entry.Tags[j]);
-                AppendSettings(withoutPosition, entry.Members[j]);
                 AppendPosition(positions, entry.Members[j]);
             }
-            entry.WithoutPosition = withoutPosition.ToString();
+            entry.WithoutPosition = entry.ExpectedSettings(null);
             // UF may encode tool position in the raw boundary type. The editor supplies Open/Closed.
             entry.Key = entry.Definition.boundary_type + "|" + entry.WithoutPosition + "#" + positions;
             result.Boundaries.Add(entry);
@@ -5188,6 +5284,7 @@ internal static class AssignedPattern
     private sealed class Route
     {
         internal AssignedCatalog.Row Source, Existing;
+        internal double? Stock;
         internal int Role, Mode; // -1 = source, 0 = ON, 1 = TANTO
         internal bool Tanto { get { return Mode < 0 ? Source.Tanto : Mode == 1; } }
         internal int Member(int index) { return Mode < 0 ? Source.Positions[index] : Mode; }
@@ -5320,6 +5417,7 @@ internal static class AssignedPattern
                             int target=positions[member.Geometry.Tag].Dequeue();
                             var planar=member as BoundaryMemberSetPlanarMill;
                             if(planar!=null && planar.ToolPosition!=target){planar.ToolPosition=target;changed=true;}
+                        if(MemberStock.Set(planar,route.Stock))changed=true;
                         }
                     }
                 }
@@ -5354,12 +5452,12 @@ internal static class AssignedPattern
                 var byTag=new Dictionary<Tag,Queue<string>>();
                 for(int i=0;i<w.Tags.Length;i++){
                     Queue<string> q;if(!byTag.TryGetValue(w.Tags[i],out q))byTag.Add(w.Tags[i],q=new Queue<string>());
-                    q.Enqueue(PatternSnapshot.SettingsKey(route.Source.Raw.Members[i]));
+                    q.Enqueue(PatternSnapshot.SettingsKey(MemberStock.With(route.Source.Raw.Members[i],route.Stock)));
                 }
                 for(int i=0;i<found.Raw.Tags.Length;i++)
                     if(byTag[found.Raw.Tags[i]].Dequeue()!=PatternSnapshot.SettingsKey(found.Raw.Members[i]))
                         throw new InvalidOperationException("Изменились параметры элемента "+route.Source.Label+".");
-            }else if(found.Raw.WithoutPosition!=route.Existing.Raw.WithoutPosition)
+            }else if(found.Raw.WithoutPosition!=route.Existing.Raw.ExpectedSettings(route.Stock))
                 throw new InvalidOperationException("NX изменил дополнительные параметры исходного контура.");
             checkedRows.Add(found);
         }
@@ -5377,7 +5475,7 @@ internal static class AssignedPattern
         }
     }
 
-    internal static void Apply(PatternJob job, AssignedCatalog catalog, int[] selected, int nx, int ny, bool automatic, bool[] dest, int[] modes)
+    internal static void Apply(PatternJob job, AssignedCatalog catalog, int[] selected, int nx, int ny, bool automatic, bool[] dest, int[] modes, double? stock = null)
     {
         if(job.Finished||job.UndoUncertain)throw new InvalidOperationException("Этот запуск завершён.");
         var op=job.SelectedOperation;var uf=job.Uf;var part=job.Part;
@@ -5389,6 +5487,8 @@ internal static class AssignedPattern
             job.Stage="Проверка исходных границ";
             catalog.CheckCurrent(job);
             var routes=Routes(catalog,selected,automatic,dest,modes);
+            MemberStock.Validate(job,routes.Exists(x=>x.Role==0),stock,log);
+            foreach(var route in routes)if(route.Role==0)route.Stock=stock;
             var prepared=new List<PatternEngine.Source>();var indices=new Dictionary<Tag,int>();
             foreach(var route in routes)foreach(var tag in route.Source.Raw.Tags)if(!indices.ContainsKey(tag)){
                 indices.Add(tag,prepared.Count);prepared.Add(PatternEngine.ReadSource(part,uf,tag));
@@ -5415,12 +5515,14 @@ internal static class AssignedPattern
                     Tag[] tags=Array.ConvertAll(seed.Tags,t=>at[indices[t]]);
                     var w=new Wanted{Route=route,Tags=tags,Plane=Definition(route,delta),Added=!original||route.Existing==null};
                     if(!w.Added){
-                        if(HasPositions(route.Existing,route,tags)){++kept[r];continue;}
+                        if(HasPositions(route.Existing,route,tags) && (!route.Stock.HasValue ||
+                           Array.TrueForAll(route.Existing.Raw.Members,m=>m.has_stock!=0&&m.stock==route.Stock.Value))){++kept[r];continue;}
                         revised.Add(route.Existing);++updates[r];
                     }else{
                         var app=(UFCambnd.AppData[])seed.Members.Clone();
                         for(int k=0;k<app.Length;k++) {
-                            if(app[k].tolerances==null)app[k].tolerances=new double[2];
+                            app[k]=MemberStock.With(app[k],route.Stock);
+                        if(app[k].tolerances==null)app[k].tolerances=new double[2];
                             if(op is PlanarMilling || app[k].has_tool_position!=0){
                                 app[k].has_tool_position=1;app[k].tool_position=route.Member(k)==1?CamToolPosition.CamToolPositionTanto:CamToolPosition.CamToolPositionOn;
                             }
@@ -5435,7 +5537,7 @@ internal static class AssignedPattern
             if(changes.Count>0)SetProperties(job,Index(changes),catalog,revised);
             Verify(catalog,AssignedCatalog.Read(job),changes,revised,added);
             for(int r=0;r<2;r++)if(routes.Exists(item=>item.Role==r))
-                log.AppendLine(AssignedCatalog.Names[r]+" Boundaries: добавлено "+added[r]+", уже назначено "+kept[r]+", изменено положение "+updates[r]+". Всего "+(catalog.Effective[r].Boundaries.Count+added[r])+".");
+                log.AppendLine(AssignedCatalog.Names[r]+" Boundaries: добавлено "+added[r]+", уже назначено "+kept[r]+", обновлено контуров "+updates[r]+". Всего "+(catalog.Effective[r].Boundaries.Count+added[r])+".");
             log.AppendLine("Создано копий кривых: "+copies.Count+".").AppendLine("Новых операций: 0.");
             if(changes.Count==0)job.Session.DeleteUndoMark(mark,null);
             marked=false;job.Finished=true;job.Note="Позиций: "+n+". Добавлено границ: "+(added[0]+added[1])+".";
