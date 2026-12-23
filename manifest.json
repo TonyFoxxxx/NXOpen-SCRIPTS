@@ -98,10 +98,10 @@
       "id": "PATTERN_CURVE",
       "name": "PATTERN_CURVE",
       "file": "PATTERN_CURVE.cs",
-      "version": "V1.13",
+      "version": "V1.15",
       "path": "scripts/PATTERN_CURVE.cs",
-      "sha256": "e63c247bd54e87359e1d1cf42aa015fa60ce9f393614c4bd8bfb7331d0fcf952",
-      "description": "Добавление, замена и массив контуров в Part и Blank. Припуск для элементов выбранных контуров Part.",
+      "sha256": "f7f078b3e24b98db3161621ae2034ee825f8533c09cc3bb547d26fdcde10409b",
+      "description": "Кривые и кромки в Part и Blank. Массив, замена контуров из кривых, сторона Inside/Outside при TANTO и припуск Part.",
       "release_date": "2026-12-23"
     },
     {

@@ -129,6 +129,189 @@ internal static class AssignedFixture
             Check(ok()==0,"plane OK");return PointDialog.Response.Ok;
         }
     }
+    // Use the real collector, edges and CAM editors. Batch NX only needs a stand-in
+    // for the window receiving the callbacks and the user's direct picks.
+    internal sealed class CurvesDialog : IDisposable
+    {
+        internal static TaggedObject[] Picked;
+        internal static ScCollector Collector;
+        internal static bool Cancelled, Closed;
+        public string Label {get;set;}
+        public string LabelString {get;set;}
+        public string Cue {get;set;}
+        public int EntityType {get;set;}
+        public int CurveRules {get;set;}
+        public string DefaultCurveRulesAsString {get;set;}
+        public string SelectModeAsString {get;set;}
+        public string MaximumScopeAsString {get;set;}
+        public bool CreateInterpartLink {get;set;}
+        public string StepStatusAsString {get;set;}
+        private Action init;
+        private Func<int> ok;
+        public CurvesDialog(){Closed=false;CreateInterpartLink=true;}
+        public CurvesDialog TopBlock {get{return this;}}
+        public void AddItem(string kind,string id){Check(kind==(id=="curves"?"Curve Collector":"Label"),"picker block");}
+        public CurvesDialog FindBlock(string id){return this;}
+        public void AddInitializeHandler(Action callback){init=callback;}
+        public void AddOkHandler(Func<int> callback){ok=callback;}
+        public void Dispose(){Closed=true;}
+        public ScCollector GetCollectorObjectOfCurveCollector(){return Collector;}
+        public TaggedObject[] GetSelectedObjects(){Check(!Closed && Collector==null,"read direct picks only when required");return Picked;}
+        public PointDialog.Response LaunchInDialogMode(PointDialog.Mode mode){
+            init();
+            Check(EntityType==(1|4)&&CurveRules==(1|2|4|8|64)&&DefaultCurveRulesAsString=="Single Curve"&&
+                LabelString.Contains("кромки")&&SelectModeAsString=="Multiple"&&StepStatusAsString=="Required"&&
+                MaximumScopeAsString=="Within Work Part Only"&&!CreateInterpartLink,"curve and edge selection options");
+            if(Cancelled)return PointDialog.Response.Cancel;
+            Check(ok()==0,"edge selection OK");return PointDialog.Response.Ok;
+        }
+    }
+    private static void TestModelEdges(Part p, string op){
+        var j=Job(op);var uf=j.Uf;
+        var mark=j.Session.SetUndoMark(Session.MarkVisibility.Visible,"edge test");
+        Tag feature,body;
+        uf.Modl.CreateCyl1(FeatureSigns.Nullsign,new double[]{5,0,0},"6","12",new double[]{0,0,1},out feature);
+        uf.Modl.AskFeatBody(feature,out body);
+        var top=Array.Find(((Body)NXObjectManager.Get(body)).GetEdges(),e=>e.SolidEdgeType==Edge.EdgeType.Circular&&
+            PatternEngine.ReadSource(p,uf,e.Tag,false).A.Z>5.99);
+        Check(top!=null,"top ring");
+        int curves=Curves(p);
+        CurvesDialog.Picked=new TaggedObject[]{top,top};
+        Check(j.PickCurves()&&CurvesDialog.Closed&&j.Sources.Count==1&&j.Sources[0].Tag==top.Tag,"deduplicate edge");
+        CurvesDialog.Cancelled=true;CurvesDialog.Picked=null;
+        Check(!j.PickCurves()&&j.Sources.Count==1&&j.Sources[0].Tag==top.Tag,"cancel keeps edge");
+        CurvesDialog.Cancelled=false;
+        Check(!j.PickCurves()&&j.Sources.Count==1,"empty selection keeps edge");
+        Array.Clear(j.Points,0,3);
+        PatternEngine.Apply(j,1,1,true,true,true,false,false,.25);
+        var rows=AssignedCatalog.Read(j).Rows;
+        Check(rows.Count==2 && Curves(p)==curves && rows.TrueForAll(x=>x.Closed&&x.Raw.Tags.Length==1&&
+            x.Raw.Tags[0]==top.Tag&&x.Tanto==(x.Role==0)),"original edge only, without extracted curves");
+        var grid=Job(op);grid.Sources.Add(top);
+        PatternEngine.Apply(grid,2,2,true,true,false,true,false,-.075);
+        rows=AssignedCatalog.Read(grid).Rows;
+        Check(rows.Count==8&&Curves(p)==curves+3&&rows.FindAll(x=>x.Raw.Tags[0]==top.Tag).Count==2&&
+            rows.TrueForAll(x=>x.Closed && x.Raw.Tags.Length==1 && x.Tanto==(x.Role==1) &&
+            (x.Role==0 ? x.Raw.Members[0].has_stock==1&&x.Raw.Members[0].stock==-.075 : x.Raw.Members[0].has_stock==0)),
+            "2x2 ring, shared copies, updated stock and positions");
+        var trim=Job(op);trim.Sources.Add(top);
+        PatternEngine.Apply(trim,1,1,true,false,false,false,true,-.075);
+        rows=AssignedCatalog.Read(trim).Rows;
+        Check(rows.Count==5&&rows.FindAll(x=>x.Role==0&&x.Raw.Tags[0]==top.Tag).Count==1&&Curves(p)==curves+3,
+            "replacement retains the original edge exactly once");
+        var revise=Job(op);revise.Sources.Add(top);
+        PatternEngine.Apply(revise,1,1,true,false,true,false,true,.09);
+        rows=AssignedCatalog.Read(revise).Rows;
+        Check(rows.Count==5&&rows.Exists(x=>x.Role==0&&x.Raw.Tags[0]==top.Tag&&x.Tanto&&x.Raw.Members[0].stock==.09),
+            "reselect edge in replacement mode");
+        uf.Modl.CreateBlock1(FeatureSigns.Nullsign,new double[]{50,0,0},new[]{"10","12","14"},out feature);
+        uf.Modl.AskFeatBody(feature,out body);
+        var box=(Body)NXObjectManager.Get(body);
+        var face=Array.Find(box.GetFaces(),f=>Array.TrueForAll(f.GetEdges(),e=>{
+            Point3d start,end;e.GetVertices(out start,out end);return Math.Abs(start.Z-14)<1e-7&&Math.Abs(end.Z-14)<1e-7;}));
+        var loop=Job(op);
+        CurvesDialog.Collector=p.ScCollectors.CreateCollector();
+        try{
+            CurvesDialog.Collector.ReplaceRules(new SelectionIntentRule[]{p.ScRuleFactory.CreateRuleEdgeFace(new[]{face})},false);
+            Check(loop.PickCurves()&&loop.Sources.Count==4&&loop.Sources.TrueForAll(x=>x is Edge),"Face Edges collector");
+        }finally{CurvesDialog.Collector.Destroy();CurvesDialog.Collector=null;}
+        PatternEngine.Apply(loop,2,1,true,false,true,false,false,.17);
+        rows=AssignedCatalog.Read(loop).Rows;
+        Check(rows.FindAll(x=>x.Role==0&&x.Closed&&x.Raw.Tags.Length==4&&Array.TrueForAll(x.Raw.Members,
+            m=>m.has_stock==1&&m.stock==.17)).Count==2,"edge loop and copy");
+        var mixed=Job(op);
+        var side=face.GetEdges()[0];Point3d a,b;side.GetVertices(out a,out b);
+        var line=p.Curves.CreateLine(b,new Point3d(b.X+5,b.Y+5,b.Z));
+        CurvesDialog.Picked=new TaggedObject[]{side,line,side,null,line};
+        Check(mixed.PickCurves()&&mixed.Sources.Count==2&&mixed.Sources[0].Tag==side.Tag&&mixed.Sources[1].Tag==line.Tag,
+              "mixed curves and edges, selection order");
+        CurvesDialog.Picked=new TaggedObject[]{side,face};
+        bool rejected=false;
+        try{mixed.PickCurves();}catch(InvalidOperationException){rejected=true;}
+        Check(rejected&&mixed.Sources.Count==2&&mixed.Sources[1].Tag==line.Tag,"unsupported raw face must not truncate previous picks");
+        CurvesDialog.Picked=null;
+        PatternEngine.Apply(mixed,2,1,true,false,false,false,false,.08);
+        rows=AssignedCatalog.Read(mixed).Rows;
+        Check(rows.FindAll(x=>x.Role==0&&!x.Closed&&x.Raw.Tags.Length==2&&Array.TrueForAll(x.Raw.Members,
+            m=>m.has_stock==1&&m.stock==.08)).Count==2,"connected edge and line with copy");
+        var retry=Job(op);retry.Sources.Add(side);retry.Sources.Add(line);
+        PatternEngine.Apply(retry,1,1,true,false,true,false,true,.04);
+        rows=AssignedCatalog.Read(retry).Rows;
+        Check(rows.FindAll(x=>x.Role==0).Count==3 && rows.Exists(x=>x.Tanto&&x.Raw.Tags.Length==2&&
+            Array.IndexOf(x.Raw.Tags,side.Tag)>=0&&Array.IndexOf(x.Raw.Tags,line.Tag)>=0&&
+            Array.TrueForAll(x.Raw.Members,m=>m.stock==.04)),"reselect retained mixed contour");
+        j.Session.UndoToMark(mark,null);j.Session.DeleteUndoMark(mark,null);
+        Check(AssignedCatalog.Read(Job(op)).Rows.Count==0,"undo model edge cases");
+        Say("PASS "+op+" circular edge, Face Edges, mixed picks, cancel, direct, pattern, selective replacement and stock.");
+    }
+
+    private static void TestSides(Part p, string op){
+        ToolSide? side;
+        var inside=ToolSide.InsideOrLeft;var outside=ToolSide.OutsideOrRight;
+        Check(BoundarySides.Parse("TANTO/Inside",out side)==1&&side==inside,"parse inside");
+        Check(BoundarySides.Parse("TANTO/Outside",out side)==1&&side==outside,"parse outside");
+        Check(BoundarySides.Parse("ON",out side)==0&&!side.HasValue,"ON has no side token");
+        Check(BoundarySides.Parse("source",out side)==-1&&!side.HasValue,"inherit original side");
+        Check(BoundarySides.Parse("TANTO",out side)==1&&!side.HasValue,"automatic side");
+        foreach(string value in new[]{"ON/Inside","source/Outside","TANTO/invalid"}){
+            bool bad=false;
+            try{BoundarySides.Parse(value,out side);}catch(ArgumentException){bad=true;}
+            Check(bad,"invalid side "+value);
+        }
+        var j=Job(op);var session=j.Session;
+        var start=session.SetUndoMark(Session.MarkVisibility.Visible,"sides test");
+        var circle=p.Curves.CreateArc(new Point3d(20,20,0),new Vector3d(1,0,0),new Vector3d(0,1,0),3,0,2*Math.PI);
+        var line=p.Curves.CreateLine(new Point3d(2,0,0),new Point3d(6,0,0));
+        j.Sources.Add(circle);j.Sources.Add(line);
+        var count=Curves(p);
+        PatternEngine.Apply(j,1,1,true,true,true,true,false,.14,inside,outside);
+        var original=AssignedCatalog.Read(j);
+        Check(original.Rows.Count==4&&original.Rows.TrueForAll(x=>x.Tanto&&x.Side==(x.Role==0?inside:outside))&&
+              original.Rows.FindAll(x=>x.Closed).Count==2&&j.Report.Contains("Inside / Left")&&j.Report.Contains("Outside / Right"),"closed and open role sides");
+        var flip=Job(op);flip.Sources.Add(circle);
+        PatternEngine.Apply(flip,1,1,true,true,true,true,false,null,outside,inside);
+        var changed=AssignedCatalog.Read(flip);
+        Check(changed.Rows.Count==4&&Curves(p)==count&&changed.Rows.TrueForAll(x=>x.Side==(x.Closed==(x.Role==0)?outside:inside)),
+              "side-only change, no duplicate");
+        Check(changed.Rows.TrueForAll(x=>x.Role!=0||x.Raw.Members[0].stock==.14),"keep stock during side change");
+        var grid=Job(op);grid.Sources.Add(circle);
+        PatternEngine.Apply(grid,2,1,true,true,true,true,false,-.03,inside,outside);
+        var mid=AssignedCatalog.Read(grid);
+        Check(mid.Rows.Count==6 && Curves(p)==count+1 &&mid.Rows.TrueForAll(x=>x.Side==(x.Role==0?inside:outside))&&
+            mid.Rows.TrueForAll(x=>x.Role!=0||x.Raw.Members[0].stock==(x.Closed?-.03:.14)),"model copies and selective stock");
+        var on=Job(op);on.Sources.Add(circle);
+        PatternEngine.Apply(on,1,1,true,true,false,false,false,null,outside,inside);
+        var off=AssignedCatalog.Read(on);
+        Check(off.Rows.Count==6 && off.Rows.TrueForAll(x=>x.Side==(x.Role==0?inside:outside)&&
+             x.Tanto==(x.Raw.Tags[0]!=circle.Tag)),"ON keeps existing side even if stale values were passed");
+        var pick=off.Rows.Find(x=>x.Role==0&&x.Raw.Tags[0]==circle.Tag);
+        var assign=Job(op);
+        AssignedPattern.Apply(assign,off,new[]{pick.Id},2,1,false,new[]{true,true},new[]{1,1},.075,outside,inside);
+        var after=AssignedCatalog.Read(assign);
+        Check(after.Rows.Count==8&&after.Rows.FindAll(x=>x.Closed&&x.Tanto&&x.Side==(x.Role==0?outside:inside)).Count==4&&
+              after.Rows.FindAll(x=>x.Role==0&&x.Raw.Members[0].stock==.075).Count==2,"existing and copied operation boundaries");
+        var open=after.Rows.Find(x=>x.Role==0&&!x.Closed);
+        var right=Job(op);
+        AssignedPattern.Apply(right,after,new[]{open.Id},1,1,true,new[]{false,false},new[]{1,-1},null,outside,null);
+        var latest=AssignedCatalog.Read(right);
+        Check(latest.Rows.Count==8&&latest.Rows.Exists(x=>x.Role==0&&!x.Closed&&x.Side==outside&&x.Raw.Members[0].stock==.14),
+              "operation side only");
+        var old=latest.Rows.Find(x=>x.Role==0&&x.Raw.Tags[0]==circle.Tag);
+        var keep=Job(op);
+        AssignedPattern.Apply(keep,latest,new[]{old.Id},2,1,true,new[]{false,false},new[]{-1,-1},null,inside,null);
+        var kept=AssignedCatalog.Read(keep);
+        Check(kept.Rows.Count==9&&kept.Rows.FindAll(x=>x.Role==0&&x.Closed&&x.Side==outside&&x.Raw.Members[0].stock==.075).Count==3,
+              "source mode keeps original side");
+        var switchOff=Job(op);
+        var current=kept.Rows.Find(x=>x.Role==0&&x.Raw.Tags[0]==circle.Tag);
+        AssignedPattern.Apply(switchOff,kept,new[]{current.Id},1,1,true,new[]{false,false},new[]{0,0},null,inside,outside);
+        Check(AssignedCatalog.Read(switchOff).Rows.Exists(x=>x.Role==0&&x.Raw.Tags[0]==circle.Tag&&!x.Tanto&&x.Side==outside),
+              "ON in operation section ignores hidden side");
+        session.UndoToMark(start,null);session.DeleteUndoMark(start,null);
+        Check(AssignedCatalog.Read(Job(op)).Rows.Count==0,"undo sides test");
+        Say("PASS "+op+" independent Inside/Outside and Left/Right in both sections, ON, source, stock, copies and undo.");
+    }
+
     private static void TestDirect(Part p,string op){
         var j=Job(op);
         Array.Clear(j.Points,0,3);
@@ -291,6 +474,10 @@ internal static class AssignedFixture
         if(!s.IsCamSessionInitialized())s.CreateCamSession();var uf=UFSession.GetUFSession();
         string op="PLANAR_PROFILING";var job=Job(op);
         TestPointPicking(Job(op),p);
+        TestModelEdges(p,op);
+        TestModelEdges(p,"PLANAR_MILL");
+        TestSides(p,op);
+        TestSides(p,"PLANAR_MILL");
         TestDirect(p,op);
         TestCounts(p,op);
         TestStock(p,op);

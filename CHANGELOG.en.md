@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-23 — PATTERN_CURVE V1.15
+
+Select **Inside** or **Outside** separately for Part and Blank with **TANTO**. **ON** hides the selector and clears the pending choice. This release also includes edge selection from V1.14. Use **Single Curve** for one edge or **Face Edges** for all edges of a face. **Припуск Part** remains available. [Guide](docs/en/pattern-curve.md#latest-release).
+
 ## 2026-12-23 — PATTERN_CURVE V1.13
 
 Use **Припуск Part** to set member stock for selected Part contours and their copies in Planar Mill and Planar Profiling. The option works with model curves and existing operation boundaries. It leaves the ON/TANTO choice intact. [Guide](docs/en/pattern-curve.md#latest-release).

@@ -46,6 +46,9 @@
     count(0,'10');count(1,'');
     click('curve-direct');
     check(!document.querySelector('[data-action^="point-"],.counts') && $('apply').disabled,'no points, curves required');
+    check(!document.querySelector('.side-row'),'ON hides sides by default');
+    const pick=document.querySelector('[data-action="curves"]');
+    check(pick.textContent==='Выбрать' && pick.closest('.step').textContent.includes('Кривые и кромки'),'edge picking control');
     click('curves');await waitFor(()=>!busy && s.geometry===1);
     check(!$('apply').disabled && !$('total') && !s.points.some(Boolean),'ready without a grid');
     $('use-stock').click();
@@ -64,6 +67,14 @@
     document.querySelector('[data-dest="1"]').click();
     check(!$('apply').disabled && !replace().disabled && scope().includes('Только из Blank.'),'blank only');
     document.querySelector('[data-dest="0"]').click();click('pos-1-TANTO');
+    const side=(r,v)=>document.querySelector('[data-action="side-'+r+'-'+v+'"]');
+    check(!$('side-row-0') && $('side-row-1') && side(1,'Inside').textContent==='Inside','only TANTO shows a side');
+    click('side-1-Outside');click('pos-0-TANTO');click('side-0-Inside');
+    check(side(1,'Outside').getAttribute('aria-pressed')==='true'&&side(0,'Inside').getAttribute('aria-pressed')==='true','independent sides');
+    for(const row of document.querySelectorAll('.side-row'))check(row.scrollWidth<=row.clientWidth+1,'tool side row width');
+    click('pos-0-ON');check(!$('side-row-0') && $('side-row-1'),'hide when ON');
+    click('pos-0-TANTO');check(side(0,'auto').getAttribute('aria-pressed')==='true','no latent override');
+    click('pos-0-ON');
     click('plane');await waitFor(()=>!busy && s.plane);
     check(document.querySelector('.step .value').textContent===s.plane && !$('count-0'),'selected plane');
     click('apply');await waitFor(()=>!busy);
@@ -79,6 +90,7 @@
     click('curve-array');
     check(replace().checked && $('use-stock').checked && $('stock-value').value==='-0,025','also available for grids');
     await choose(1);checkCounts('0','100');
+    check(!document.querySelector('.side-row'),'operation resets side');
     check(!$('use-stock').checked && $('stock-value').disabled && document.querySelector('.stock-field').textContent==='in','other operation resets stock');
     check(!replace().checked && $('apply').textContent==='Добавить в операцию','new operation resets replacement');
     await choose(2);checkCounts('—','3100');
@@ -166,6 +178,13 @@
     check(!$('use-stock').checked,'stock does not cross modes');
     $('use-stock').click();stock('0.12');
     check(!$('apply').disabled,'positive dot stock');
+    const setMode=value=>{const el=$('mode-0');el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}));};
+    check(!$('side-row-0'),'inherit hides sides');
+    setMode('TANTO');
+    check(document.querySelector('[data-action="side-0-Inside"]').textContent==='Left','open contour uses Left');
+    click('side-0-Outside');setMode('ON');check(!$('side-row-0'),'operation ON hides sides');
+    setMode('TANTO');click('side-0-Inside');
+    check($('stock-value').value==='0.12','stock survives side change');
     send('qa','boundaries');click('apply');
   } catch(error) {send('qa','ERROR '+error.stack);send('close');}
 })();
