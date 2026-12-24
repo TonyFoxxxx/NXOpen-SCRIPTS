@@ -1,5 +1,5 @@
 // REST_BOUNDARY — плоские границы по остатку материала в Siemens Designcenter NX 2606.
-// SCRIPT_VERSION: V1.01
+// SCRIPT_VERSION: V1.02
 // Рабочее имя REST_BOUNDARY.cs. Windows x64, NX Manufacturing.
 // Выделить одну операцию в навигаторе. Координаты и размеры в диалоге в мм.
 // Для трёхосевой обработки вдоль +Z выбранной системы. Сравниваются верхние поверхности.
@@ -19,7 +19,7 @@ using Operation = NXOpen.CAM.Operation;
 
 public class REST_BOUNDARY
 {
-    internal const string SCRIPT_VERSION = "V1.01";
+    internal const string SCRIPT_VERSION = "V1.02";
     internal static readonly string Title = "REST_BOUNDARY — " + SCRIPT_VERSION + " — by @Tony_Foxxx (TG)";
     public static int GetUnloadOption(string dummy) { return (int)Session.LibraryUnloadOption.Immediately; }
 
@@ -324,19 +324,15 @@ public class REST_BOUNDARY
             }
             mesh.Add(data);if(extra.Count!=0)mesh.Add(extra.ToArray());
         }
-        // Clamp at the common midpoint. The first and last derivatives agree,
-        // so NX can preserve the closure as a periodic quadratic spline.
-        void CreateSmooth(Result result,P[] poles) {
-            int n=poles.Length;
+        // NX receives the very same cubic that was checked and previewed.
+        void CreateSmooth(Result result,Loop loop) {
+            int n=loop.Poles.Length;
             var data=new UFCurve.Spline();
-            data.order=3;data.num_poles=n+2;data.is_rational=0;
+            data.order=4;data.num_poles=n;data.is_rational=0;
             data.start_param=0;data.end_param=1;
-            data.knots=new double[n+5];data.poles=new double[n+2,4];
-            for(int i=0;i<=n;i++)data.knots[i+2]=(double)i/n;
-            data.knots[n+3]=data.knots[n+4]=1;
-            P seam=new P((poles[0].X+poles[n-1].X)*.5,(poles[0].Y+poles[n-1].Y)*.5);
-            for(int i=0;i<n+2;i++) {
-                P p=i==0||i==n+1 ? seam : poles[i-1];
+            data.knots=(double[])loop.Knots.Clone();data.poles=new double[n,4];
+            for(int i=0;i<n;i++) {
+                P p=loop.Poles[i];
                 Point3d a=result.Basis.World(result.Grid.X+p.X*result.Grid.H,result.Grid.Y+p.Y*result.Grid.H,result.Z);
                 data.poles[i,0]=a.X;data.poles[i,1]=a.Y;data.poles[i,2]=a.Z;data.poles[i,3]=1;
             }
@@ -345,14 +341,24 @@ public class REST_BOUNDARY
             if(key==Tag.Null)throw new InvalidOperationException("NX не создал сплайн. Отключите сглаживание и повторите построение.");
             double[] range=new double[2];int periodic;Uf.Curve.AskParameterization(key,range,out periodic);
             var a0=new double[12];var a1=new double[12];
-            Uf.Curve.EvaluateCurve(key,range[0],1,a0);
-            Uf.Curve.EvaluateCurve(key,range[1],1,a1);
+            Uf.Curve.EvaluateCurve(key,range[0],2,a0);
+            Uf.Curve.EvaluateCurve(key,range[1],2,a1);
             double gap=0,dot=0,u=0,v=0;
             for(int i=0;i<3;i++) {
                 double diff=a0[i]-a1[i];gap+=diff*diff;
                 dot+=a0[i+3]*a1[i+3];u+=a0[i+3]*a0[i+3];v+=a1[i+3]*a1[i+3];
             }
-            if(gap*Scale*Scale>1e-12 || !(dot>0 && dot>=.999999*Math.Sqrt(u*v)))
+            // Compare the two curvature vectors, independent of parameter speed.
+            double proj0=0,proj1=0;
+            for(int i=0;i<3;i++){proj0+=a0[i+3]*a0[i+6];proj1+=a1[i+3]*a1[i+6];}
+            double error=0,size=0;
+            if(u>0 && v>0)for(int i=0;i<3;i++) {
+                double k0=(a0[i+6]-proj0*a0[i+3]/u)/u;
+                double k1=(a1[i+6]-proj1*a1[i+3]/v)/v;
+                error+=(k0-k1)*(k0-k1);size+=k0*k0+k1*k1;
+            }
+            if(gap*Scale*Scale>1e-12 || !(dot>0 && dot>=.9999999*Math.Sqrt(u*v)) ||
+               !(error<=1e-10*(Scale*Scale+size)))
                 throw new InvalidOperationException("NX не подтвердил гладкое замыкание. Повторите построение без сглаживания.");
         }
         internal int Create(Result r) {
@@ -364,7 +370,7 @@ public class REST_BOUNDARY
             try {
                 int made=0;
                 foreach(Region area in r.Areas)if(area.Selected)foreach(Loop loop in area.Loops) {
-                    if(loop.Poles!=null){CreateSmooth(r,loop.Poles);made++;continue;}
+                    if(loop.Poles!=null){CreateSmooth(r,loop);made++;continue;}
                     P[] pts=loop.Points;Point3d[] abs=new Point3d[pts.Length];
                     for(int i=0;i<pts.Length;i++)abs[i]=r.Basis.World(r.Grid.X+pts[i].X*r.Grid.H,r.Grid.Y+pts[i].Y*r.Grid.H,r.Z);
                     for(int i=0;i<abs.Length;i++) {
@@ -390,6 +396,7 @@ public class REST_BOUNDARY
     internal sealed class Loop
     {
         internal P[] Points,Poles,Source;
+        internal double[] Knots;
         internal double Area;
         internal Loop(P[] points) {
             Points=points;
@@ -776,71 +783,293 @@ public class REST_BOUNDARY
             }
         }
         static P Mix(P a,P b,double t){return new P(a.X+t*(b.X-a.X),a.Y+t*(b.Y-a.Y));}
-        // Symmetric, arc-length weighted filter across the seam as well as the
-        // interior. A displacement cap keeps the filter local at sharp corners.
-        static P[] Filter(P[] src,double reach,double limit) {
-            int n=src.Length;var lengths=new double[n];double perimeter=0;
-            for(int i=0;i<n;i++){lengths[i]=Math.Sqrt(src[i].D2(src[(i+1)%n]));perimeter+=lengths[i];}
-            reach=Math.Min(reach,perimeter*.20);
-            P[] result=new P[n];
-            for(int i=0;i<n;i++){
-                double total=lengths[i]+lengths[(i+n-1)%n],dx=0,dy=0;
-                for(int sign=-1;sign<=1;sign+=2) {
-                    int j=i;double along=0;
-                    for(int k=1;k<n;k++){
-                        int next=(j+n+sign)%n;
-                        along+=lengths[sign>0?j:next];if(along>=reach)break;
-                        double t=along/reach,weight=(1-t*t)*(1-t*t)*(lengths[next]+lengths[(next+n-1)%n]);
-                        total+=weight;dx+=weight*(src[next].X-src[i].X);dy+=weight*(src[next].Y-src[i].Y);j=next;
+        static P Delta(P a,P b){return new P(a.X-b.X,a.Y-b.Y);}
+        static P Shift(P a,P v,double t){return new P(a.X+t*v.X,a.Y+t*v.Y);}
+        static P Times(P a,double k){return new P(a.X*k,a.Y*k);}
+        static double Dot(P a,P b){return a.X*b.X+a.Y*b.Y;}
+
+        // The independent variable is distance along the closed marching contour.
+        // A dense cluster of samples on a diagonal no longer gets extra weight.
+        sealed class Outline {
+            internal readonly P[] Points;
+            internal readonly double[] S;
+            internal readonly double Length;
+            internal Outline(P[] points) {
+                Points=points;int n=points.Length;S=new double[n+1];
+                for(int i=0;i<n;i++)S[i+1]=S[i]+Math.Sqrt(points[i].D2(points[(i+1)%n]));
+                Length=S[n];
+            }
+            internal P Position(double s) {
+                if(s<0)s+=Length;
+                if(s>=Length)s-=Length;
+                int l=0,r=Points.Length;
+                while(l+1<r){int m=(l+r)/2;if(S[m]<=s)l=m;else r=m;}
+                return OnEdge(l,s);
+            }
+            internal P OnEdge(int i,double s){
+                return Mix(Points[i],Points[(i+1)%Points.Length],(s-S[i])/(S[i+1]-S[i]));
+            }
+            // Stable tangents across a long stretch are evidence of a straight
+            // edge. Estimate the direction from many samples, then constrain
+            // only the part supported by the original data, including at the seam.
+            internal sealed class Rail {
+                internal P Origin,Normal;
+                internal double Distance(P p){return Dot(Delta(p,Origin),Normal);}
+                internal P Project(P p){return Shift(p,Normal,-Distance(p));}
+            }
+            Rail[] rails;double pitch,ramp;
+            double[] strength;
+            double Weight(double s){
+                if(rails==null)return 0;
+                double t=s/pitch;int i=(int)t;
+                double r=strength[i%rails.Length];
+                r+=(t-i)*(strength[(i+1)%rails.Length]-r);
+                r=Math.Min(1,r/ramp);
+                return r*r*(3-2*r);
+            }
+            internal Rail Guide(double s) {
+                if(rails==null)return null;
+                return rails[(int)Math.Round(s/pitch)%rails.Length];
+            }
+            internal void FindStraights(double h,double budget) {
+                rails=null;strength=null;
+                double radius=Math.Min(32,Math.Max(5,.74/h));
+                if(Length<4*radius || budget<.15)return;
+                int count=Math.Max(24,(int)Math.Ceiling(Length/Math.Max(1,radius/11)));
+                pitch=Length/count;
+                var points=new P[count];var flat=new bool[count];
+                int k=Math.Max(3,(int)Math.Round(radius/pitch));
+                for(int j=0;j<count;j++)points[j]=Average(pitch*j,radius);
+                int start=-1;
+                for(int j=0;j<count;j++) {
+                    P a=points[(j+count-k)%count],b=points[(j+k)%count];
+                    P dir=Delta(b,a);
+                    double length=Math.Sqrt(Dot(dir,dir));
+                    flat[j]=length>1.83*k*pitch && Math.Abs(Side(a,b,points[j]))<length*Math.Min(.145,.27*budget);
+                    if(!flat[j])start=j;
+                }
+                if(start<0)return;
+                rails=new Rail[count];
+                for(int j=start+1;j<start+count;){
+                    if(!flat[j%count]){j++;continue;}
+                    int lo=j;
+                    while(j<start+count && flat[j%count])j++;
+                    int hi=j-1;
+                    if(hi-lo<Math.Max(3,k/2))continue;
+                    int l=lo-k/2,r=hi+k/2;
+                    P center=new P(),slope=new P();
+                    for(int a=l;a<=r;a++) {
+                        P pt=points[(a+count)%count];
+                        center=Shift(center,pt,1);slope=Shift(slope,pt,a-.5*(l+r));
+                    }
+                    double len=Math.Sqrt(Dot(slope,slope));if(len<1e-7)continue;
+                    var rail=new Rail{Origin=Times(center,1.0/(r-l+1)),Normal=new P(-slope.Y/len,slope.X/len)};
+                    int mid=(lo+hi)/2;
+                    for(int sign=-1;sign<=1;sign+=2) {
+                        for(int x=mid;x>=lo-2*k && x<=hi+2*k;x+=sign) {
+                            int index=(x+count)%count;
+                            if(rails[index]!=null && rails[index]!=rail)break;
+                            if(Math.Abs(rail.Distance(Position(pitch*index)))>.67*budget)break;
+                            rails[index]=rail;
+                        }
                     }
                 }
-                dx/=total;dy/=total;
-                double scale=Math.Max(1,Math.Sqrt(dx*dx+dy*dy)/limit);
-                result[i]=new P(src[i].X+dx/scale,src[i].Y+dy/scale);
-            }
-            return result;
-        }
-        // A uniform quadratic spline consists of Bezier pieces between adjacent
-        // edge midpoints. Limit the rounding at corners by inserting collinear
-        // poles where necessary. Collinear straight runs need no extra poles.
-        static P[] Controls(P[] poly,double tol) {
-            int n=poly.Length;double[] caps=new double[n];
-            for(int i=0;i<n;i++) {
-                P p=poly[i],a=poly[(i+n-1)%n],b=poly[(i+1)%n];
-                double l=Math.Sqrt(a.D2(p)),r=Math.Sqrt(b.D2(p));
-                if(Math.Min(l,r)<1e-6)return null;
-                double ux=(a.X-p.X)/l+(b.X-p.X)/r,uy=(a.Y-p.Y)/l+(b.Y-p.Y)/r;
-                double turn=Math.Sqrt(ux*ux+uy*uy);
-                if(turn>1.99999)return null;
-                caps[i]=8*tol/Math.Max(1e-10,turn);
-            }
-            var points=new List<P>();
-            for(int i=0;i<n;i++) {
-                int j=(i+1)%n;P a=poly[i],b=poly[j];double length=Math.Sqrt(a.D2(b));
-                points.Add(a);
-                if(length>caps[i])points.Add(Mix(a,b,Math.Min(.42,caps[i]/length)));
-                if(length>caps[j])points.Add(Mix(b,a,Math.Min(.42,caps[j]/length)));
-            }
-            return points.ToArray();
-        }
-        // Render and validate the same piecewise quadratic sent to NX.
-        static P[] Flatten(P[] poles,double tolerance) {
-            int n=poles.Length;var samples=new List<P>();
-            for(int i=0;i<n;i++) {
-                P b=poles[i],a=Mix(poles[(i+n-1)%n],b,.5),c=Mix(b,poles[(i+1)%n],.5);
-                double bow=.5*Math.Sqrt(b.D2(Mix(a,c,.5)));
-                int steps=Math.Max(1,(int)Math.Ceiling(Math.Sqrt(bow/tolerance)));
-                for(int k=0;k<steps;k++){
-                    double u=(double)k/steps;
-                    samples.Add(Mix(Mix(a,b,u),Mix(b,c,u),u));
+                // Taper the straight guide before a bend. The weight and its
+                // derivative vanish at each end so that there is no step.
+                strength=new double[count];ramp=Math.Max(3,.51*radius/pitch);
+                int distance=0;
+                for(int i=0;i<count*2;i++){
+                    int j=i%count;
+                    distance=rails[j]==null||rails[j]!=rails[(j+count-1)%count]?0:distance+1;
+                    strength[j]=distance;
                 }
-                if(samples.Count>25000)return null;
+                distance=0;
+                for(int i=count*2-1;i>=0;i--){
+                    int j=i%count;
+                    distance=rails[j]==null||rails[j]!=rails[(j+1)%count]?0:distance+1;
+                    strength[j]=Math.Min(strength[j],distance);
+                }
             }
-            return samples.ToArray();
+            internal P Target(double s,double reach,double cap) {
+                P center=Position(s);
+                P aim=Average(s,reach);
+                for(int level=1;level<=6;level++){
+                    P local=Average(s,reach*Math.Pow(.275,level));
+                    double r=aim.D2(local)/(cap*cap);
+                    aim=Mix(local,aim,1/(1+r*r));
+                    if(aim.D2(center)<=cap*cap*1.38)break;
+                }
+                Rail rail=Guide(s);
+                if(rail!=null)aim=Mix(aim,rail.Project(center),Weight(s));
+                double d=aim.D2(center);
+                return d>cap*cap*1.96 ? Mix(center,aim,1.4*cap/Math.Sqrt(d)) : aim;
+            }
+            internal bool FlatEnough(Cubic span,double start,double step,double budget) {
+                if(rails==null || step<pitch*.35)return true;
+                Rail a=Guide(start);
+                if(a==null || Guide(start+step)!=a || Guide(start+.5*step)!=a)return true;
+                if(Weight(start)<.999||Weight(start+step)<.999)return true;
+                double tol=.008*budget;
+                if(Math.Abs(a.Distance(span.A))>tol || Math.Abs(a.Distance(span.D))>tol)return true;
+                return Math.Abs(a.Distance(span.B))<=tol && Math.Abs(a.Distance(span.C))<=tol;
+            }
+            // Average pairs at equal distances in both directions, including across
+            // the seam. The caller narrows the support near sharp turns.
+            P Average(double s,double reach) {
+                P center=Position(s);
+                reach=Math.Min(reach,.18*Length);
+                int n=Math.Max(5,Math.Min(64,(int)Math.Ceiling(reach*2)));
+                double w=1;P sum=new P(0,0);
+                for(int i=1;i<n;i++) {
+                    double t=(double)i/n,q=1-t*t;
+                    P a=Position(s-t*reach),b=Position(s+t*reach);
+                    sum=Shift(sum,Delta(Mix(a,b,.5),center),2*q*q);
+                    w+=2*q*q;
+                }
+                return Shift(center,sum,1/w);
+            }
+        }
+        // One cubic Bezier interval. These are evaluation pieces of the single
+        // periodic cubic, not separate NX objects.
+        struct Cubic {
+            internal P A,B,C,D;
+            internal Cubic(P a,P b,P c,P d){A=a;B=b;C=c;D=d;}
+            internal P At(double u) {
+                P q=Mix(B,C,u);
+                return Mix(Mix(Mix(A,B,u),q,u),Mix(q,Mix(C,D,u),u),u);
+            }
+            internal P TangentOverThree(double u) {
+                P q=Delta(C,B);
+                return Mix(Mix(Delta(B,A),q,u),Mix(q,Delta(D,C),u),u);
+            }
+            // Certify the whole interval, not just its sample points. Restrict the
+            // spline to each source edge. The four Bezier coefficients of the
+            // difference bound the Euclidean distance by the convex hull property.
+            internal bool Within(Outline line,double start,double end,double tol) {
+                double length=end-start,limit=tol*tol;
+                int j=Array.BinarySearch(line.S,start);
+                if(j<0)j=~j-1;
+                double s=start;P a=A;
+                while(s<end && j<line.Points.Length) {
+                    double t=Math.Min(end,line.S[j+1]);
+                    double u=(s-start)/length,v=(t-start)/length;
+                    P d=At(v),p=line.OnEdge(j,s),q=line.OnEdge(j,t);
+                    if(a.D2(p)>limit || d.D2(q)>limit)return false;
+                    P b=Shift(a,TangentOverThree(u),v-u);
+                    P c=Shift(d,TangentOverThree(v),u-v);
+                    if(b.D2(Mix(p,q,1.0/3))>limit || c.D2(Mix(p,q,2.0/3))>limit)return false;
+                    a=d;s=t;j++;
+                }
+                return s>=end;
+            }
+            internal bool Append(List<P> path,double tol,int depth) {
+                if(path.Count>=25000||depth>16)return false;
+                P v=Delta(D,A);double vv=Dot(v,v);
+                if(vv<1e-18)return false;
+                double t=Dot(Delta(B,A),v)/vv,u=Dot(Delta(C,A),v)/vv;
+                if(t>=0 && t<=u && u<=1 && B.D2(Shift(A,v,t))<=tol*tol && C.D2(Shift(A,v,u))<=tol*tol) {
+                    path.Add(A);return true;
+                }
+                P ab=Mix(A,B,.5),bc=Mix(B,C,.5),cd=Mix(C,D,.5);
+                P l=Mix(ab,bc,.5),r=Mix(bc,cd,.5),m=Mix(l,r,.5);
+                bool left=new Cubic(A,ab,l,m).Append(path,tol,depth+1);
+                return left && new Cubic(m,r,cd,D).Append(path,tol,depth+1);
+            }
+        }
+        sealed class Fit {
+            internal P[] Poles,Path;
+            internal double[] Knots;
+        }
+        // Solve the cyclic tridiagonal interpolation equations for both
+        // coordinates in linear time. The first and last spans share the same
+        // position, tangent and second derivative.
+        static P[] Moments(P[] p,double[] h) {
+            int n=p.Length;double last=h[n-1],gamma=-2*(last+h[0]);
+            var right=new P[n];var z=new double[n];var ratio=new double[n];
+            for(int i=0;i<n;i++){
+                int j=(i+n-1)%n,k=(i+1)%n;
+                double left=h[j],next=h[i],diag=2*(left+next);
+                P a=Times(Delta(p[k],p[i]),1/next),b=Times(Delta(p[i],p[j]),1/left);
+                P d=Times(Delta(a,b),6);
+                if(i==0){diag-=gamma;z[i]=gamma;}
+                else {
+                    if(i==n-1){diag-=last*last/gamma;z[i]=last;}
+                    diag-=left*ratio[j];d=Shift(d,right[j],-left);z[i]-=left*z[j];
+                }
+                right[i]=Times(d,1/diag);ratio[i]=next/diag;z[i]/=diag;
+            }
+            for(int i=n-2;i>=0;i--){
+                right[i]=Shift(right[i],right[i+1],-ratio[i]);z[i]-=ratio[i]*z[i+1];
+            }
+            double factor=last/gamma;
+            P adjust=Times(Shift(right[0],right[n-1],factor),1/(1+z[0]+factor*z[n-1]));
+            for(int i=0;i<n;i++)right[i]=Shift(right[i],adjust,-z[i]);
+            return right;
+        }
+        static Fit FitLoop(Outline line,double h,double budget) {
+            double reach=Math.Min(32,.74/h);
+            int first=Math.Max(8,(int)Math.Ceiling(line.Length/Math.Max(6,.8/h)));
+            if(first>11996 || line.Length<1e-6)return null;
+            line.FindStraights(h,budget);
+            var times=new List<double>();var targets=new List<P>();
+            for(int i=0;i<first;i++){
+                double s=line.Length*i/first;
+                times.Add(s);targets.Add(line.Target(s,reach,.60*budget));
+            }
+            for(int pass=0;pass<16;pass++) {
+                int n=times.Count;
+                if(n>11996)return null;
+                var dt=new double[n];var p=targets.ToArray();
+                for(int i=0;i<n;i++)dt[i]=(i+1<n?times[i+1]:line.Length)-times[i];
+                P[] m=Moments(p,dt),v=new P[n];
+                for(int i=0;i<n;i++) {
+                    int k=(i+1)%n;
+                    v[i]=Shift(Times(Delta(p[k],p[i]),1/dt[i]),Shift(m[k],m[i],2),-dt[i]/6);
+                }
+                var split=new bool[n];var curves=new Cubic[n];bool refine=false;
+                for(int i=0;i<n;i++){
+                    int k=(i+1)%n;
+                    curves[i]=new Cubic(p[i],Shift(p[i],v[i],dt[i]/3),Shift(p[k],v[k],-dt[i]/3),p[k]);
+                    if(!curves[i].Within(line,times[i],k==0?line.Length:times[k],budget) ||
+                       !line.FlatEnough(curves[i],times[i],dt[i],budget)){
+                        split[i]=true;refine=true;
+                    }
+                }
+                if(refine) {
+                    var ns=new List<double>();var np=new List<P>();
+                    for(int i=0;i<n;i++){
+                        int j=(i+n-1)%n,k=(i+1)%n;
+                        ns.Add(times[i]);np.Add(p[i]);
+                        // Balance adjacent intervals to prevent large derivative
+                        // excursions at the transition from a straight to a turn.
+                        if(!split[i] && dt[i]<=2.01*Math.Min(dt[j]*(split[j] ? .5 : 1),dt[k]*(split[k] ? .5 : 1)))continue;
+                        double s=times[i]+.5*dt[i];
+                        ns.Add(s);np.Add(line.Target(s,reach,.60*budget));
+                    }
+                    times=ns;targets=np;continue;
+                }
+                var path=new List<P>();
+                foreach(Cubic span in curves)if(!span.Append(path,Math.Min(.027,.12*budget),0))return null;
+                P[] preview=path.ToArray();
+                if(preview.Length<3 || Crosses(preview))return null;
+                // Clamped cubic B-spline with a single knot at each interior join.
+                // Its blossom at (s-left, s, s+right) gives each interior pole.
+                var poles=new P[n+3];var knots=new double[n+7];
+                poles[0]=poles[n+2]=p[0];poles[1]=curves[0].B;poles[n+1]=curves[n-1].C;
+                for(int i=1;i<n;i++){
+                    knots[i+3]=times[i]/line.Length;
+                    double a=dt[i-1],b=dt[i];
+                    poles[i+1]=Shift(Shift(p[i],v[i],(b-a)/3),m[i],-a*b/6);
+                }
+                for(int i=n+3;i<n+7;i++)knots[i]=1;
+                return new Fit{Poles=poles,Knots=knots,Path=preview};
+            }
+            return null;
         }
         sealed class Candidate {
             internal Loop Loop;
             internal P[] Path,Poles;
+            internal double[] Knots;
             internal double X0=double.MaxValue,Y0=double.MaxValue,X1=double.MinValue,Y1=double.MinValue;
             internal bool Keep;
             internal Candidate(Loop l) {
@@ -873,15 +1102,14 @@ public class REST_BOUNDARY
                 var c=new Candidate(loop);choices.Add(c);
                 P[] source=loop.Source;
                 if(source.Length<6 || source.Length>150000)continue;
-                P[] filtered=Filter(source,Math.Min(7,.18/h),.56*limit);
-                P[] corners=Simplify(new List<P>(filtered),.19*limit);
-                P[] controls=Controls(corners,.25*limit);
-                if(controls==null||controls.Length>12000)continue;
-                P[] path=Flatten(controls,Math.Min(.04,limit*.15));
-                if(path==null || path.Length<3 || Crosses(path))continue;
-                double measured=new Loop(path).Area;
-                if(measured*loop.Area<=0 || Math.Abs(measured/loop.Area-1)>.20)continue;
-                c.Path=path;c.Poles=controls;c.Keep=true;
+                var outline=new Outline(source);
+                for(int attempt=0;attempt<2;attempt++){
+                    Fit fit=FitLoop(outline,h,attempt==0?limit:limit*.45);
+                    if(fit==null)continue;
+                    double measured=new Loop(fit.Path).Area;
+                    if(measured*loop.Area<=0 || Math.Abs(measured/loop.Area-1)>.20)continue;
+                    c.Path=fit.Path;c.Poles=fit.Poles;c.Knots=fit.Knots;c.Keep=true;break;
+                }
             }
             choices.Sort(delegate(Candidate a,Candidate b){return a.X0.CompareTo(b.X0);});
             double gap=2*limit+1.5;
@@ -894,7 +1122,7 @@ public class REST_BOUNDARY
                 }
             }
             foreach(Candidate c in choices) {
-                if(c.Keep){c.Loop.Poles=c.Poles;c.Loop.Points=c.Path;c.Loop.Area=new Loop(c.Path).Area;}
+                if(c.Keep){c.Loop.Poles=c.Poles;c.Loop.Knots=c.Knots;c.Loop.Points=c.Path;c.Loop.Area=new Loop(c.Path).Area;}
                 c.Loop.Source=null;
             }
         }
@@ -1044,7 +1272,7 @@ public class REST_BOUNDARY
                 Field("Высота контура Z, мм",16,365,cfg.Level.HasValue?F(cfg.Level.Value):"");
                 IntPtr check=Item("BUTTON","Сглаживание",17,24,400,164,27,Tab|3u,regular);
                 SendMessageW(check,241,(IntPtr)(cfg.Smooth?1:0),IntPtr.Zero);
-                Label("Замкнутый сплайн по контуру",196,405,284,22,small);
+                Label("Замкнутый кубический сплайн",196,405,284,22,small);
                 Label("Пустое поле Z — верх детали. Поиск выполняется с половиной\r\nзаданного шага XY. Ось инструмента должна совпадать с +Z.",24,437,461,45,small);
                 Button("Отмена",20,24,494,112,false);Button("Рассчитать",1,316,494,164,true);
             } else {

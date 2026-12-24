@@ -108,10 +108,10 @@
       "id": "REST_BOUNDARY",
       "name": "REST_BOUNDARY",
       "file": "REST_BOUNDARY.cs",
-      "version": "V1.01",
+      "version": "V1.02",
       "path": "scripts/REST_BOUNDARY.cs",
-      "sha256": "0daef969c34c6f9712aebfa664c3326bf22601b797345e8df3d827163df2cc15",
-      "description": "Границы остатка по IPW и Part. Выбор участков, расширение и сглаживание замкнутым сплайном. Уточнённый поиск на больших деталях.",
+      "sha256": "b806817c3732b50267fda48d010ec04fce4796c2be5013071d93c2e2ba840bfa",
+      "description": "Границы остатка по IPW и Part. Кубические сплайны с плавной кривизной и выравниванием прямых участков. Выбор зон и расширение наружу.",
       "release_date": "2026-12-24"
     },
     {

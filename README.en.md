@@ -23,7 +23,7 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 | [NX_Planar_Add_Curves.cs](scripts/NX_Planar_Add_Curves.cs) | V1.12 | One boundary per curve in Part and/or Blank, ON/TANTO, plane offsets and a live theme and colour picker. | [All features](docs/en/planar-add-curves.md) |
 | [NX_Spiral_Pocket.cs](scripts/NX_Spiral_Pocket.cs) | V1.15 | Circular pockets with tangent arcs and configurable Intol and Outtol. Test release for NX 2606. Requires NX Open Author. | [All features](docs/en/spiral-pocket.md) |
 | [PATTERN_CURVE.cs](scripts/PATTERN_CURVE.cs) | V1.15 | Assign or pattern curves and model edges in Part and Blank. Tool side for TANTO and optional Part stock. | [All features](docs/en/pattern-curve.md) |
-| [REST_BOUNDARY.cs](scripts/REST_BOUNDARY.cs) | V1.01 | Outline remaining stock as a closed spline or line chain. Select the region and set the outward offset. | [All features](docs/en/rest-boundary.md) |
+| [REST_BOUNDARY.cs](scripts/REST_BOUNDARY.cs) | V1.02 | Outline remaining stock as a closed cubic spline or line chain. Select the region and set the outward offset. | [All features](docs/en/rest-boundary.md) |
 | [NX_PlanarMill_Select_Curves.cs](scripts/NX_PlanarMill_Select_Curves.cs) | V1.25 | Engraving centerlines and D/2 dots for an existing or new PLANAR_MILL. | [Full guide](docs/en/planar-mill-curves.md) |
 | [NX_Engraving_Operation_Diagnostic.cs](scripts/NX_Engraving_Operation_Diagnostic.cs) | V1.01 | Engraving-operation settings snapshot with a text report and JSON export. | [All features](docs/en/engraving-operation-diagnostic.md) |
 | [NX_GOST_Smooth_Text.cs](scripts/NX_GOST_Smooth_Text.cs) | V1.01 | Create single-stroke GOST A text from lines and smooth splines using an external FON. | [All features](docs/en/gost-smooth-text.md) |
@@ -42,7 +42,11 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 
 Each guide covers features, use, settings, output files and limitations. See the [changelog](CHANGELOG.en.md) for release history.
 
-### Latest update — REST_BOUNDARY V1.01 · 2026-12-24
+### Latest update — REST_BOUNDARY V1.02 · 2026-12-24
+
+[REST_BOUNDARY](docs/en/rest-boundary.md) · Smoothing produces a closed cubic spline with continuous curvature across the seam. It fits long straight runs separately and adds control points near tight turns. The IPW search and offset are unchanged.
+
+### Also released — REST_BOUNDARY V1.01 · 2026-12-24
 
 [REST_BOUNDARY](docs/en/rest-boundary.md) · Optional smoothing creates a closed NX spline. The search checks four points per XY cell, then joins regions across strips before filtering by area.
 

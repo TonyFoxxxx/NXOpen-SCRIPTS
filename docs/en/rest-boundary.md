@@ -4,7 +4,9 @@
 
 ## Latest release
 
-**V1.01 · 2026-12-24.** [REST_BOUNDARY.cs](../../scripts/REST_BOUNDARY.cs) outlines selected areas of excess material by comparing the IPW after an operation with the nominal Part. Optional smoothing creates a closed NX spline. The search checks four points per XY cell, then joins regions across strips before filtering by area.
+**V1.02 · 2026-12-24.** [REST_BOUNDARY.cs](../../scripts/REST_BOUNDARY.cs) · Smoothing produces a closed cubic spline with continuous curvature across the seam. It fits long straight runs separately and adds control points near tight turns. The IPW search and offset are unchanged.
+
+The journal bounds the deviation of the fitted spline from the detected, expanded contour. At the default XY step of 0.05 mm and offset of 0.5 mm, the limit is 0.024 mm. The IPW mesh and the search grid also affect how closely the contour represents the stock.
 
 ## Outline stock left by a D6 R0.5 cutter
 
@@ -31,7 +33,7 @@
 | XY grid step | 0.05 mm | The search pitch is half the setting on both axes (0.025 mm by default). Halving this setting checks roughly four times as many samples. |
 | Minimum area | 0.05 mm² | Filters small regions. |
 | Contour Z | Blank | Uses the top of Part in the chosen frame unless a height is entered. |
-| Smoothing | On | Use a closed quadratic spline with a smooth seam. Clear the checkbox to create line chains. |
+| Smoothing | On | Use a closed cubic spline with continuous curvature. Clear the checkbox to create line chains. |
 
 ## Validation and limits
 
@@ -39,4 +41,4 @@ Tests in NX 2606 covered selecting a region, closed chains, Undo and reopening a
 
 The offset is applied before smoothing. The journal checks the curve orientation, intersections and the clearance between neighboring loops. Very small, complex or closely spaced loops may remain line chains. The preview reports the number of splines and line segments. One run can create up to 25,000 curves.
 
-Only upper surfaces in the common XY projection are compared. Hidden undercuts remain outside the search. Results depend on the input mesh. The search limit is one billion samples and 400,000 points along each axis. A 420 × 280 mm synthetic test passed with a 0.05 mm XY step. This is a test case, not a guaranteed accuracy rating.
+Only upper surfaces in the common XY projection are compared. Hidden undercuts remain outside the search. Results depend on the input mesh. The search limit is one billion samples and 400,000 points along each axis. A 420 × 280 mm synthetic test passed with a 0.05 mm XY step. Actual accuracy depends on the input geometry.

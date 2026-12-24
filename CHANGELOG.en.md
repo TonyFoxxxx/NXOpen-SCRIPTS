@@ -2,6 +2,11 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-24 — REST_BOUNDARY V1.02
+
+- Smoothing produces a closed cubic spline with continuous curvature across the seam. It fits long straight runs separately and adds control points near tight turns. The IPW search and offset are unchanged.
+- The journal bounds the deviation of the fitted spline from the detected, expanded contour. At the default XY step of 0.05 mm and offset of 0.5 mm, the limit is 0.024 mm. The IPW mesh and the search grid also affect how closely the contour represents the stock. [Guide](docs/en/rest-boundary.md)
+
 ## 2026-12-24 — REST_BOUNDARY V1.01
 
 - Optional smoothing creates a closed NX spline. The search checks four points per XY cell, then joins regions across strips before filtering by area.
