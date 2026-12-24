@@ -27,7 +27,7 @@
 | [NX_PlanarMill_Select_Curves.cs](scripts/NX_PlanarMill_Select_Curves.cs) | V1.25 | Оси гравировки и точки D/2 для выбранной или новой PLANAR_MILL. | [Все функции](docs/planar-mill-curves.md) |
 | [NX_Engraving_Operation_Diagnostic.cs](scripts/NX_Engraving_Operation_Diagnostic.cs) | V1.01 | Снимок параметров операции гравировки, отчёт и JSON для диагностики. | [Все функции](docs/engraving-operation-diagnostic.md) |
 | [NX_GOST_Smooth_Text.cs](scripts/NX_GOST_Smooth_Text.cs) | V1.01 | Создание однолинейного текста ГОСТ А из линий и гладких сплайнов по внешнему FON. | [Все функции](docs/gost-smooth-text.md) |
-| [NX_Number_Program_Folders.cs](scripts/NX_Number_Program_Folders.cs) | V1.07 | Нумерация O-папок с собственными операциями и создание Excel-реестра в выбранной папке. | [Все функции](docs/number-program-folders.md) |
+| [NX_Number_Program_Folders.cs](scripts/NX_Number_Program_Folders.cs) | V1.08 | Нумерация O-папок с собственными операциями и создание Excel-реестра в выбранной папке. | [Все функции](docs/number-program-folders.md) |
 | [NX_Tool_D_To_Description.cs](scripts/NX_Tool_D_To_Description.cs) | V1.06 | Заполнение описаний инструментов диаметром и номерами T, H, D. | [Все функции](docs/tool-description.md) |
 | [NX_Delete_Empty_Tools.cs](scripts/NX_Delete_Empty_Tools.cs) | V1 | Удаление пустых CAM-инструментов без операций с предварительным списком и общей отменой. | [Все функции](docs/delete-empty-tools.md) |
 | [NX_ESKD_Format_GOST_A.cs](scripts/NX_ESKD_Format_GOST_A.cs) | V1.47 | Оформление рамки, основной надписи и аннотаций чертежа по ЕСКД. | [Все функции](docs/eskd.md) |
@@ -42,7 +42,11 @@
 
 По ссылке **«Все функции»** доступны возможности скрипта, порядок запуска, настройки, создаваемые файлы и ограничения. Изменения между версиями перечислены в [CHANGELOG.md](CHANGELOG.md).
 
-### Последнее обновление — REST_BOUNDARY V1.02 · 24.12.2026
+### Последнее обновление — Нумерация папок программ V1.08 · 24.12.2026
+
+После удаления пронумерованной папки следующий запуск восстанавливает порядок номеров и удаляет из Excel неиспользованный резерв текущего проекта. Если убрать только операции, папка сохранит номер. [Руководство](docs/number-program-folders.md#изменения-последней-версии).
+
+### Также опубликовано — REST_BOUNDARY V1.02 · 24.12.2026
 
 [REST_BOUNDARY](docs/rest-boundary.md) · При включённом сглаживании журнал строит замкнутый кубический сплайн с непрерывной кривизной на стыке. Он выравнивает длинные прямые и добавляет опорные точки у крутых поворотов. Поиск остатка и расширение не изменились.
 

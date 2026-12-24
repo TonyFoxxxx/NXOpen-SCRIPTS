@@ -148,10 +148,10 @@
       "id": "NX_Number_Program_Folders",
       "name": "Нумерация папок программ",
       "file": "NX_Number_Program_Folders.cs",
-      "version": "V1.07",
+      "version": "V1.08",
       "path": "scripts/NX_Number_Program_Folders.cs",
-      "sha256": "c86c09690cc29fcb17e291239a36b52a28b2649404d90dc004005b4c04ee6257",
-      "description": "Нумерация O-папок с собственными операциями по порядку дерева. Создание Excel-реестра в выбранной папке и резерв номеров проекта.",
+      "sha256": "0d208ee77c1ae32ecab2131c3fde739e7389925a7cb5a90da970c77023ded401",
+      "description": "Нумерация O-папок с собственными операциями, создание Excel-реестра и очистка резерва проекта после удаления пронумерованных папок.",
       "config": {
         "path": "config/NX_Numbering_Settings_v1.0.example.ini",
         "file": "NX_Numbering_Settings_v1.0.ini",
@@ -166,7 +166,7 @@
           "sha256": "9daf4d5582206428dfbfff058d2c428589d01ab4fe05ab0df86a3f40240824d4"
         }
       ],
-      "release_date": "2026-12-20"
+      "release_date": "2026-12-24"
     },
     {
       "id": "NX_Tool_D_To_Description",

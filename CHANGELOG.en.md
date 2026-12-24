@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-24 — Number program folders V1.08
+
+After you delete a numbered folder, the next run restores tree order and removes unused reserve numbers for the current project from Excel. Emptying a folder preserves its number. [Guide](docs/en/number-program-folders.md#latest-release).
+
 ## 2026-12-24 — REST_BOUNDARY V1.02
 
 - Smoothing produces a closed cubic spline with continuous curvature across the seam. It fits long straight runs separately and adds control points near tight turns. The IPW search and offset are unchanged.

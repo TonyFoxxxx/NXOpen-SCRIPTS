@@ -1,5 +1,5 @@
 // Нумерация папок программ — Siemens NX / Designcenter.
-// SCRIPT_VERSION: V1.07
+// SCRIPT_VERSION: V1.08
 // Рабочий файл: NX_Number_Program_Folders.cs
 // Номера следуют порядку дерева; вставка и удаление сдвигают последующие папки.
 // Обрабатываются только O-папки Program Order с операциями непосредственно внутри.
@@ -20,7 +20,7 @@ using Path = System.IO.Path;
 
 public class NX_Number_Program_Folders
 {
-    public const string SCRIPT_VERSION = "V1.07";
+    public const string SCRIPT_VERSION = "V1.08";
     private static readonly string Title = "Нумерация папок программ — " + SCRIPT_VERSION + " — " + AuthorCaption();
     private const string SettingsFileName = "NX_Numbering_Settings_v1.0.ini";
     private const string RegistryFileName = "NX_Numbering_Register_v1.0.xlsx";
@@ -92,16 +92,26 @@ public class NX_Number_Program_Folders
             else if (f.OriginalName.StartsWith("O", StringComparison.Ordinal)) empty++;
         }
         string skipped = empty == 0 ? "" : "Пропущено O-папок без собственных операций: " + empty + ".\n";
-        if (eligible == 0)
-            return skipped + "В дереве «Порядок программ» нет O-папок с операциями непосредственно внутри.";
-
-        Settings settings = Settings.Prepare(Path.GetFullPath(settingsPath), marked, chooseFolder);
-        if (settings == null) return null;
+        // Даже после удаления последней папки нужно сверить уже подключённый реестр.
+        // Для пустого дерева не запрашиваем создание новой книги.
+        string noTargets = skipped + "В дереве «Порядок программ» нет O-папок с операциями непосредственно внутри.";
+        Settings settings = Settings.Prepare(Path.GetFullPath(settingsPath), marked, chooseFolder, eligible != 0);
+        if (settings == null) return eligible == 0 ? noTargets : null;
         if (settings.Created && marked)
             return "Создан пустой Excel-реестр для восстановления:\n" + settings.RegistryPath +
                 "\n\nВ проекте уже есть отметки нумерации. Папки не изменены. До выдачи новых номеров " +
                 "восстановите историю из сохранённых проектов через NX_Recover_Numbering_Register.py.";
 
+        // У нетронутого шаблона нет .lock. Не создаём его только ради проверки
+        // пустого дерева. Если возможна очистка, повторяем чтение под блокировкой.
+        if (eligible == 0 && !File.Exists(settings.RegistryPath + ".lock"))
+        {
+            Registry preview = Registry.Load(settings.RegistryPath);
+            if (!preview.Records.Exists(delegate(Record r) {
+                return r.State == Assigned && SamePath(r.ProjectPath, projectPath) &&
+                    !r.Note.StartsWith(ReserveNote, StringComparison.Ordinal);
+            })) return noTargets;
+        }
         // Отдельная блокировка защищает от двух одновременно запущенных журналов NX.
         FileStream gate;
         try { gate = new FileStream(settings.RegistryPath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
@@ -113,7 +123,11 @@ public class NX_Number_Program_Folders
                 throw new Exception("У проекта есть отметки нумерации, но реестр пуст. Подключите прежний реестр " +
                     "или восстановите историю через NX_Recover_Numbering_Register.py. Папки не изменены.");
             List<Record> projectReserve;
-            List<PlanItem> plan = BuildPlan(part, projectPath, folders, settings, registry, out projectReserve);
+            bool deletionDetected;
+            List<PlanItem> plan = BuildPlan(part, projectPath, folders, settings, registry,
+                out projectReserve, out deletionDetected);
+            bool release = deletionDetected && projectReserve.Count > 0;
+            if (eligible == 0 && !release) return noTargets;
             int newCount = 0, shiftedCount = 0, renameCount = 0;
             List<Record> newRecords = new List<Record>();
             List<RecordSnapshot> snapshots = new List<RecordSnapshot>();
@@ -127,13 +141,25 @@ public class NX_Number_Program_Folders
                     snapshots.Add(new RecordSnapshot(p.Record));
                 if (p.Folder.OriginalName != p.Record.Name) renameCount++;
             }
-            for (int i = 0; i < projectReserve.Count; i++)
-                if (!projectReserve[i].Note.StartsWith(ReserveNote, StringComparison.Ordinal))
-                    snapshots.Add(new RecordSnapshot(projectReserve[i]));
+            if (!release)
+                for (int i = 0; i < projectReserve.Count; i++)
+                    if (!projectReserve[i].Note.StartsWith(ReserveNote, StringComparison.Ordinal))
+                        snapshots.Add(new RecordSnapshot(projectReserve[i]));
+            string releaseReport = release ? ReleasedNumbers(projectReserve) : "";
             if (newCount == 0 && renameCount == 0 && snapshots.Count == 0)
+            {
+                if (release)
+                {
+                    // Удалён конец списка или все папки. Изменений в NX и точки Undo не требуется.
+                    registry.RemoveUnused(projectReserve);
+                    registry.SaveAtomic();
+                    return skipped + releaseReport + "\n\nРеестр:\n" + settings.RegistryPath +
+                        "\n\nСохраните CAM-проект (.prt), чтобы зафиксировать удаление папок.";
+                }
                 return skipped + "Все подходящие папки уже пронумерованы по порядку дерева.\n" +
                     "Сохранено номеров: " + plan.Count.ToString() + ". Новых папок нет.\n" +
                     "Номеров в резерве этого проекта: " + projectReserve.Count.ToString() + ".\n\nРеестр:\n" + settings.RegistryPath;
+            }
 
             // Резервирование на диске ПЕРЕД изменением NX предотвращает повторную
             // выдачу даже при аварийном закрытии NX между двумя сохранениями реестра.
@@ -151,7 +177,7 @@ public class NX_Number_Program_Folders
             try
             {
                 ApplyPlan(part, projectPath, plan);
-                metadataChanged = newRecords.Count > 0 || snapshots.Count > 0;
+                metadataChanged = newRecords.Count > 0 || snapshots.Count > 0 || release;
                 DateTime assignedAt = DateTime.Now;
                 for (int i = 0; i < plan.Count; i++)
                 {
@@ -161,8 +187,10 @@ public class NX_Number_Program_Folders
                     else if (p.Record.State == Pending)
                         registry.SetState(p.Record, Assigned, AppendNote(p.Record.Note, "Завершено после прерванного запуска."));
                 }
-                for (int i = 0; i < projectReserve.Count; i++)
-                    registry.ReserveForProject(projectReserve[i], assignedAt);
+                if (release) registry.RemoveUnused(projectReserve);
+                else
+                    for (int i = 0; i < projectReserve.Count; i++)
+                        registry.ReserveForProject(projectReserve[i], assignedAt);
                 if (metadataChanged) registry.SaveAtomic();
             }
             catch (Exception ex)
@@ -173,12 +201,15 @@ public class NX_Number_Program_Folders
                 catch (Exception undoEx) { rollback = "Автоматическая отмена не удалась. Проверьте папки в NX.\n" + ErrorText(undoEx); }
                 try
                 {
-                    // Номера и ID строк неизменны. При ошибке возвращаем также
-                    // прежние дату, исходное имя и примечание существующих записей.
-                    for (int i = 0; i < snapshots.Count; i++) registry.Restore(snapshots[i]);
-                    for (int i = 0; i < newRecords.Count; i++)
-                        registry.SetState(newRecords[i], undone ? Cancelled : Pending, ShortText(ErrorText(ex), 500));
-                    if (newRecords.Count > 0 || metadataChanged) registry.SaveAtomic();
+                    // До успешной атомарной замены удаление существует только в памяти.
+                    // При отказе записи не сохраняем изменённые строки повторно.
+                    if (newRecords.Count > 0)
+                    {
+                        for (int i = 0; i < snapshots.Count; i++) registry.Restore(snapshots[i]);
+                        for (int i = 0; i < newRecords.Count; i++)
+                            registry.SetState(newRecords[i], undone ? Cancelled : Pending, ShortText(ErrorText(ex), 500));
+                        registry.SaveAtomic();
+                    }
                 }
                 catch (Exception logEx) { rollback += "\nНе удалось обновить состояние в реестре: " + ErrorText(logEx); }
                 throw new Exception("Переименование не завершено.\n" + rollback +
@@ -190,7 +221,8 @@ public class NX_Number_Program_Folders
             message.Append(skipped);
             message.Append("Изменено номеров у прежних папок: ").Append(shiftedCount).Append(".\n");
             message.Append("Прежних папок без смены номера: ").Append(plan.Count - newCount - shiftedCount).Append(".\n");
-            message.Append("Номеров в резерве этого проекта: ").Append(projectReserve.Count).Append(".\n");
+            if (release) message.Append(releaseReport).Append("\n");
+            else message.Append("Номеров в резерве этого проекта: ").Append(projectReserve.Count).Append(".\n");
             int shown = 0;
             for (int i = 0; i < plan.Count; i++) if (plan[i].AssignmentChanged || plan[i].Folder.OriginalName != plan[i].Record.Name)
             {
@@ -201,6 +233,19 @@ public class NX_Number_Program_Folders
             message.Append("\n\nСохраните CAM-проект (.prt), чтобы номера и служебные отметки сохранились после закрытия NX.");
             return message.ToString();
         }
+    }
+
+    private static string ReleasedNumbers(List<Record> records)
+    {
+        StringBuilder text = new StringBuilder("Освобождено номеров в Excel: ");
+        text.Append(records.Count).Append(".\n");
+        for (int i = 0; i < records.Count && i < 12; i++)
+        {
+            if (i > 0) text.Append(", ");
+            text.Append(records[i].Name);
+        }
+        if (records.Count > 12) text.Append(", …");
+        return text.ToString();
     }
 
     private sealed class Folder
@@ -248,7 +293,7 @@ public class NX_Number_Program_Folders
     }
 
     private static List<PlanItem> BuildPlan(Part part, string projectPath, List<Folder> folders, Settings settings, Registry registry,
-        out List<Record> projectReserve)
+        out List<Record> projectReserve, out bool deletionDetected)
     {
         // Копирование папки в NX копирует и атрибуты. Старую отметку учитываем
         // только один раз, предпочитая папку с точным зарегистрированным именем.
@@ -294,7 +339,8 @@ public class NX_Number_Program_Folders
 
         // Возвращаем в пул только подтверждённые выдачи ЭТОГО проекта, у которых
         // больше нет папки в полном дереве. Отменённые/прерванные выдачи и чужие
-        // проекты не участвуют. Номер остаётся занят в общем Excel-реестре.
+        // проекты не участвуют. Старый резерв сам по себе не означает нового удаления.
+        deletionDetected = false;
         Dictionary<string, bool> unavailable = AllCamNames(part, targets);
         for (int i = 0; i < registry.Records.Count; i++)
         {
@@ -302,7 +348,10 @@ public class NX_Number_Program_Folders
             if (r.State == Assigned && SamePath(r.ProjectPath, projectPath) &&
                 !referencedIds.ContainsKey(r.Id) && !unavailable.ContainsKey(r.Name) &&
                 r.Name == settings.Prefix + r.Number.ToString(CultureInfo.InvariantCulture))
+            {
+                if (!r.Note.StartsWith(ReserveNote, StringComparison.Ordinal)) deletionDetected = true;
                 slots.Add(r);
+            }
         }
         slots.Sort(delegate(Record a, Record b) { return a.Number.CompareTo(b.Number); });
         int existingCount = slots.Count;
@@ -452,10 +501,11 @@ public class NX_Number_Program_Folders
         private int valueAt, valueLength;
         private static readonly Encoding Utf8 = new UTF8Encoding(false, true);
 
-        public static Settings Prepare(string path, bool marked, Func<string, string> chooseFolder)
+        public static Settings Prepare(string path, bool marked, Func<string, string> chooseFolder, bool allowCreate)
         {
             string directory = Path.GetDirectoryName(path);
             bool first = !File.Exists(path);
+            if (first && !allowCreate) return null;
             Settings result = first ? new Settings() : Load(path);
             if (first)
             {
@@ -466,6 +516,7 @@ public class NX_Number_Program_Folders
                         "\nПодключите его в апдейтере и укажите прежний диапазон номеров.");
             }
             else if (File.Exists(result.RegistryPath)) return result;
+            if (!allowCreate) return null;
 
             string question = "Не найден Excel-реестр:\n" + result.RegistryPath + "\n\n" +
                 (marked ? "У проекта уже есть номера. Создать пустую книгу для восстановления истории? " +
@@ -743,6 +794,73 @@ public class NX_Number_Program_Folders
         {
             if (lastRow >= 1048576) throw new Exception("В Excel-реестре закончились строки.");
             r.Row = ++lastRow; AddIndex(r); WriteRecord(r); UpdateRange();
+        }
+        public void RemoveUnused(List<Record> unused)
+        {
+            // Перемещаем только ячейки реестра A:I. Сохраняем их значения, типы и стили,
+            // в том числе у записей других проектов, следующих за удалённой строкой.
+            Dictionary<int, bool> deleted = new Dictionary<int, bool>();
+            foreach (Record r in unused)
+            {
+                if (r.State != Assigned || !ById.ContainsKey(r.Id) || ById[r.Id] != r)
+                    throw new Exception("Нельзя освободить неподтверждённый номер: " + r.Name);
+                deleted.Add(r.Row, true);
+            }
+            Records.Sort(delegate(Record a, Record b) { return a.Row.CompareTo(b.Row); });
+            Queue<int> gaps = new Queue<int>();
+            List<Record> kept = new List<Record>();
+            foreach (Record r in Records)
+            {
+                int source = r.Row;
+                if (deleted.ContainsKey(source))
+                {
+                    for (int c = 0; c < Headers.Length; c++)
+                    {
+                        XmlElement cell = Cell(source, c);
+                        if (cell != null) rows[source].RemoveChild(cell);
+                    }
+                    ById.Remove(r.Id); ByName.Remove(r.Name); numbers.Remove(r.Number);
+                    gaps.Enqueue(source);
+                    continue;
+                }
+                if (gaps.Count > 0)
+                {
+                    int target = gaps.Dequeue();
+                    for (int c = Headers.Length - 1; c >= 0; c--)
+                    {
+                        XmlElement cell = Cell(source, c);
+                        if (cell == null) continue;
+                        rows[source].RemoveChild(cell);
+                        cell.SetAttribute("r", Column(c) + target.ToString(CultureInfo.InvariantCulture));
+                        rows[target].PrependChild(cell);
+                    }
+                    r.Row = target;
+                    gaps.Enqueue(source);
+                }
+                kept.Add(r);
+            }
+            Records = kept;
+            lastRow = kept.Count == 0 ? 1 : kept[kept.Count - 1].Row;
+            foreach (int row in gaps)
+            {
+                if (row == 2)
+                {
+                    // В пустой книге строка 2 задаёт форматы, в частности формат даты E2.
+                    for (int c = Headers.Length - 1; c >= 0; c--)
+                    {
+                        XmlElement cell = sheet.CreateElement("c", Ns);
+                        cell.SetAttribute("r", Column(c) + "2");
+                        if (styles[c].Length > 0) cell.SetAttribute("s", styles[c]);
+                        rows[2].PrependChild(cell);
+                    }
+                }
+                else if (!rows[row].HasChildNodes)
+                {
+                    data.RemoveChild(rows[row]);
+                    rows.Remove(row);
+                }
+            }
+            UpdateRange();
         }
         public void SetState(Record r, string state, string note)
         {

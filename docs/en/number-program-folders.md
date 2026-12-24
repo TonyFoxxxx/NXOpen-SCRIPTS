@@ -8,13 +8,11 @@ Numbers program folders using an XLSX register to retain allocation history.
 
 ## Latest release
 
-**V1.07 · 2026-12-20**
+**V1.08 · 2026-12-24**
 
-The NX journal compiler could reject V1.06 before it opened a dialog, reporting `params collections` on line 510. The script now passes an explicit character array to `Split`. You can use `5000-5999`, `5000–5999` or `5000—5999` without changing compiler settings. Existing INI files, workbooks and numbering rules stay the same.
+Delete one or more numbered folders and run the journal again. It assigns available numbers in tree order, then removes unused entries for this project from the XLSX register, including earlier reserves. The result shows how many numbers were released and lists up to 12 of them. If no numbered folder was deleted, earlier reserves remain available to the same project.
 
 ## Register creation and folder selection
-
-**V1.06 · 2026-12-20**
 
 - If the XLSX file is missing, confirm creation and select a folder. The journal creates the workbook from an embedded template, remembers the path and continues numbering. On a first run without an INI, it also asks for a number range.
 - Only O folders containing at least one operation directly receive numbers. Empty folders and folders containing only subfolders keep their names and attributes. The journal adds no rows for them.
@@ -27,20 +25,20 @@ The NX journal compiler could reject V1.06 before it opened a dialog, reporting 
 - Checks CAM name conflicts and the available number pool.
 - Uses NX attributes together with the project path to identify allocations. Copied attributes alone do not allow another project to reuse those IDs.
 - Records number, project, path, date, old name, status and ID in XLSX.
-- Reserves numbers before changing NX. Confirmed allocations of deleted folders can be reused only by the same project; an unused tail is marked as a project reserve in the note. Other projects' numbers and cancelled/unconfirmed allocations remain occupied.
+- Reserves new issues before editing NX. Deletion cleanup leaves other projects, cancelled issues and unconfirmed reservations intact.
 - Protects the register against concurrent use and detects external changes. Microsoft Excel is not required.
 
 ## Use
 
 1. Save the CAM project as a PRT and check Program Order. If numbers have already been issued, connect the working register through the updater.
-2. Run the journal. If there are no eligible folders, the journal reports this and exits without accessing the register.
+2. Run the journal. Even if no eligible folders remain, it checks an existing register for deletions. An empty tree never triggers workbook creation.
 3. If the workbook is missing and you are starting a new sequence, choose **Yes**. If the INI is also missing, enter your unused range with a hyphen, for example `5000-5999`. The new INI uses the prefix `O`. An existing INI retains its prefix, range and workbook filename.
 4. Select the XLSX destination folder. Numbering continues automatically. Declining or cancelling leaves files and NX folders unchanged.
 5. Review the result, including the count of skipped O folders without direct operations, and save the PRT.
 
 **Example.** The folder `O_top` contains only two subfolders. `O_rough` contains an operation and `O_finish` is empty. If 5000 is the first available number, only `O_rough` becomes `O5000`. A previously numbered folder that loses all its direct operations keeps its name and number.
 
-A failure rolls back NX changes and updates the register's status where possible. Reserved numbers are not silently released. **NX Undo does not roll back the XLSX history.**
+If an NX edit fails, the journal attempts to undo the changes and retains unused records. **NX Undo does not roll back the XLSX history.** Save your PRT after a successful run.
 
 ## Files and limitations
 
@@ -58,7 +56,11 @@ Each run compares the full tree with the register. Only confirmed records with t
 | --- | --- |
 | O1686, O1687, O1688, O1689, O1690 | O1686, O1687, O1688, O1689 |
 
-The `O1690` row stays allocated to this project and can number its next new folder. The record ID moves with the number. The row retains the `Присвоен` status; its note identifies the reserve, so the workbook format stays compatible. Other projects' records are unchanged. Gaps are closed using the project's available slots; numbers occupied by other projects/objects or cancelled allocations are not reused.
+The folder formerly named `O1690` takes the number and record ID of `O1689`. The journal removes the unused `O1690` row from Excel. If you delete every numbered folder, it also clears the unused allocations for this project. The workbook keeps its headers and formatting.
+
+The check uses folder IDs, so replacing a deleted folder with a new one is detected even when the folder count stays the same. Removing operations, manually renaming a marked folder or deleting an unnumbered folder does not trigger cleanup. The journal keeps allocations used by empty folders and folders containing only subfolders.
+
+New allocations continue after the highest number still registered, starting at the configured minimum. If another project owns `O1691`, the next available number is normally `O1692`. If `O1689` is now the highest registered number, a new allocation can use `O1690` with a new ID.
 
 <a id="recovery"></a>
 

@@ -79,11 +79,13 @@ namespace NXOpen.CAM
     {
         public List<CAMObject> Members = new List<CAMObject>();
         public string FailName;
+        public Action AfterRename;
         public CAMObject[] GetMembers() { return Members.ToArray(); }
         public void SetName(string name)
         {
             if (name == FailName) throw new Exception("Injected NX rename failure");
             Name = name;
+            if (AfterRename != null) AfterRename();
         }
     }
     public class CAMSetup
@@ -111,12 +113,12 @@ public class Checks
         throw new Exception("Missing record " + number);
     }
     static int Count(string file) { return ((ICollection)registryType.GetField("Records").GetValue(Registry(file))).Count; }
-    static void State(string file, int number, string state)
+    static void State(string file, int number, string state, string note = "test interrupted issue")
     {
         object registry = Registry(file);
         foreach (object record in (IEnumerable)registryType.GetField("Records").GetValue(registry))
             if (Field(record, "Number") == number.ToString())
-                registryType.GetMethod("SetState").Invoke(registry, new object[] { record, state, "test interrupted issue" });
+                registryType.GetMethod("SetState").Invoke(registry, new object[] { record, state, note });
         registryType.GetMethod("SaveAtomic").Invoke(registry, null);
     }
     sealed class Case
@@ -175,18 +177,20 @@ public class Checks
         template = args[0]; root = args[1];
         Case c = new Case("deleted_middle", 5);
         string freedId = Field(Record(c.Book, 1690), "Id");
-        c.Delete(3); c.Run(); c.Names("O1686", "O1687", "O1688", "O1689");
-        Assert(Count(c.Book) == 5, "Deleted number must remain occupied in register");
-        Assert(Field(Record(c.Book, 1690), "Note").StartsWith("Резерв этого проекта. "), "Tail marked as project reserve");
+        c.Delete(3); string report = c.Run(); c.Names("O1686", "O1687", "O1688", "O1689");
+        Assert(Count(c.Book) == 4 && report.Contains("Освобождено номеров в Excel: 1.") &&
+            report.Contains("O1690"), "Release the unused tail only after closing the gap");
+        Assert(Field(Record(c.Book, 1689), "Id") == c.Groups[3].Attributes["NX_NUM_V1_ID"], "Shifted ID retained");
         byte[] before = File.ReadAllBytes(c.Book); c.Run();
         Assert(Convert.ToBase64String(before) == Convert.ToBase64String(File.ReadAllBytes(c.Book)), "Repeat must not rewrite registry");
         c.Add("O_new"); c.Run(); c.Names("O1686", "O1687", "O1688", "O1689", "O1690");
-        Assert(Count(c.Book) == 5 && c.Groups[4].Attributes["NX_NUM_V1_ID"] == freedId, "Reuse the same project slot and ID");
+        Assert(Count(c.Book) == 5 && c.Groups[4].Attributes["NX_NUM_V1_ID"] != freedId, "New allocation gets a fresh ID");
 
         c = new Case("multiple_holes_and_reorder", 5);
         c.Delete(3); c.Delete(0);
         c.Groups.Reverse(); c.Part.CAMSetup.Root.Members.Reverse(); c.Run();
         c.Names("O1686", "O1687", "O1688");
+        Assert(Count(c.Book) == 3, "Multiple unused numbers removed in one run");
 
         c = new Case("manual_non_o", 4);
         c.Groups[1].Name = "Manual"; c.Delete(2); c.Run();
@@ -203,7 +207,8 @@ public class Checks
         string otherRecord = Field(Record(c.Book, 1690), "Id");
         c.Delete(1); c.Run(); c.Names("O1686", "O1687", "O1688");
         Assert(otherGroup.Name == "O1690" && Field(Record(c.Book, 1690), "Id") == otherRecord, "Other project's number preserved");
-        c.Add("O_new"); c.Run(); Assert(c.Groups[3].Name == "O1689", "Reuse own reserve before global max");
+        Assert(Count(c.Book) == 4 && Field(Record(c.Book, 1690), "Row") == "5", "Shift a later project row without changing its ID");
+        c.Add("O_new"); c.Run(); Assert(c.Groups[3].Name == "O1691", "Continue after the highest allocated number");
 
         c = new Case("occupied_name", 4);
         c.Delete(1); c.Part.CAMSetup.CAMOperationCollection.Add(new Operation { Name = "O1687" }); c.Run();
@@ -230,19 +235,109 @@ public class Checks
 
         c = new Case("all_removed_then_new", 3);
         while (c.Groups.Count > 0) c.Delete(0);
-        c.Run(); c.Add("O_new"); c.Run(); c.Names("O1686"); Assert(Count(c.Book) == 3, "All deleted slots stay project-owned");
+        c.Run(); Assert(Count(c.Book) == 0, "Last deleted folder also releases its number");
+        before = File.ReadAllBytes(c.Book); c.Run();
+        Assert(Convert.ToBase64String(before) == Convert.ToBase64String(File.ReadAllBytes(c.Book)), "Empty repeat leaves workbook intact");
+        c.Add("O_new"); c.Run(); c.Names("O1686"); Assert(Count(c.Book) == 1, "Empty workbook remains usable");
 
         c = new Case("missing_record", 3);
         File.Copy(template, c.Book, true);
         failed = false; try { c.Run(); } catch (Exception) { failed = true; }
         Assert(failed, "Lost registry must not reset live marked folders"); c.Names("O1686", "O1687", "O1688");
+        CheckRelease();
         CheckEmptyFolders();
         CheckSetup();
         Console.WriteLine("Numbering scenarios passed");
     }
+    static void CheckRelease()
+    {
+        const string legacy = "Резерв этого проекта. 01.01.2026";
+        Case c = new Case("legacy", 5);
+        State(c.Book, 1690, "Присвоен", legacy); c.Delete(4);
+        byte[] before = File.ReadAllBytes(c.Book);
+        c.Run(); c.Names("O1686", "O1687", "O1688", "O1689");
+        Assert(Convert.ToBase64String(before) == Convert.ToBase64String(File.ReadAllBytes(c.Book)),
+            "Legacy reserve alone is not a new deletion");
+        c.Add("O_empty", false); c.Run(); c.Delete(4); c.Run();
+        Assert(Count(c.Book) == 5, "Deleting an unnumbered folder leaves the reserve intact");
+        c.Groups[1].Members.Clear(); c.Groups[2].Name = "Manual"; c.Run();
+        Assert(Count(c.Book) == 5, "Moving operations and renaming do not release numbers");
+        c.Delete(3); c.Run(); c.Names("O1686", "O1687", "Manual");
+        Assert(Count(c.Book) == 3 && Field(Record(c.Book, 1688), "Id") == c.Groups[2].Attributes["NX_NUM_V1_ID"],
+            "A new deletion releases both the tail and older unused reserve, retaining excluded folders");
+
+        c = new Case("only_empty_left", 2);
+        c.Groups[0].Members.Clear(); c.Delete(1); c.Run(); c.Names("O1686");
+        Assert(Count(c.Book) == 1 && Field(Record(c.Book, 1686), "Id") == c.Groups[0].Attributes["NX_NUM_V1_ID"],
+            "Keep an empty marked folder when no eligible folders remain");
+
+        c = new Case("legacy_and_replacement", 4);
+        State(c.Book, 1689, "Присвоен", legacy); c.Delete(3);
+        c.Delete(1); c.Add("O_replacement"); c.Run();
+        c.Names("O1686", "O1687", "O1688");
+        Assert(Count(c.Book) == 3, "Detect a disappeared ID even when folder count is unchanged");
+
+        c = new Case("cancelled_pending_and_deleted", 5);
+        State(c.Book, 1686, "Отменён"); State(c.Book, 1688, "Зарезервирован");
+        while (c.Groups.Count > 0) c.Delete(0);
+        c.Run();
+        Assert(Count(c.Book) == 2 && Field(Record(c.Book, 1686), "State") == "Отменён" &&
+            Field(Record(c.Book, 1688), "State") == "Зарезервирован", "Preserve cancelled and pending issues");
+
+        c = new Case("legacy_rollback", 4);
+        State(c.Book, 1689, "Присвоен", legacy); c.Delete(3); c.Delete(0);
+        c.Groups[0].FailName = "O1686";
+        before = File.ReadAllBytes(c.Book);
+        bool failed = false;
+        try { c.Run(); } catch (Exception) { failed = true; }
+        Assert(failed && Convert.ToBase64String(before) == Convert.ToBase64String(File.ReadAllBytes(c.Book)),
+            "Failed NX rename must not remove the old reserve");
+        c.Groups[0].FailName = null; c.Run(); c.Names("O1686", "O1687");
+        Assert(Count(c.Book) == 2, "Retry performs cleanup once");
+
+        c = new Case("external_edit_during_cleanup", 3);
+        c.Delete(0);
+        c.Groups[0].AfterRename = delegate {
+            c.Groups[0].AfterRename = null;
+            State(c.Book, 1688, "Присвоен", "Updated independently");
+        };
+        failed = false;
+        try { c.Run(); } catch (Exception ex) { failed = ex.Message.Contains("изменён другой программой"); }
+        c.Names("O1687", "O1688");
+        Assert(failed && Count(c.Book) == 3 && Field(Record(c.Book, 1688), "Note") == "Updated independently",
+            "An external workbook change cancels cleanup and rolls back the NX edits");
+
+        c = new Case("empty_register_after_deletion", 1);
+        c.Delete(0); c.Run();
+        Assert(Count(c.Book) == 0, "Preserve empty register structure");
+
+        c = new Case("another_project_reserve", 2);
+        State(c.Book, 1687, "Присвоен", legacy);
+        c.Delete(1);
+        Part second = new Part { FullPath = Path.Combine(c.Folder, "Second.prt") };
+        File.WriteAllText(second.FullPath, "fixture");
+        Session secondSession = new Session(); secondSession.Parts.Work = second;
+        NCGroup group = new NCGroup { Name = "O_other" };
+        group.Members.Add(new Operation { Name = "CUT" });
+        second.CAMSetup.Root.Members.Add(group); second.CAMSetup.CAMGroupCollection.Add(group);
+        NX_Number_Program_Folders.Execute(secondSession, second, c.Ini);
+        string otherId = group.Attributes["NX_NUM_V1_ID"];
+        second.CAMSetup.Root.Members.Clear(); second.CAMSetup.CAMGroupCollection.Clear();
+        NX_Number_Program_Folders.Execute(secondSession, second, c.Ini);
+        Assert(Count(c.Book) == 2 && Field(Record(c.Book, 1687), "Note") == legacy, "Other project's reserve retained");
+        second.CAMSetup.Root.Members.Add(group); second.CAMSetup.CAMGroupCollection.Add(group);
+        group.Attributes.Clear();
+        NX_Number_Program_Folders.Execute(secondSession, second, c.Ini);
+        Assert(group.Attributes["NX_NUM_V1_ID"] != otherId, "Reissue after release gets a new ID");
+        c.Delete(0); c.Run();
+        Assert(Count(c.Book) == 1 && Field(Record(c.Book, 1688), "Id") == group.Attributes["NX_NUM_V1_ID"],
+            "Compaction retains the later project's complete record in row 2");
+    }
+
     static void CheckEmptyFolders()
     {
         Case c = new Case("empty_only", 0);
+        Assert(!File.Exists(c.Book + ".lock"), "An empty tree must leave an unused register alone");
         File.Delete(c.Book); File.Delete(c.Ini);
         NCGroup empty = c.Add("O_empty", false);
         empty.Members.Add(new NCGroup { Name = "O_child" });
