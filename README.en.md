@@ -14,7 +14,8 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 
 | File | Version | Purpose | Guide |
 | --- | --- | --- | --- |
-| [NX_Setup_Prototype.py](scripts/NX_Setup_Prototype.py) | V2.72 | Editable setup sheets with views, tools and operations. | [All features](docs/en/setup-card.md) |
+| [NX_Setup_Prototype.py](scripts/NX_Setup_Prototype.py) | V2.73 | Editable sheets with views, tools, operations and per-setup times on the first sheet. | [All features](docs/en/setup-card.md) |
+| [Setup_card.py](scripts/Setup_card.py) | V3 | Setup_card_V3.0 with WebView2, search, per-setup times and SmartBook styling. | [All features](docs/en/setup-card-v3.md) |
 | [NX_Postprocess_To_Machine.cs](scripts/NX_Postprocess_To_Machine.cs) | V1.50 | NC programs and FANUC BIN output to machine folders or removable media. | [All features](docs/en/postprocess.md) |
 | [NX_Operation_Zmin.py](scripts/NX_Operation_Zmin.py) | V1.09 | Add minimum Z to operation names, including supported spot-drilling and through-hole drilling cycles. | [All features](docs/en/zmin.md) |
 | [NX_Rename_Operations_In_Selected_Folder.cs](scripts/NX_Rename_Operations_In_Selected_Folder.cs) | V1.04 | Rename operations in CAM tree order. | [All features](docs/en/rename-operations.md) |
@@ -42,7 +43,11 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 
 Each guide covers features, use, settings, output files and limitations. See the [changelog](CHANGELOG.en.md) for release history.
 
-### Latest update — Number program folders V1.08 · 2026-12-24
+### Latest update — Setup sheets V2.73 and Setup_card_V3.0 · 2026-12-30
+
+The first sheet shows a time for each setup and a total. The separate **Setup_card_V3.0** journal adds searchable WebView2 menus and a SmartBook interface. [Timing rules](docs/en/setup-card.md#latest-release) · [V3 installation and interface](docs/en/setup-card-v3.md#latest-release).
+
+### Also released — Number program folders V1.08 · 2026-12-24
 
 After you delete a numbered folder, the next run restores tree order and removes unused reserve numbers for the current project from Excel. Emptying a folder preserves its number. [Guide](docs/en/number-program-folders.md#latest-release).
 

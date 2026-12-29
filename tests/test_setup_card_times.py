@@ -1,0 +1,171 @@
+"""Exercise both standalone journals and mixed-generation saved cards, without NX."""
+import importlib.util
+from pathlib import Path
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+from test_setup_card_model import CARD, report
+from test_setup_card_datums import mcs_report
+
+PATH = Path(__file__).resolve().parents[1] / 'scripts/Setup_card.py'
+SPEC = importlib.util.spec_from_file_location('setup_card_three', PATH)
+NEW = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(NEW)
+
+
+def job(folder, mcs, seconds, fallback=False):
+    item = mcs_report(folder, [mcs, mcs + '_SIDE'])
+    item.update(setup_name=mcs, selected_folder=folder)
+    for op in item['operation_rows']:
+        op['depth'] = 2
+    item['operation_rows'][:0] = [
+        dict(kind='group', name=folder, depth=0, seconds=seconds,
+             time_source='sum_of_active_toolpaths' if fallback else 'active_toolpaths_plus_machine_tool_changes'),
+        dict(kind='group', name='ROUGH', depth=1, seconds=70)]
+    return item
+
+
+class TimeSummary(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        self.path = self.folder / 'card.html'
+
+    def export(self, module, *items):
+        state = dict(setups=items, document_stem='card', _existing_card=module.read_existing_card(self.path))
+        module.write_preview(self.folder, state)
+        html = module.CardMarkup(self.path.read_text(encoding='utf-8'))
+        times = [n for n in html.nodes if html.has_class(n, 'setup-times')]
+        self.assertEqual(len(times), 2)  # live page + a single template for browser repagination
+        live, = [node for node in times if not html.in_template(node)]
+        first = html.pages()[0]
+        self.assertTrue(html.has_class(first, 'project-tools-page'))
+        self.assertLess(first['start'], live['start'])
+        self.assertLess(live['end'], first['end'])
+        self.assertLessEqual(live['end'], next(n['start'] for n in html.nodes if html.has_class(n, 'catalog-heading')))
+        return html.raw(live)
+
+    def test_top_folder_only_across_mcs_views_and_nested_groups(self):
+        a = job('O5000', 'G54', 3600.6)
+        b = job('O5001', 'G54', 86405.1)
+        text = self.export(CARD, a, b)
+        self.assertEqual(text.count('class="setup-time"'), 2)
+        for word in ('G54 · O5000', 'G54 · O5001', '01:00:01', '24:00:05', '25:00:06'):
+            self.assertIn(word, text)
+        self.assertNotIn('00:01:10', text)
+        self.assertNotIn('SIDE', text)
+
+    def test_previous_html_and_two_way_partial_updates(self):
+        self.export(CARD, job('O1', 'G54', 12, True), job('O2', 'G55', 20))
+        # Older cards have the operation source but no timing block.
+        parsed = CARD.CardMarkup(self.path.read_text(encoding='utf-8'))
+        old = CARD.edit_markup_spans(parsed.source, [(n['start'], n['end'], '') for n in parsed.nodes
+                                                     if parsed.has_class(n, 'setup-times')])
+        self.path.write_bytes(old.encode('utf-8'))
+        text = self.export(NEW, job('O2', 'G57', 3662))
+        self.assertIn('Σ 00:00:12', text)
+        self.assertIn('01:01:14', text)
+        self.assertNotIn('G55', text)
+        text = self.export(CARD, job('O1', 'G58', 11))
+        self.assertNotIn('Σ', text)
+        self.assertIn('01:01:13', text)
+        self.assertIn('G57', text)
+        self.assertEqual(text.count('class="setup-time"'), 2)
+
+    def test_missing_time_is_distinct_from_zero(self):
+        text = self.export(NEW, job('O1', 'A & <B>', 0), job('O2', 'G56', None))
+        self.assertIn('A &amp; &lt;B&gt;', text)
+        self.assertIn('Итого <b>—</b>', text)
+        self.assertEqual(text.count('<b>—</b>'), 2)
+        self.assertEqual(text.count('00:00:00'), 1)
+
+    def test_parent_replaces_old_children(self):
+        a,b = job('A', 'X', 30),job('B', 'Y', 40)
+        for item in (a,b):
+            item['selected_folder_path'].insert(1, 'SETUP')
+        self.export(NEW, a,b)
+        text = self.export(NEW, job('SETUP','P',500))
+        self.assertEqual(text.count('class="setup-time"'), 1)
+        self.assertEqual(text.count('00:08:20'), 2)
+        self.assertNotIn('00:00:40', text)
+
+    def test_unknown_master_never_infers_totals_from_subgroups(self):
+        entry = dict(report=report())
+        self.assertEqual(CARD.setup_time(entry), (None, False))
+        entry['report']['operation_rows'] = [dict(kind='group', depth=1, seconds=28)]
+        self.assertEqual(NEW.setup_time(entry), (None, False))
+        self.assertEqual(CARD.SCRIPT_AUTHOR, NEW.SCRIPT_AUTHOR)
+        self.assertEqual(NEW.DISPLAY_NAME, 'Setup_card_V3.0')
+        self.assertIn('window.chrome.webview', NEW.PANEL_HTML)
+        self.assertIn("font-src data:", NEW.PANEL_HTML)
+        self.assertNotIn('window.chrome.webview', CARD.CARD_TEMPLATE)
+
+
+class MenuTests(unittest.TestCase):
+    def play(self, fn, events):
+        def panel(view, handle, native):
+            self.view = view
+            self.states = []
+            for command in events:
+                if command['cmd']=='close':
+                    return None
+                done, current = handle(command)
+                if done:
+                    return current
+                self.states.append(current)
+            self.fail('No final decision')
+        with patch.object(NEW, 'panel_prompt', panel):
+            return fn()
+
+    def test_folders_validation_and_cancel(self):
+        rows = [dict(key='A', name='ALL', ancestors=(), parent=None, operation_count=3),
+                dict(key='B', name='P', ancestors=('A',), parent='A', operation_count=3)]
+        options = NEW.preparation_options()
+        toggle = dict(cmd='toggle',index=1)
+        self.assertIsNone(self.play(lambda: NEW.show_setup_folders(rows,options),[toggle,dict(cmd='close')]))
+        self.assertFalse(options['create_project_model'])
+        proposed = dict(options, create_project_model=True, project_model_accuracy='0,4',
+                        project_model_triangle_limit='320 000')
+        commands = [toggle,dict(cmd='toggle',index=0),dict(cmd='accept',options=dict(proposed,project_model_accuracy='2')),
+                    dict(cmd='accept',options=proposed)]
+        self.assertEqual(self.play(lambda: NEW.show_setup_folders(rows,options), commands),['B'])
+        self.assertEqual(self.states[0]['disabled'],[0])
+        self.assertIn('error',self.states[-1])
+        self.assertEqual(options['project_model_triangle_limit'],320000)
+        self.assertAlmostEqual(options['project_model_accuracy'],.4)
+
+    def test_components_independent_and_preview_on_caller(self):
+        rows=[dict(key='p',name='p',ancestors=(),suppressed=False,visible=True),
+              dict(key='s',name='s',ancestors=('p',),suppressed=True,visible=False)]
+        jobs=[dict(setup_name='G54'),dict(setup_name='G55')]
+        main=threading.get_ident()
+        events=[]
+        def preview(value):
+            self.assertEqual(main,threading.get_ident())
+            events.append(value)
+        result=self.play(lambda: NEW.show_all_setup_components(rows,jobs,preview),
+                         [dict(cmd='all'),dict(cmd='select',index=1),dict(cmd='toggle',index=1),dict(cmd='accept')])
+        self.assertEqual(result,[{'p'},set()])
+        self.assertEqual(events,[set(),{'p'},set()])
+
+    def test_mcs_choice_and_distinct_warning_decisions(self):
+        rows=[dict(key='A',parent=None,name='A'),dict(key='M',name='M',parent='A',object='mcs')]
+        self.assertEqual(self.play(lambda: NEW.show_setup_folders(rows,mcs_mode=True),
+                                   [dict(cmd='none'),dict(cmd='all'),dict(cmd='accept')]),[['mcs']])
+        self.assertFalse(self.states[0]['ok'])
+        for cmd, expected in [('accept',True),('no',False),('close',None),('multiple','multiple')]:
+            self.assertEqual(self.play(lambda: NEW.show_warning_dialog('?',allow_multiple_mcs=True),
+                                       [dict(cmd=cmd)]),expected)
+
+    def test_native_fallback_is_separate_from_cancel(self):
+        with patch.object(NEW, '_PANEL_ERROR','runtime unavailable'), \
+             patch.object(NEW, '_native_warning_dialog', return_value=False) as prompt:
+            self.assertIs(NEW.show_warning_dialog('?'),False)
+            prompt.assert_called_once_with('?', '', False)
+
+
+if __name__=='__main__':
+    unittest.main()
