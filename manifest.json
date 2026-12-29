@@ -6,17 +6,27 @@
       "id": "NX_Setup_Prototype",
       "name": "Карта наладки",
       "file": "NX_Setup_Prototype.py",
-      "version": "V2.72",
+      "version": "V2.73",
       "path": "scripts/NX_Setup_Prototype.py",
-      "sha256": "7d319282ff34e621bbdd6f691be4e5d9a75826e9ff8643579815554a5e897239",
-      "description": "Создание редактируемой карты наладки с видами, инструментами и операциями.",
+      "sha256": "c3b98294535ee6beed3016d84147d28d2e6069fd704895a03b7de8e1b7f2a0ed",
+      "description": "Карта наладки с видами, инструментами, операциями и временем по установам на первом листе.",
       "config": {
         "path": "config/NX_Setup_Prototype.example.ini",
         "file": "NX_Setup_Prototype.ini",
         "location": "script",
         "sha256": "09e47d79e585f0773c65d25fb5d39f089e843d04bac79af14acbe127d5d34376"
       },
-      "release_date": "2026-11-19"
+      "release_date": "2026-12-30"
+    },
+    {
+      "id": "Setup_card",
+      "name": "Setup_card_V3.0",
+      "file": "Setup_card.py",
+      "version": "V3",
+      "path": "scripts/Setup_card.py",
+      "sha256": "01ddb353f2ed8ac3c6573b25ab8ebc007f3540a4e78dd1b29d18c26371a62efe",
+      "description": "Отдельная карта наладки в стиле SmartBook. Меню WebView2, поиск папок, выбор MCS и компонентов, сводка времени на первом листе.",
+      "release_date": "2026-12-30"
     },
     {
       "id": "NX_Postprocess_To_Machine",

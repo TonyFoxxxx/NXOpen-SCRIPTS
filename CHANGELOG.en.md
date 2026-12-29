@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-30 — Setup sheets V2.73 and Setup_card_V3.0
+
+The first sheet shows a time for each setup and a total. The separate **Setup_card_V3.0** journal adds searchable WebView2 menus and a SmartBook interface. [Timing rules](docs/en/setup-card.md#latest-release) · [V3 installation and interface](docs/en/setup-card-v3.md#latest-release).
+
 ## 2026-12-24 — Number program folders V1.08
 
 After you delete a numbered folder, the next run restores tree order and removes unused reserve numbers for the current project from Excel. Emptying a folder preserves its number. [Guide](docs/en/number-program-folders.md#latest-release).

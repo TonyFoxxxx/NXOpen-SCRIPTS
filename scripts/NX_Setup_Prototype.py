@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 # Карта наладки
-# SCRIPT_VERSION: V2.72
+# SCRIPT_VERSION: V2.73
 # Рабочее имя файла: NX_Setup_Prototype.py
 """Карта наладки — виды MCS и операции.
 
@@ -51,6 +51,7 @@ HTML лежит в Карты Наладки / имя текущего .prt бе
 Удаление листа после подтверждения сохраняется в HTML и поддерживает общую отмену.
 При обновлении папки прежние отдельные записи её подпапок объединяются в неё.
 Остальные установы и сохранённые ручные правки переносятся без пересоздания.
+На первом листе показано время каждой папки установа и итог по карте. Σ — без смен инструмента.
 «Инструменты проекта» — всегда один первый лист, при необходимости в две колонки.
 Если двух колонок недостаточно, таблица равномерно уменьшается до размеров листа.
 Масштаб таблицы под курсором задаётся Ctrl + колесо с шагом 5 процентных пунктов.
@@ -119,7 +120,7 @@ import uuid
 import zlib
 
 
-SCRIPT_VERSION = "V2.72"
+SCRIPT_VERSION = "V2.73"
 SCRIPT_NAME = "Карта наладки"
 SCRIPT_AUTHOR = bytes(value ^ ((0x5D + index * 11) & 0xFF)
                       for index, value in enumerate((63, 17, 83, 62, 221, 251, 241, 211, 234, 134, 164, 174, 153, 148, 215, 42, 89, 95, 10))).decode("utf-8")
@@ -7118,6 +7119,22 @@ table[data-fit-family] tbody>tr.operation-selected>td{background:#dcf2ff}
 @media print{.page-remove,#remove-page-dialog,#empty-card{display:none!important}
  .setup-document,.setup-document:last-child,.setup-pages>.page,.setup-pages>.page:last-child{break-after:auto;page-break-after:auto}
  .setup-pages>.page[data-print-break]{break-before:page;page-break-before:always}}
+/* Same bounded first-sheet area in the editor, the saved HTML and on paper. */
+.setup-times{flex:none;position:relative;background:white;min-width:0;z-index:1;margin:2mm 0 0;font-size:9pt;font-variant-numeric:tabular-nums;--time-columns:3;--time-row:6.5mm;--time-text:9pt}
+.time-heading{height:8mm;display:flex;align-items:center;justify-content:space-between;gap:1mm;font-size:10pt;white-space:nowrap}
+.time-heading strong{font-size:11pt}.time-heading b{margin-left:1.5mm}
+.time-grid{display:grid;grid-template-columns:repeat(var(--time-columns),minmax(0,1fr));gap:0 3mm;align-items:center}
+.setup-time{height:var(--time-row);display:flex;align-items:center;gap:1.6mm;font-size:var(--time-text);white-space:nowrap;border-bottom:.2mm solid #bbc5ca;min-width:0;line-height:1.05}
+.setup-time b{margin-left:auto;flex:none}.time-ordinal{font-size:.86em;color:#57656d;flex:none}
+.time-label{min-width:0;overflow:hidden;text-overflow:ellipsis}.time-note{font-size:7.5pt;color:#454f59;line-height:5mm;white-space:nowrap}
+.setup-times[data-count="1"]{--time-columns:1}.setup-times[data-count="2"]{--time-columns:2}
+.project-model-page .setup-times{position:absolute;margin:0;left:var(--project-tools-x);top:var(--project-tools-y);width:var(--project-tools-width)}
+.project-model-page .catalog-heading{top:calc(var(--project-tools-y) + var(--project-times,0mm))}
+.project-model-page .catalog-columns,.project-model-page .page-content>.catalog-table{top:calc(var(--project-tools-y) + var(--project-times,0mm) + 10mm)}
+.setup-times.time-narrow .time-heading,.setup-times.time-narrow .time-heading strong{font-size:8.5pt}
+.setup-times.time-narrow .time-note{font-size:6.5pt}
+@media print{.setup-times{break-inside:avoid}.time-ordinal,.time-note{color:#30353b}}
+
 </style></head><body>
 
 <div class="project-toolbar"><span class="brand">Карта наладки</span><details id="operation-options"><summary>Столбцы</summary><div class="operation-options-panel"><strong id="operation-options-title"></strong><div id="operation-column-list"></div></div></details><label>Установ <select id="setup-jump" aria-label="Перейти к установу">__SETUP_OPTIONS__</select></label><div class="actions"><button id="undo" type="button" disabled title="Отменить последнее действие (Ctrl+Z)" aria-keyshortcuts="Control+Z Meta+Z">Отменить</button><button id="save" type="button">Сохранить карту</button><button id="save-copy" type="button" hidden>Скачать копию</button><button id="print" class="primary" type="button">Печать</button></div></div>
@@ -7421,6 +7438,21 @@ refreshCutcomTables(document);
 
 // One embedded mesh and one renderer for the project's first sheet.
 // No network, workers, libraries, STL files or NX display objects are required.
+// Compute the time block from the same usable width as the tool table.
+// No DOM measurement while dragging the model or measuring detached sheet clones.
+function timeBlock(page,width,commit=true){
+ const box=page.querySelector('.setup-times');
+ if(!box)return 0;
+ const count=Math.max(1,Number(box.dataset.count)||1),cols=Math.min(count,Math.max(1,Math.floor(width/57)));
+ const rows=Math.ceil(count/cols),row=Math.min(6.5,105/rows),height=8+row*rows+(box.querySelector('.time-note')?5:0);
+ if(commit){
+  box.style.setProperty('--time-columns',cols);box.style.setProperty('--time-row',row+'mm');
+  box.style.setProperty('--time-text',Math.min(9,row*2.05)+'pt');box.classList.toggle('time-narrow',width<100);
+  page.style.setProperty('--project-times',(height+1)+'mm');
+ }
+ return height+1;
+}
+
 const ProjectModel=(()=>{
  const dataNode=document.getElementById('nx-project-model');
  let data=null;try{data=JSON.parse(dataNode?.textContent||'null');}catch(e){}
@@ -7562,7 +7594,10 @@ const ProjectModel=(()=>{
    else{width=72;x=left>=right?0:sheetWidth-width;fallback=true;}
   }
   const narrow=Math.max(0,140-width),metaHeight=14+narrow*.4,legendHeight=20.85+narrow*.28,metaBottom=y+metaHeight+2+legendHeight;
-  const candidates=[],add=(tx,ty,tw,bottom)=>{if(tw>=60&&bottom-ty>=18)candidates.push({x:tx,y:ty,width:tw,bottom,area:tw*(bottom-ty-9)});};
+  const candidates=[],add=(tx,ty,tw,bottom)=>{
+   const free=bottom-ty-timeBlock(page,tw,false);
+   if(tw>=72&&free>=18)candidates.push({x:tx,y:ty,width:tw,bottom,area:tw*(free-9)});
+  };
   add(0,Math.max(metaBottom,visible?Math.min(sheetHeight,g.bottom):0)+gap,sheetWidth,sheetHeight);
   if(visible){
    if(left>=72)add(0,Math.max(metaBottom,g.y<0?0:metaBottom)+gap,left,sheetHeight);
@@ -7570,7 +7605,11 @@ const ProjectModel=(()=>{
    if(g.y>metaBottom+24)add(0,metaBottom+gap,sheetWidth,Math.min(sheetHeight,g.y-gap));
   }
   candidates.sort((a,b)=>b.area-a.area);let tools=candidates[0];
-  if(!tools){tools={x,y:metaBottom+gap,width,bottom:sheetHeight};fallback=true;}
+  if(!tools){
+   const top=Math.min(metaBottom+gap,sheetHeight-timeBlock(page,sheetWidth,false)-19);
+   tools={x:0,y:top,width:sheetWidth,bottom:sheetHeight};fallback=true;
+  }
+  timeBlock(page,tools.width);
   const vars={'meta-x':x,'meta-y':y,'meta-width':width,'meta-height':metaHeight,'legend-y':y+metaHeight+2,'legend-height':legendHeight,
    'tools-x':tools.x,'tools-y':tools.y,'tools-width':tools.width,'tools-bottom':tools.bottom,'header-height':metaBottom,'label-width':Math.min(30,width*.35)};
   for(const [key,value] of Object.entries(vars))page.style.setProperty('--project-'+key,value+'mm');
@@ -7732,7 +7771,7 @@ const ProjectModel=(()=>{
  function captureInitial(){if(data&&!data.initialView){data.initialView=normalize(view);data.initialScale=ProjectImage.value();sync();}}
  function reset(dirty=true){finish();view=normalize(data?.initialView);ProjectImage.set(data?.initialScale??ProjectImage.initial());invalidate();sync();lastKey='';if(dirty)markChanged();queue(true);}
  function hit(event){
-  const page=event.target.closest?.('.project-model-page');if(!page||event.target.closest('table,.catalog-heading,.page-footer,.page-controls,button,input,select,label,a'))return null;
+  const page=event.target.closest?.('.project-model-page');if(!page||event.target.closest('table,.setup-times,.catalog-heading,.page-footer,.page-controls,button,input,select,label,a'))return null;
   const r=page.querySelector('.page-content').getBoundingClientRect(),x=(event.clientX-r.left)*sheetWidth/r.width,y=(event.clientY-r.top)*sheetWidth/r.width,g=geometry();
   return x>=0&&x<=sheetWidth&&y>=0&&y<=sheetHeight&&x>=g.x&&x<=g.right&&y>=g.y&&y<=g.bottom?page:null;
  }
@@ -7771,6 +7810,7 @@ const ProjectImage=(()=>{
  function set(value){const n=Number(value);scale=Number.isFinite(n)?(ProjectModel.active?Math.max(1,Math.min(10000,Math.round(n))):Math.max(60,Math.min(300,Math.round(n)))):100;if(meta)meta.content=String(scale);}
  function apply(page){
   if(ProjectModel.layout(page))return;
+  timeBlock(page,194);
   const header=page.querySelector('.continuation-header.no-note');if(!header)return;
   const img=header.querySelector('.project-isometry img');
   const model=ProjectModel.active&&header.querySelector('.project-model');
@@ -10756,6 +10796,75 @@ def identity_key(identity):
     return identity['mcs'], tuple(identity['folder'])
 
 
+def saved_setup_time(markup):
+    """Read the master folder only, even if its visible rows span several pages."""
+    master = next((n for n in markup.nodes if n['tag'] == 'template'
+                   and n['attrs'].get('data-editor-id') == 'operation-source'), None)
+    if not master:
+        return None, False
+    roots = [n for n in markup.nodes if master['open_end'] <= n['start'] < master['content_end']
+             and n['tag'] == 'tr' and n['attrs'].get('data-depth') == '0'
+             and n['attrs'].get('data-repeat') != 'true']
+    if len(roots) != 1 or roots[0]['attrs'].get('data-kind') != 'group':
+        return None, False
+    cell = next((n for n in markup.nodes if n['parent'] is roots[0] and n['tag'] == 'td'
+                 and n['attrs'].get('data-column-id') == 'time'), None)
+    if not cell:
+        return None, False
+    # Older exports already have the NX time in the untouched master cell.
+    stamp = cell['attrs'].get('title') or markup.text(cell)
+    match = re.fullmatch(r'([0-9]{1,12}):([0-5][0-9]):([0-5][0-9])', stamp.strip())
+    if not match:
+        return None, False
+    h, m, s = map(int, match.groups())
+    return h*3600 + m*60 + s, '>Σ </span>' in markup.raw(roots[0])
+
+
+def setup_time(entry):
+    """Use the setup folder's own NX figure. Never sum group subtotals or MCS pages."""
+    if entry.get('report') is None:
+        return entry.get('saved_time', (None, False))
+    roots = [r for r in entry['report'].get('operation_rows', ())
+             if r.get('depth', 0) == 0 and not r.get('continued')]
+    if len(roots) != 1 or roots[0].get('kind') != 'group':
+        return None, False
+    seconds = roots[0].get('seconds')
+    if seconds is None or not math.isfinite(seconds) or seconds < 0:
+        return None, False
+    # Add the displayed seconds, including on a later, partial re-export.
+    return int(seconds + .5), roots[0].get('time_source') == 'sum_of_active_toolpaths'
+
+
+def setup_times_html(entries):
+    """One value per merged folder, in card order. Include unavailable times explicitly."""
+    cells, values, approximate = [], [], False
+    labels = [e['label'] for e in entries]
+    for index, entry in enumerate(entries, 1):
+        seconds, fallback = setup_time(entry)
+        approximate |= fallback
+        values.append(seconds)
+        label = entry['label']
+        folder = (entry.get('identity') or {}).get('folder') or []
+        caption = str(label)
+        if labels.count(label) > 1 and folder:
+            caption += ' · ' + folder[-1]
+        hint = (caption + ' · ' + ' / '.join(folder)) if folder else caption
+        if seconds is None:
+            hint += ' — время недоступно'
+        elif fallback:
+            hint += ' — только траектории, без смен инструмента'
+        stamp = ('Σ ' if fallback else '') + time_text(seconds)
+        cells.append('<div class="setup-time" title="%s"><span class="time-ordinal">%02d</span>'
+                     '<span class="time-label">%s</span><b>%s</b></div>' %
+                     (escaped(hint), index, escaped(caption), stamp))
+    total = sum(values) if values and None not in values else None
+    note = '<div class="time-note">Σ — только траектории, без смен инструмента</div>' if approximate else ''
+    return ('<div class="setup-times" data-count="%d" aria-label="Время по установам">'
+            '<div class="time-heading"><strong>Время по установам</strong>'
+            '<span>Итого <b>%s</b></span></div><div class="time-grid">%s</div>%s</div>') % (
+                len(values), time_text(total), ''.join(cells), note)
+
+
 def legacy_source_folder(markup):
     """Recover the selected group from the master table, before browser pagination."""
     sources = [n for n in markup.nodes if n['tag'] == 'template'
@@ -10822,6 +10931,7 @@ def read_existing_card(path):
                 for cls in ('iso-photo', 'top-photo', 'side-photo', 'user-photo')) for n in parsed.nodes)
             sections.append({'key': key, 'label': label, 'identity': identity,
                              'markup': section, 'catalog': has_catalog, 'legacy_cells': legacy_cells,
+                             'saved_time': saved_setup_time(parsed),
                              'legacy_folder': legacy_source_folder(parsed)
                              if not (identity and identity['folder']) else None})
         return {'sections': sections, 'card_id': card_id, 'digest': hashlib.sha256(raw).hexdigest(),
@@ -11040,7 +11150,7 @@ def move_shared_catalog(sections, source_index, first=False):
     return sections
 
 
-def normalize_project_catalog(sections, project_view_image=None, project_model=None):
+def normalize_project_catalog(sections, project_view_image=None, project_model=None, times=''):
     """Migrate only the shared catalog; keep every setup's own pages intact.
 
     The saved master rows, fields and tool hierarchy survive re-export. The
@@ -11118,7 +11228,8 @@ def normalize_project_catalog(sections, project_view_image=None, project_model=N
             while outer['parent'] is not None and not page.has_class(outer['parent'], 'page-content'):
                 outer = outer['parent']
             removals[outer['start']] = outer
-        elif page.has_class(node, 'catalog-first') or page.has_class(node, 'project-isometry'):
+        elif (page.has_class(node, 'catalog-first') or page.has_class(node, 'project-isometry')
+              or page.has_class(node, 'setup-times')):
             removals[node['start']] = node
     edits = [(n['start'], n['end'], '') for n in removals.values()]
     if not project_model:
@@ -11151,6 +11262,9 @@ def normalize_project_catalog(sections, project_view_image=None, project_model=N
     legend = '' if legend_tables else tool_legend_table(locked=True)
     edits += [(header['content_end'], header['content_end'], legend + preview),
               (footer['start'], footer['start'], table)]
+    heading = next((n for n in page.nodes if page.has_class(n, 'catalog-heading')), None)
+    pos = heading['start'] if heading else header['end']
+    edits.append((pos, pos, times))
     canonical = edit_markup_spans(page.source, edits)
 
     plan = project_tool_plan(descriptions, 214 / TABLE_ROW_MM)
@@ -11439,7 +11553,8 @@ def write_preview(output, report):
     # Explicit None removes a previous mesh; absent means a legacy caller that
     # did not request any change to the shared model.
     project_model = report.get('project_model', existing.get('project_model') if existing else None)
-    sections = normalize_project_catalog(sections, report.get('project_view_image'), project_model)
+    sections = normalize_project_catalog(sections, report.get('project_view_image'), project_model,
+                                         setup_times_html(entries))
     sections = [normalize_manual_table_text(section) for section in sections]
     catalog_deleted = bool(existing and existing.get('catalog_deleted'))
     body = ''.join(renumber_saved_sections(sections, len(entries), catalog_deleted))

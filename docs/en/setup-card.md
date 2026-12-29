@@ -8,7 +8,19 @@ Creates one standalone HTML document containing the selected setups, CAM tables 
 
 ## Latest release
 
-**V2.72 · 2026-11-19**
+**V2.73 · 2026-12-30**
+
+The **Время по установам** (Setup times) block above the project tools lists the sequence number, first MCS name and machining time as **hh:mm:ss**. Matching MCS names also show the folder. Hover over an entry for its full path.
+
+- Each selected Program Order folder contributes its top-level time once, including known tool changes. Nested groups, continued tables and extra MCS views belong to that same setup.
+- **Σ** marks active toolpaths without tool changes. **—** means time is unavailable. An unknown entry makes the total unknown. A measured zero is shown as **00:00:00**.
+- The total adds the displayed seconds and can exceed 24 hours. It covers CAM machining time. Manual setup and loading the blank are excluded.
+- Regenerate the HTML in NX to add the summary. A partial export updates selected folders and reads the other times from the saved master tables. Regenerate an old setup if its master time is missing. Hiding sheets or editing the browser layout leaves CAM times unchanged.
+- The summary prints on the shared first sheet. Deleting this sheet also hides the summary. Use **Ctrl+Z** immediately to bring it back.
+
+[Setup_card_V3.0](setup-card-v3.md) is installed separately and uses the same timing rules.
+
+### Previous release V2.72 · 2026-11-19
 
 Partial updates on Windows now preserve the original line endings in the markup and multiline notes of unselected setups across repeated exports. Matching notes in two copies of a selected folder are recognized even when Windows and the browser used different line endings.
 
@@ -106,7 +118,7 @@ The operation table retains program-folder hierarchy.
 | Tool change | Marks a transition to a different tool. |
 | Tool / T | Tool name and number. |
 | D | The operation's own Cutcom register. Immediately after T; populated only when the tool number uses two or more distinct D values across the CAM project. |
-| Time | Toolpath time; groups show the total for active toolpaths. |
+| Time | Toolpath time. Groups include active toolpaths and tool changes where available. Σ marks a total without changes. |
 | Feed / spindle speed | CAM machining parameters. |
 | Wall / floor stock | Stock values where supported by the operation. |
 | MCS | Operation machining coordinate system. |

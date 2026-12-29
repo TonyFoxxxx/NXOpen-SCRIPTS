@@ -27,4 +27,4 @@ NXOpen предоставляется установленной Siemens NX / De
 
 ## Inter
 
-В апдейтере используются неизменённые WOFF2-наборы Inter 4.001 с латиницей и кириллицей. Copyright 2016 The Inter Project Authors. Полная лицензия SIL Open Font License 1.1 включена в CSS: [fonts.css](tools/updater_ui/fonts.css).
+В апдейтере и `scripts/Setup_card.py` используются неизменённые WOFF2-наборы Inter 4.001 с латиницей и кириллицей. Copyright 2016 The Inter Project Authors. Полная лицензия SIL Open Font License 1.1 включена в CSS: [fonts.css](tools/updater_ui/fonts.css).
