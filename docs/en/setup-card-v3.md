@@ -1,4 +1,4 @@
-# Setup_card_V3.0
+# Setup_card_V3.01
 
 [Русский](../setup-card-v3.md) | **English**
 
@@ -6,14 +6,21 @@
 
 ## Latest release
 
-**V3 · 2026-12-30**
+**V3.01 · 2026-12-31**
+
+- Closing the panel hides it and keeps WebView2 loaded until NX exits. On the next run the journal reads the current project and confirmed settings again. It clears the filter and unconfirmed selections.
+- The panel runs in a separate process. Switching to a screenshot tool and copying a capture preserves the current selection. A brief rendering pause or GPU restart no longer switches to the old UI.
+- If the browser or renderer exits during selection, the journal tries once to restore the panel with the current selections and options. Another failure produces an error. Native dialogs remain available if WebView2 cannot start initially.
+- Under **Описание инструмента**, choose **Только диаметр** (diameter only) or **Диаметр и номера** (diameter and numbers). A check mark indicates the current choice. Use the arrow keys to move, **Enter** to confirm and **Esc** to close the list without changing the format.
+
+### Previous release V3 · 2026-12-30
 
 This standalone SmartBook edition shows individual setup times and the card total on the first sheet. Its WebView2 panel handles searchable folder selection, preparation options, MCS choices, components, progress and the report. The HTML editor has a new screen theme and retains A4 printing.
 
 ## Installation and launch
 
-1. In the updater, select the new **Setup_card_V3.0** entry and apply it. The catalog uses the major version **V3**. Point a second NX button at `Setup_card.py`. The original `NX_Setup_Prototype.py` stays in place.
-2. Open the CAM project on Windows x64 and use **Journal → Play**. The new panel requires Microsoft Edge WebView2 Runtime and a compatible Designcenter 2606 or NX updater loader. The journal uses the existing loader and the shared NX scripts WebView2 profile. If WebView2 is unavailable, the native dialogs remain available.
+1. Select **Setup_card_V3.01** in the updater and apply the update. Keep the NX button pointing at `Setup_card.py`. The original `NX_Setup_Prototype.py` stays in place.
+2. Open the CAM project on Windows x64 and use **Journal → Play**. The new panel requires Microsoft Edge WebView2 Runtime and a compatible Designcenter 2606 or NX updater loader. The journal uses the existing loader and the shared NX scripts WebView2 profile.
 3. Both editions share the project HTML, user options and component selections. The next export applies the selected edition’s styling. Save manual changes before exporting again.
 
 ## Create a card

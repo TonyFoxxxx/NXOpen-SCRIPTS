@@ -98,7 +98,9 @@ class TimeSummary(unittest.TestCase):
         entry['report']['operation_rows'] = [dict(kind='group', depth=1, seconds=28)]
         self.assertEqual(NEW.setup_time(entry), (None, False))
         self.assertEqual(CARD.SCRIPT_AUTHOR, NEW.SCRIPT_AUTHOR)
-        self.assertEqual(NEW.DISPLAY_NAME, 'Setup_card_V3.0')
+        self.assertEqual(NEW.DISPLAY_NAME, 'Setup_card_V3.01')
+        self.assertIn('role="listbox"', NEW.PANEL_HTML)
+        self.assertNotIn('<select', NEW.PANEL_HTML)
         self.assertIn('window.chrome.webview', NEW.PANEL_HTML)
         self.assertIn("font-src data:", NEW.PANEL_HTML)
         self.assertNotIn('window.chrome.webview', CARD.CARD_TEMPLATE)
@@ -165,6 +167,32 @@ class MenuTests(unittest.TestCase):
              patch.object(NEW, '_native_warning_dialog', return_value=False) as prompt:
             self.assertIs(NEW.show_warning_dialog('?'),False)
             prompt.assert_called_once_with('?', '', False)
+
+    def test_stall_and_gpu_restart_are_not_terminal(self):
+        window = NEW.CardWindow(None, None, None)
+        window.ready, window.mode = True, 'folders'
+        for kind in (2, 2, 3, 4, 5, 6, 7, 8, 9):
+            window.process_status(kind)
+            self.assertIsNone(window.error)
+        self.assertEqual(window.commands.qsize(), 1)
+        window.command(dict(cmd='alive'))
+        self.assertIsNone(window.stalled)
+        for kind in (0, 1):
+            window.error = None
+            window.process_status(kind)
+            self.assertIsInstance(window.error, RuntimeError)
+
+    def test_repeated_viewer_loss_does_not_silently_reopen_native_menu(self):
+        with patch.object(NEW, '_PANEL', None), patch.object(NEW, '_PANEL_ERROR', ''), \
+             patch.object(NEW, '_PANEL_USED', False), patch.object(NEW, 'CardBridge') as create, \
+             patch.object(NEW, '_native_warning_dialog') as native:
+            create.return_value.shown = True
+            create.return_value.prompt.side_effect = NEW.PanelUnavailable('broken')
+            with self.assertRaisesRegex(NEW.PanelUnavailable, 'broken'):
+                NEW.show_warning_dialog('?')
+            self.assertEqual(create.call_count, 2)
+            self.assertEqual(create.return_value.discard.call_count, 2)
+            native.assert_not_called()
 
 
 if __name__=='__main__':

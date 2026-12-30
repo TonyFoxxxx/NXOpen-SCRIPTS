@@ -15,7 +15,7 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 | File | Version | Purpose | Guide |
 | --- | --- | --- | --- |
 | [NX_Setup_Prototype.py](scripts/NX_Setup_Prototype.py) | V2.73 | Editable sheets with views, tools, operations and per-setup times on the first sheet. | [All features](docs/en/setup-card.md) |
-| [Setup_card.py](scripts/Setup_card.py) | V3 | Setup_card_V3.0 with WebView2, search, per-setup times and SmartBook styling. | [All features](docs/en/setup-card-v3.md) |
+| [Setup_card.py](scripts/Setup_card.py) | V3.01 | Setup_card_V3.01 with WebView2, search, per-setup times and SmartBook styling. | [All features](docs/en/setup-card-v3.md) |
 | [NX_Postprocess_To_Machine.cs](scripts/NX_Postprocess_To_Machine.cs) | V1.50 | NC programs and FANUC BIN output to machine folders or removable media. | [All features](docs/en/postprocess.md) |
 | [NX_Operation_Zmin.py](scripts/NX_Operation_Zmin.py) | V1.09 | Add minimum Z to operation names, including supported spot-drilling and through-hole drilling cycles. | [All features](docs/en/zmin.md) |
 | [NX_Rename_Operations_In_Selected_Folder.cs](scripts/NX_Rename_Operations_In_Selected_Folder.cs) | V1.04 | Rename operations in CAM tree order. | [All features](docs/en/rename-operations.md) |
@@ -43,7 +43,11 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 
 Each guide covers features, use, settings, output files and limitations. See the [changelog](CHANGELOG.en.md) for release history.
 
-### Latest update — Setup sheets V2.73 and Setup_card_V3.0 · 2026-12-30
+### Latest update — Setup_card_V3.01 · 2026-12-31
+
+The journal reuses the loaded WebView2 process in the same NX session. The panel runs separately from NX and keeps selections when switching to a screenshot tool. The tool description list uses SmartBook styling. [Details](docs/en/setup-card-v3.md#latest-release).
+
+### Also released — Setup sheets V2.73 and Setup_card_V3.0 · 2026-12-30
 
 The first sheet shows a time for each setup and a total. The separate **Setup_card_V3.0** journal adds searchable WebView2 menus and a SmartBook interface. [Timing rules](docs/en/setup-card.md#latest-release) · [V3 installation and interface](docs/en/setup-card-v3.md#latest-release).
 

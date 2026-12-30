@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-31 — Setup_card_V3.01
+
+The journal reuses the loaded WebView2 process in the same NX session. The panel runs separately from NX and keeps selections when switching to a screenshot tool. The tool description list uses SmartBook styling. [Details](docs/en/setup-card-v3.md#latest-release).
+
 ## 2026-12-30 — Setup sheets V2.73 and Setup_card_V3.0
 
 The first sheet shows a time for each setup and a total. The separate **Setup_card_V3.0** journal adds searchable WebView2 menus and a SmartBook interface. [Timing rules](docs/en/setup-card.md#latest-release) · [V3 installation and interface](docs/en/setup-card-v3.md#latest-release).

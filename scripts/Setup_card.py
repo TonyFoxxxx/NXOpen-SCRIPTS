@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
-# Setup_card_V3.0 — Карта наладки (WebView2)
-# SCRIPT_VERSION: V3
+# Setup_card_V3.01 — Карта наладки (WebView2)
+# SCRIPT_VERSION: V3.01
 # Рабочее имя файла: Setup_card.py
-"""Setup_card_V3.0 — карта наладки с интерфейсом WebView2 и временем по установам.
-Открывает те же HTML и настройки, что обычная карта. При недоступности WebView2 возвращается к окнам NX.
+"""Setup_card_V3.01 — карта наладки с интерфейсом WebView2 и временем по установам.
+Открывает те же HTML и настройки, что обычная карта. Повторный запуск использует уже загруженное окно WebView2.
+Стандартные окна NX используются только при недоступности WebView2 на старте.
 
 Запускать внутри NX: Журнал / Воспроизвести (Journal / Play).
 После запуска отметьте папки установов в дереве Program Order.
@@ -121,7 +122,7 @@ import uuid
 import zlib
 
 
-SCRIPT_VERSION = "V3"
+SCRIPT_VERSION = "V3.01"
 SCRIPT_NAME = "Setup_card"
 SCRIPT_AUTHOR = bytes(value ^ ((0x5D + index * 11) & 0xFF)
                       for index, value in enumerate((63, 17, 83, 62, 221, 251, 241, 211, 234, 134, 164, 174, 153, 148, 215, 42, 89, 95, 10))).decode("utf-8")
@@ -632,8 +633,10 @@ def embedded_python_runtime():
     return powershell, dll, paths
 
 
-def embedded_python_launch():
+def embedded_python_launch(action='--nx-card-helper'):
     """An in-memory host for the same worker, without PS1/EXE/DLL output files."""
+    if action not in ('--nx-card-helper', '--nx-card-panel'):
+        raise ValueError('Неизвестный режим помощника.')
     powershell, dll, paths = embedded_python_runtime()
     # Data is passed separately from PowerShell code: paths are never commands.
     payload = '\0'.join((display_file_name(dll), ';'.join(paths), str(io_path(__file__))))
@@ -643,7 +646,7 @@ def embedded_python_launch():
     environment = os.environ.copy()
     environment['NX_SETUP_CARD_BOOT'] = encoded
     command = [display_file_name(powershell), '-NoLogo', '-NoProfile', '-NonInteractive',
-               '-Command', EMBEDDED_PYTHON_BOOTSTRAP]
+               '-Command', EMBEDDED_PYTHON_BOOTSTRAP.replace("'--nx-card-helper'", "'" + action + "'")]
     return command, environment
 
 
@@ -12389,8 +12392,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 .grip{position:fixed;z-index:4;touch-action:none}.grip.w,.grip.e{top:13px;bottom:13px;width:5px}.grip.n,.grip.s{left:13px;right:13px;height:5px}.grip.w,.grip.nw,.grip.sw{left:0}.grip.e,.grip.ne,.grip.se{right:0}.grip.n,.grip.nw,.grip.ne{top:0}.grip.s,.grip.sw,.grip.se{bottom:0}.grip.nw,.grip.ne,.grip.sw,.grip.se{width:13px;height:13px}.grip.w,.grip.e{cursor:ew-resize}.grip.n,.grip.s{cursor:ns-resize}.grip.nw,.grip.se{cursor:nwse-resize}.grip.sw,.grip.ne{cursor:nesw-resize}
 *{box-sizing:border-box}body,html{margin:0;height:100%;overflow:hidden}body{background:var(--bg);user-select:none}
-button,input,select{font:inherit;color:inherit}button{border:0;cursor:pointer;background:transparent;transition:background .14s,border-color .14s,color .14s}
-button:disabled{cursor:default}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+button,input{font:inherit;color:inherit}button{border:0;cursor:default;background:transparent;transition:background .14s,border-color .14s,color .14s}
+button:disabled{cursor:default}button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 [hidden]{display:none!important}svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}h1,h2,p{margin:0}h1,h2{letter-spacing:-.03em}
 #shell{height:100%;border-radius:24px;border:1px solid var(--line);overflow:hidden;display:flex;flex-direction:column;min-height:0}
 header{display:flex;align-items:center;flex:none;gap:11px;background:var(--bar);padding:0 20px 0 23px;height:60px;border-bottom:1px solid var(--fine)}
@@ -12431,15 +12434,32 @@ h2{font-size:14px;font-weight:630}.tools{gap:6px;margin-left:auto}
 .blocked .tick{background:#f2f1f5;border-color:var(--line)}.expand{padding:0;width:24px;height:27px;display:grid;place-items:center;color:var(--muted);border-radius:6px}
 .expand:hover{background:var(--tint)}.expand svg{width:15px;height:15px;transition:transform .18s}.expand.open svg{transform:rotate(90deg)}
 .row.group{background:var(--tint)}.row.group .pick,.row.group .number{font-weight:630;color:var(--ink)}
-#options{padding:0 16px}.switchline{cursor:pointer;justify-content:space-between;gap:8px;padding:15px 0;font-size:13.5px;font-weight:540;line-height:1.35;letter-spacing:-.018em}
+#options{padding:0 16px}.switchline{cursor:default;justify-content:space-between;gap:8px;padding:15px 0;font-size:13.5px;font-weight:540;line-height:1.35;letter-spacing:-.018em}
 .switchline small,.set-item small{display:block;font-size:12px;font-weight:410;line-height:1.4;margin-top:4px;color:var(--muted);letter-spacing:0}
 .switchline{padding-block:12px}
 .opt+.opt{border-top:1px solid var(--fine)}
-input[type=checkbox]{appearance:none;margin:0;flex:none;display:block;width:36px;height:21px;background:#d9d6df;border-radius:14px;position:relative;cursor:pointer;transition:background .18s}
+input[type=checkbox]{appearance:none;margin:0;flex:none;display:block;width:36px;height:21px;background:#d9d6df;border-radius:14px;position:relative;cursor:default;transition:background .18s}
 input[type=checkbox]:checked{background:var(--accent)}
 input[type=checkbox]:after{content:"";position:absolute;left:3px;top:3px;background:white;box-shadow:0 1px 2px #0002;width:15px;height:15px;border-radius:50%;transition:transform .18s}input[type=checkbox]:checked:after{transform:translateX(15px)}
 #format,#mesh{margin:-4px 0 15px;display:grid;gap:7px;font-size:12px}#mesh{grid-template-columns:1fr 1.2fr;gap:10px;color:var(--soft)}
-select,#mesh input{width:100%;min-width:0;border:1px solid var(--line);border-radius:9px;padding:8px 9px;background:var(--bar);font-size:12px;color:var(--ink)}
+#include_tool_numbers,#mesh input{width:100%;min-width:0;border:1px solid var(--line);border-radius:9px;padding:8px 9px;background:var(--bar);font-size:12px;color:var(--ink)}
+#include_tool_numbers{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;min-height:35px;padding-inline:11px 9px;font-weight:470;transition:box-shadow .16s,background .16s,border-color .16s}
+#include_tool_numbers span,.format-choice span{min-width:0;overflow-wrap:anywhere}
+#include_tool_numbers:hover{background:var(--row);border-color:var(--lavline)}
+#include_tool_numbers[aria-expanded=true],#include_tool_numbers:focus-visible{border-color:var(--lavline);background:white;outline:none;box-shadow:0 0 0 3px #70548d12}
+#include_tool_numbers svg{width:15px;height:15px;color:var(--accent);transform:rotate(90deg);transition:transform .18s ease}
+#include_tool_numbers[aria-expanded=true] svg{transform:rotate(-90deg)}
+#format-list{position:fixed;z-index:8;overflow-y:auto;padding:5px;border-radius:14px;background:white;border:1px solid var(--fine);box-shadow:0 10px 32px -8px #33254430,0 2px 6px #33254409;transform-origin:top center;animation:drop-in .16s cubic-bezier(.2,.7,.25,1) both}
+#format-list.above{transform-origin:bottom center;--offset:5px}
+.format-choice{display:flex;align-items:center;gap:6px;justify-content:space-between;color:var(--ink);border-radius:9px;font-size:12px;font-weight:460;padding:9px 7px;min-height:36px;transition:background .13s,color .13s}
+.format-choice+.format-choice{margin-top:2px}
+.format-choice svg{width:16px;height:16px;stroke-width:2.2;opacity:0}
+.format-choice[aria-selected=true]{background:var(--active);color:var(--accent2);font-weight:560}
+.format-choice[aria-selected=true] svg{opacity:1}
+.format-choice.pointed[aria-selected=false],.format-choice:hover[aria-selected=false]{background:var(--tint)}
+@keyframes drop-in{from{opacity:0;transform:translateY(var(--offset,-5px)) scale(.98)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){#format-list{animation:none}#include_tool_numbers svg{transition:none}}
+
 #mesh input{margin-top:5px}#mesh label{min-width:0}
 .set-item{width:100%;text-align:left;gap:10px;padding:11px 9px;border:1px solid transparent;border-radius:10px}
 .set-item span{min-width:0;font-size:13px;font-weight:580;overflow-wrap:anywhere}.set-item i{font:600 12px var(--ui);color:var(--accent)}
@@ -12481,7 +12501,7 @@ footer{flex:none;margin:17px 23px 18px;padding:10px;min-height:62px;gap:12px;bac
     <div class="scroll" id="options">
      <div class="opt"><label class="switchline"><span>Нумеровать операции<small>В порядке дерева Program Order</small></span><input type="checkbox" id="number_operations"></label></div>
      <div class="opt"><label class="switchline"><span>Описание инструмента<small>Записать параметры в Description</small></span><input type="checkbox" id="update_descriptions"></label>
-     <div id="format" hidden><select id="include_tool_numbers" aria-label="Формат описания инструмента"><option value="0">Только диаметр · ⌀6</option><option value="1">Диаметр и номера · ⌀6_T2_H3_D4</option></select></div></div>
+     <div id="format" hidden><button type="button" id="include_tool_numbers" role="combobox" aria-controls="format-list" aria-haspopup="listbox" aria-expanded="false" aria-label="Формат описания инструмента" value="0"><span></span><i data-icon="arrow" style="display:flex"></i></button></div></div>
      <div class="opt"><label class="switchline"><span>Добавить Zmin<small>В имена выбранных операций или всех, если нет выделения</small></span><input type="checkbox" id="add_zmin"></label></div>
      <div class="opt"><label class="switchline"><span>3D-модель на первом листе<small id="modelText">При выключении используется снимок текущего вида NX</small></span><input type="checkbox" id="create_project_model"></label>
       <div id="mesh" hidden><label>Точность (0 &lt; k ≤ 1)<input id="project_model_accuracy" inputmode="decimal" maxlength="24"></label><label>Лимит треугольников<input id="project_model_triangle_limit" inputmode="numeric" maxlength="24"></label></div></div>
@@ -12493,6 +12513,10 @@ footer{flex:none;margin:17px 23px 18px;padding:10px;min-height:62px;gap:12px;bac
 <footer id="foot"><div id="stat" role="status"><i data-icon="layers" style="display:flex"></i><span id="count"></span></div><div class="actions">
  <button id="copy" class="btn" hidden>Копировать всё</button><button id="multiple" class="btn" hidden>Выводить несколько MCS</button><button id="back" class="btn">Отмена</button><button id="go" class="btn primary" disabled>Далее</button>
 </div></footer>
+</div>
+<div id="format-list" role="listbox" aria-label="Формат описания инструмента" hidden>
+ <div id="diameter" role="option" class="format-choice"><span>Только диаметр · ⌀6</span><i data-icon="check" style="display:flex"></i></div>
+ <div id="numbers" role="option" class="format-choice"><span>Диаметр и номера · ⌀6_T2_H3_D4</span><i data-icon="check" style="display:flex"></i></div>
 </div>
 <script>
 'use strict';
@@ -12522,18 +12546,86 @@ $('x').onclick=()=>finish('close');$('back').onclick=()=>finish(mode==='ask'?'no
 $('go').onclick=()=>finish('accept');$('multiple').onclick=()=>finish('multiple');
 $('copy').onclick=()=>post('copy');
 for(const id of ['none','all','nx'])$(id).onclick=()=>post(id);
-$('query').oninput=filter;
+// One in-page listbox. Keyboard focus stays on its trigger, even in a small scrolled pane.
+const formatButton=$('include_tool_numbers'),formatList=$('format-list');
+const choices=Array.from(formatList.children);
+let pointed=0,openScroll=0,openWidth=0,openHeight=0;
+function displayFormat(){
+ choices.forEach((n,i)=>n.setAttribute('aria-selected',String(i===Number(formatButton.value))));
+ formatButton.firstElementChild.textContent=choices[Number(formatButton.value)].textContent.trim();
+}
+function pointFormat(i){
+ pointed=(i+choices.length)%choices.length;
+ choices.forEach((n,j)=>n.classList.toggle('pointed',j===pointed));
+ const item=choices[pointed];
+ formatButton.setAttribute('aria-activedescendant',item.id);
+ item.scrollIntoView({block:'nearest'});
+}
+function hideFormat(){
+ formatButton.setAttribute('aria-expanded','false');
+ formatButton.removeAttribute('aria-activedescendant');formatList.hidden=true;
+}
+function openFormat(){
+ openScroll=$('options').scrollTop;openWidth=innerWidth;openHeight=innerHeight;
+ const r=formatButton.getBoundingClientRect();
+ const below=innerHeight-r.bottom-14,above=r.top-14;
+ formatList.hidden=false;
+ Object.assign(formatList.style,{width:r.width+'px',left:r.left+'px',maxHeight:'none'});
+ const up=formatList.offsetHeight>below&&above>below;
+ formatList.classList.toggle('above',up);
+ formatList.style.maxHeight=Math.max(0,up?above:below)+'px';
+ formatList.style.top=(up?r.top-6-formatList.offsetHeight:r.bottom+6)+'px';
+ formatButton.setAttribute('aria-expanded','true');pointFormat(Number(formatButton.value));
+}
+function chooseFormat(i){
+ formatButton.value=String(i);displayFormat();hideFormat();formatButton.focus({preventScroll:true});saveDraft();
+}
+choices.forEach((n,i)=>{
+ n.onpointermove=()=>{if(pointed!==i)pointFormat(i);};
+ n.onmousedown=e=>e.preventDefault();n.onclick=()=>chooseFormat(i);
+});
+formatButton.onclick=()=>formatList.hidden?openFormat():hideFormat();
+formatButton.onkeydown=e=>{
+ if(e.ctrlKey||e.metaKey||e.shiftKey||e.isComposing)return;
+ const key=e.key;
+ if(key==='Tab'){hideFormat();return;}
+ if(!['ArrowDown','ArrowUp','Home','End','Escape','Enter',' '].includes(key))return;
+ if(key==='Escape'&&formatList.hidden)return;
+ e.preventDefault();e.stopPropagation();
+ if(key==='Escape'){hideFormat();return;}
+ if(key==='Enter'||key===' '){if(!e.repeat)formatList.hidden?openFormat():chooseFormat(pointed);return;}
+ if(formatList.hidden)openFormat();
+ pointFormat(key==='Home'?0:key==='End'?choices.length-1:pointed+(key==='ArrowDown'?1:-1));
+};
+document.addEventListener('pointerdown',e=>{
+ if(!formatList.hidden&&!formatButton.contains(e.target)&&!formatList.contains(e.target))hideFormat();
+},true);
+window.addEventListener('resize',()=>{if(innerWidth!==openWidth||innerHeight!==openHeight)hideFormat();});
+window.addEventListener('blur',hideFormat);
+$('options').addEventListener('scroll',()=>{if($('options').scrollTop!==openScroll)hideFormat();});
+function saveDraft(){
+ if(mode==='folders'&&!accepted)post('draft',{options:options(),query:$('query').value});
+}
+function park(){
+ hideFormat();document.activeElement.blur();data={};screenId=0;mode='';nodes=[];folded.clear();accepted=false;
+ for(const id of ['tree','setups','detail','question','stage','count'])$(id).replaceChildren();
+ $('query').value='';$('fill').style.width='0%';$('percent').textContent='0%';
+ $('options').querySelectorAll('input').forEach(n=>{if(n.type==='checkbox')n.checked=false;else n.value='';});
+ formatButton.value='0';displayFormat();
+}
+
+$('query').oninput=()=>{filter();saveDraft();};
 document.addEventListener('keydown',e=>{
  if(e.isComposing)return;
  if(e.key==='Escape'){e.preventDefault();if(e.target===$('query')&&$('query').value){$('query').value='';filter();}else finish('close');}
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='f'&&$('simple').hidden){e.preventDefault();$('query').focus();$('query').select();}
- if(e.key==='Enter'&&!e.repeat&&!e.target.closest('button,select')&&mode!=='progress'){
+ if(e.key==='Enter'&&!e.repeat&&!e.target.closest('button')&&mode!=='progress'){
   e.preventDefault();if(mode==='ask')finish('no');else if(!$('go').disabled)finish('accept');
  }
 });
 function options(){
- const result={};$('options').querySelectorAll('input,select').forEach(n=>{
-  result[n.id]=n.type==='checkbox'?n.checked:n.tagName==='SELECT'?n.value==='1':n.value;
+ const result={};$('options').querySelectorAll('input,#include_tool_numbers').forEach(n=>{
+  result[n.id]=n.type==='checkbox'?n.checked:n===formatButton?n.value==='1':n.value;
  });return result;
 }
 function preferences(){
@@ -12541,7 +12633,7 @@ function preferences(){
  $('modelText').textContent=$('mesh').hidden?'Будет использован текущий вид NX':'Фасетную модель можно вращать в карте';
  if(mode==='folders')status();
 }
-$('options').addEventListener('input',preferences);
+$('options').addEventListener('input',()=>{hideFormat();preferences();saveDraft();});
 function status(error=''){
  if(!error&&mode==='folders'&&$('create_project_model').checked){
   const k=Number($('project_model_accuracy').value.replace(',','.')),n=$('project_model_triangle_limit').value.replace(/\s/g,'');
@@ -12605,6 +12697,7 @@ function refresh(d){
  status(d.error||'');
 }
 function show(d){
+ hideFormat();document.activeElement.blur();
  data=d;screenId=d.screen;mode=d.mode;accepted=false;
  const simple=['report','ask','progress'].includes(mode),busy=mode==='progress',components=mode==='components',mcs=mode==='mcs';
  $('work').className=simple?(busy?'compact busy':'compact'):'';
@@ -12632,16 +12725,18 @@ function show(d){
  if(d.options){
   for(const [key,value] of Object.entries(d.options)){
    const n=$(key);if(!n)continue;
-   if(n.type==='checkbox')n.checked=!!value;else n.value=n.tagName==='SELECT'?Number(value):value;
+   if(n.type==='checkbox')n.checked=!!value;else n.value=n===formatButton?Number(value):value;
   }
-  preferences();
+  displayFormat();preferences();
   $('project_model_triangle_limit').value=String(d.options.project_model_triangle_limit).replace(/\B(?=(\d{3})+(?!\d))/g,' ');
  }
- initTree(d.rows);refresh(d);
+ initTree(d.rows);if(d.query){$('query').value=d.query;filter();}refresh(d);
 }
 host.addEventListener('message',e=>{
  const d=e.data;
- if(d.type==='screen'){show(d);return;}
+ if(d.type==='screen'){show(d);post('shown');return;}
+ if(d.type==='park'){park();return;}
+ if(d.type==='probe'){post('alive');return;}
  if(d.screen!==screenId)return;
  if(d.type==='state'){accepted=false;refresh(d);}
  if(d.type==='invalid'){accepted=false;status(d.error);}
@@ -12777,6 +12872,7 @@ class _Windows:
                                ('GlobalLock',P,(P,)),('GlobalUnlock',I,(P,)),('GlobalFree',P,(P,))]:api(k,name,ret,*args)
         api(self.o,'CoInitializeEx',I,P,U32);api(self.o,'CoUninitialize',None);api(self.o,'CoTaskMemFree',None,P)
         api(self.g,'CreateRoundRectRgn',P,I,I,I,I,I,I);api(self.g,'DeleteObject',I,P)
+        api(u,'AllowSetForegroundWindow',I,U32)
         api(u,'UpdateWindow',I,P)
         api(u,'FillRect',I,P,ctypes.POINTER(W.RECT),P)
         api(u,'DrawTextW',I,P,S,I,ctypes.POINTER(W.RECT),U32)
@@ -12890,6 +12986,7 @@ class CardWindow:
         self.error = None
         self.commands, self.handlers = queue.Queue(), []
         self.started = time.monotonic()
+        self.stalled, self.last_ping = None, 0
         self.closed = self.ready = False
         self.screen, self.mode, self.copy_text = 0, '', ''
         self.html = PANEL_HTML.replace('__CAPTION__', html.escape(TITLE)).encode('utf-8')
@@ -12914,49 +13011,94 @@ class CardWindow:
 
     def show_screen(self, data):
         self.screen, self.mode = data['screen'], data['mode']
-        self.copy_text = data.get('details','')
+        self.owner = data.pop('owner', None)
+        self.copy_text = data.get('details', '')
+        self.stalled = None
         self.position(self.mode, self.copy_text)
         self.send(data)
-        self.a.ShowWindow(self.hwnd, 4 if self.mode=='progress' else 5)
+
+    def present(self):
+        self.a.ShowWindow(self.hwnd, 4 if self.mode == 'progress' else 5)
         if self.mode != 'progress':
             self.a.SetForegroundWindow(self.hwnd)
-            checked(com(self.ctrl,12,I,[I],0))
+            checked(com(self.ctrl, 12, I, [I], 0))
+        self.bridge.reply(cmd='shown', screen=self.screen, hwnd=self.hwnd)
 
     def close_request(self):
         if not self.ready:
-            self.bridge.answers.put(dict(cmd='close', screen=self.bridge.serial))
-            self.closed=True
-        elif self.mode and self.mode!='progress':
-            self.bridge.answers.put(dict(cmd='close', screen=self.screen))
+            self.bridge.reply(cmd='close', screen=self.bridge.serial)
+            self.closed = True
+        elif self.mode and self.mode != 'progress':
+            self.bridge.reply(cmd='close', screen=self.screen)
+
+    def process_failed(self, sender, args):
+        kind = I()
+        checked(com(args, 3, I, [ctypes.POINTER(I)], ctypes.byref(kind)))
+        self.process_status(kind.value)
+
+    def process_status(self, kind):
+        # COREWEBVIEW2_PROCESS_FAILED_KIND. A temporary stall (2), GPU restart
+        # (6) or an auxiliary process event is not a browser/renderer exit.
+        if kind in (0, 1):
+            self.fail(RuntimeError('Процесс WebView2 завершился (код %d).' % kind))
+        elif kind == 2 and self.ready and self.mode and self.stalled is None:
+            self.stalled = time.monotonic()
+            self.commands.put(dict(cmd='probe', screen=self.screen))
 
     def dispatch_pending(self):
         if self.bridge.stopping.is_set():
-            self.closed=True
+            self.closed = True
             return
         while not self.commands.empty():
-            cmd=self.commands.get_nowait()
-            if cmd['cmd']=='ready' and not self.ready:
-                self.ready=True
+            cmd = self.commands.get_nowait()
+            if cmd['cmd'] == 'ready' and not self.ready:
+                self.ready = True
                 self.fit()
-            elif self.ready and cmd.get('screen')==self.screen:
+            elif self.ready and cmd.get('screen') == self.screen:
                 self.command(cmd)
         if not self.ready:
             return
+        if self.stalled is not None:
+            if self.a.GetForegroundWindow() != self.hwnd:
+                self.stalled = time.monotonic()
+            elif time.monotonic() - self.stalled > 20:
+                self.fail(TimeoutError('Страница WebView2 перестала отвечать.'))
+                return
         while not self.bridge.out.empty():
-            data, done = self.bridge.out.get_nowait()
-            if data['type']=='screen':
+            data = self.bridge.out.get_nowait()
+            kind = data['type']
+            if kind == 'screen':
+                self.a.SetTimer(self.hwnd, 1, 100, None)
                 self.show_screen(data)
-            elif data['screen']==self.screen:
-                if data['type']=='visible':
-                    self.a.ShowWindow(self.hwnd,4 if data['value'] else 0)
+            elif kind == 'park':
+                self.a.ShowWindow(self.hwnd, 0)
+                self.send(dict(type='park', screen=self.screen))
+                self.screen, self.mode, self.copy_text, self.owner = 0, '', '', None
+                self.stalled = None
+                self.a.SetTimer(self.hwnd, 1, 2000, None)
+            elif data['screen'] == self.screen:
+                if kind == 'visible':
+                    self.a.ShowWindow(self.hwnd, 4 if data['value'] else 0)
+                elif kind == 'ping':
+                    self.last_ping = 0
                 else:
                     self.send(data)
-            if done is not None:
-                done.set()
+            if 'ticket' in data:
+                self.bridge.reply(cmd='ack', screen=data['screen'], ticket=data['ticket'])
+        now = time.monotonic()
+        if self.mode and self.mode != 'progress' and self.a.IsWindowVisible(self.hwnd) and now-self.last_ping >= 1:
+            self.last_ping = now
+            self.bridge.reply(cmd='pong', screen=self.screen)
 
     def command(self,msg):
         cmd=msg['cmd']
-        if cmd=='copy':
+        if cmd=='shown':
+            self.present()
+        elif cmd=='probe':
+            self.send(dict(type='probe',screen=self.screen))
+        elif cmd=='alive':
+            self.stalled=None
+        elif cmd=='copy':
             try:
                 self.a.copy(self.hwnd,self.copy_text)
                 result='Скопировано'
@@ -12965,8 +13107,8 @@ class CardWindow:
             self.send(dict(type='copied',screen=self.screen,message=result))
         elif cmd=='close':
             self.close_request()
-        elif cmd in ('accept','no','multiple','toggle','select','all','nx','none') and self.mode!='progress':
-            self.bridge.answers.put(msg)
+        elif cmd in ('accept','no','multiple','toggle','select','all','nx','none','draft') and self.mode!='progress':
+            self.bridge.reply(**msg)
         elif cmd in ('drag','size'):
             edge=msg.get('edge')
             if cmd=='size' and (type(edge) is not int or not 1<=edge<=8):return
@@ -13011,7 +13153,7 @@ class CardWindow:
         finally:release(settings)
         self.subscribe(7,'navigation',lambda sender,args:checked(com(args,8,I,[I],1)) if self.a.string(args,3)!=LOCAL_PAGE else None)
         self.subscribe(44,'popup',lambda sender,args:checked(com(args,6,I,[I],1)))
-        self.subscribe(25,'process',lambda sender,args:self.fail(RuntimeError('Процесс WebView2 завершился. Закройте окно и повторите запуск карты.')))
+        self.subscribe(25,'process',self.process_failed)
         self.subscribe(55,'resource',self.resource)
         for mask in ('https://*','http://*'):checked(com(self.web,57,I,[S,I],mask,0))
         self.subscribe(34,'message',self.message)
@@ -13109,7 +13251,7 @@ class CardWindow:
             width=min(work.right-work.left-6,round(1080*d/96));height=min(work.bottom-work.top-6,round(702*d/96))
             x=max(work.left,min(work.right-width,(target.left+target.right-width)//2))
             y=max(work.top,min(work.bottom-height,(target.top+target.bottom-height)//2))
-            self.hwnd=a.CreateWindowExW(0,wc.name,TITLE,0x86040000,x,y,width,height,self.owner,None,wc.instance,None)
+            self.hwnd=a.CreateWindowExW(0,wc.name,TITLE,0x86040000,x,y,width,height,None,None,wc.instance,None)
             if not self.hwnd:raise ctypes.WinError(ctypes.get_last_error())
             self.fit()
             self.bridge.hwnd=self.hwnd
@@ -13146,124 +13288,290 @@ class PanelUnavailable(RuntimeError):
     pass
 
 
+class PanelPipe:
+    """Viewer process only. The anonymous pipe belongs to the calling NX process."""
+    def __init__(self, api):
+        self.api = api
+        self.out = queue.Queue()
+        self.stopping = threading.Event()
+        self.hwnd = None
+        self.serial = None
+
+    def read(self):
+        try:
+            # A raw read avoids keeping a locked BufferedReader at interpreter exit.
+            pending = b''
+            while True:
+                chunk = os.read(sys.stdin.fileno(), 65536)
+                if not chunk:
+                    break
+                lines = (pending + chunk).split(b'\n')
+                pending = lines.pop()
+                for line in lines:
+                    data = json.loads(line)
+                    self.serial = data['screen']
+                    self.out.put(data)
+                    if self.hwnd:
+                        self.api.PostMessageW(self.hwnd, 0x8005, 0, 0)
+        except BaseException:
+            traceback.print_exc()
+        finally:
+            self.stopping.set()
+            if self.hwnd:
+                self.api.PostMessageW(self.hwnd, 0x8005, 0, 0)
+
+    def reply(self, **msg):
+        print(json.dumps(msg, allow_nan=False), flush=True)
+
+
+def panel_worker():
+    """Main STA of a private viewer. No NXOpen imports, project handles or network server."""
+    try:
+        api = _Windows()
+        owner = int(os.environ.pop('NX_CARD_POSITION', '0')) or None
+        bridge = PanelPipe(api)
+        checked(api.CoInitializeEx(None, 2))
+        try:
+            threading.Thread(target=bridge.read, name='Card input', daemon=True).start()
+            CardWindow(api, owner, bridge).run()
+        finally:
+            api.CoUninitialize()
+    except BaseException:
+        print(json.dumps(dict(cmd='failed', error=traceback.format_exc())), flush=True)
+        return 1
+    return 0
+
+
+class PanelProcess:
+    """Cached alongside the HTML helper across repeated Journal / Play calls."""
+    def __init__(self, owner):
+        self.version = SCRIPT_VERSION
+        self.inbox, self.outbox = queue.Queue(), queue.Queue()
+        executable = next(helper_python_candidates(), None)
+        if executable is None:
+            command, env = embedded_python_launch('--nx-card-panel')
+        else:
+            command = [str(executable), '-I', '-S', '-B', '-u', str(io_path(__file__)), '--nx-card-panel']
+            env = os.environ.copy()
+        env['NX_CARD_POSITION'] = str(owner or 0)
+        self.process = process = subprocess.Popen(
+            command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            close_fds=True, env=env, creationflags=subprocess.CREATE_NO_WINDOW)
+        inbox, outbox = self.inbox, self.outbox
+
+        def read():
+            tail = ''
+            try:
+                with process.stdout as source:
+                    for line in source:
+                        try:
+                            data = json.loads(line)
+                        except ValueError:
+                            tail = (tail + line.decode('utf-8', 'replace'))[-1600:]
+                            continue
+                        if isinstance(data, dict) and data.get('cmd'):
+                            inbox.put(data)
+                        elif isinstance(data, dict) and 'error64' in data:
+                            tail = base64.b64decode(data['error64']).decode('utf-8', 'replace')[-1600:]
+            except BaseException:
+                tail = traceback.format_exc()
+            finally:
+                inbox.put(dict(cmd='failed', error=tail or 'Окно WebView2 завершило работу.'))
+                outbox.put(None)
+
+        def write():
+            try:
+                with process.stdin as sink:
+                    for payload in iter(outbox.get, None):
+                        sink.write(payload)
+                        sink.flush()
+            except BaseException:
+                inbox.put(dict(cmd='failed', error=traceback.format_exc()))
+
+        self.threads = [threading.Thread(target=fn, name='Card '+fn.__name__, daemon=True)
+                        for fn in (read, write)]
+        try:
+            for thread in self.threads:
+                thread.start()
+        except BaseException:
+            self.stop()
+            raise
+
+    def stop(self):
+        self.outbox.put(None)
+        try:
+            self.process.wait(timeout=1.5)
+        except subprocess.TimeoutExpired:
+            # Only this specific child: a stuck WebView must not hold NX indefinitely.
+            self.process.terminate()
+            self.process.wait(timeout=2)
+        for thread in self.threads:
+            if thread.ident is not None:
+                thread.join(.3)
+
+
 class CardBridge:
-    """Reuse a single renderer through every step. All selection logic stays on the caller."""
+    """Short-lived NX side. Selection, validation and NX preview stay on the journal thread."""
     def __init__(self):
         self.api = _Windows()
         self.owner = self.api.owner()
-        self.out,self.answers = queue.Queue(),queue.Queue()
-        self.stopping = threading.Event()
-        self.serial,self.error,self.hwnd = 0,None,None
         self.msg = self.api.MSG()
-        self.thread = threading.Thread(target=self.worker,name='Setup card WebView2 STA',daemon=True)
-        self.thread.start()
-
-    def worker(self):
-        try:
-            checked(self.api.CoInitializeEx(None,2))
-            try:
-                CardWindow(self.api,self.owner,self).run()
-            finally:
-                self.api.CoUninitialize()
-        except BaseException:
-            self.error = traceback.format_exc()
-        finally:
-            self.hwnd = None
+        self.serial = None
+        self.hwnd = None
+        self.shown = False
+        runtime = local_card_runtime()
+        host = runtime.get('panel')
+        if host and (host.version != SCRIPT_VERSION or host.process.poll() is not None):
+            runtime.pop('panel')
+            host.stop()
+            host = None
+        self.reused = host is not None
+        if host is None:
+            runtime['panel'] = host = PanelProcess(self.owner)
+        self.host = host
 
     def pump(self):
-        # Service synchronous owner messages while waiting for the modal WebView2.
-        # Never dequeue general NX input or user commands during export.
-        self.api.PeekMessageW(ctypes.byref(self.msg),None,0,0,0)
+        # Service paints and sent messages, never dispatch commands, timers or keyboard
+        # input back into the running NX journal. Preserve WM_QUIT for the NX loop.
+        for _ in range(8):
+            if not self.api.PeekMessageW(ctypes.byref(self.msg), None, 0x000F, 0x000F, 1):
+                break
+            if self.msg.message == 0x0012:
+                self.api.PostQuitMessage(int(self.msg.wParam))
+                raise PanelUnavailable('NX завершает работу.')
+            self.api.DispatchMessageW(ctypes.byref(self.msg))
 
-    def check(self):
-        if self.error or not self.thread.is_alive():
-            raise PanelUnavailable(self.error or 'Окно WebView2 закрыто.')
+    def receive(self, deadline):
+        while time.monotonic() < deadline:
+            self.pump()
+            try:
+                msg = self.host.inbox.get(timeout=.018)
+            except queue.Empty:
+                if self.host.process.poll() is not None:
+                    raise PanelUnavailable('Процесс окна WebView2 завершил работу.')
+                continue
+            if msg['cmd'] == 'failed':
+                raise PanelUnavailable(msg.get('error') or 'Ошибка процесса WebView2.')
+            if msg.get('screen') == self.serial:
+                return msg
+        raise PanelUnavailable('Окно карты не ответило вовремя.')
 
-    def send(self,kind,wait=False,**values):
-        self.check()
-        ack = threading.Event() if wait else None
-        self.out.put((dict(type=kind,screen=self.serial,**values),ack))
-        if self.hwnd:
-            self.api.PostMessageW(self.hwnd,0x8005,0,0)
-        if ack:
-            deadline = time.monotonic()+5
-            while not ack.wait(.012):
-                self.pump()
-                self.check()
-                if time.monotonic()>deadline:
-                    raise PanelUnavailable('Окно WebView2 не подтвердило изменение видимости.')
+    def send(self, kind, wait=False, **values):
+        if self.host.process.poll() is not None:
+            raise PanelUnavailable('Процесс окна WebView2 завершил работу.')
+        data = dict(type=kind, screen=self.serial, **values)
+        if wait:
+            data['ticket'] = uuid.uuid4().hex
+        self.host.outbox.put(json.dumps(data, allow_nan=False).encode('ascii') + b'\n')
+        if wait:
+            deadline = time.monotonic() + 5
+            while self.receive(deadline).get('ticket') != data['ticket']:
+                pass
 
-    def begin(self,**view):
-        self.serial += 1
-        self.send('screen',**view)
+    def begin(self, **view):
+        self.serial = uuid.uuid4().hex
+        self.api.AllowSetForegroundWindow(self.host.process.pid)
+        self.send('screen', owner=self.owner, **view)
+        deadline = time.monotonic() + 17
+        while True:
+            msg = self.receive(deadline)
+            if msg['cmd'] == 'close':
+                return False
+            if msg['cmd'] == 'shown':
+                self.hwnd, self.shown = msg['hwnd'], True
+                return True
 
     def prompt(self, view, handle):
         owner = self.owner
         blocked = owner and self.api.IsWindowEnabled(owner)
         if blocked:
-            self.api.EnableWindow(owner,0)
+            self.api.EnableWindow(owner, 0)
         try:
-            self.begin(**view)
+            if not self.begin(**view):
+                return None
+            # The deadline is for the viewer's message loop, never for a user's decision.
+            self.send('ping')
+            deadline = time.monotonic() + 12
             while True:
-                self.pump()
-                try:
-                    msg = self.answers.get(timeout=.018)
-                except queue.Empty:
-                    self.check()
-                    continue
-                if msg.get('screen') != self.serial:
-                    continue
-                if msg['cmd']=='close':
+                msg = self.receive(deadline)
+                cmd = msg['cmd']
+                if cmd == 'pong':
+                    deadline = time.monotonic() + 12
+                elif cmd == 'close':
                     return None
-                done, value = handle(msg)
-                if done:
-                    return value
-                self.send('state',**value)
+                elif cmd == 'draft':
+                    if view['mode'] == 'folders' and isinstance(msg.get('options'), dict):
+                        view.update(options=msg['options'], query=msg.get('query', ''))
+                else:
+                    done, value = handle(msg)
+                    if done:
+                        return value
+                    # Keep the current model for a single recovery, never replay user actions.
+                    view.update(value)
+                    self.send('state', **value)
         finally:
-            if self.thread.is_alive() and not self.error:
-                try:
-                    self.send('visible',value=False,wait=True)
-                except PanelUnavailable:
-                    pass
-            if blocked and self.api.IsWindow(owner):
-                self.api.EnableWindow(owner,1)
-                self.api.SetForegroundWindow(owner)
+            active = self.hwnd and self.api.GetForegroundWindow() == self.hwnd
+            try:
+                self.send('visible', value=False, wait=True)
+            except PanelUnavailable:
+                self.discard()
+            finally:
+                if blocked and self.api.IsWindow(owner):
+                    self.api.EnableWindow(owner, 1)
+                    if active:
+                        self.api.SetForegroundWindow(owner)
+
+    def discard(self):
+        runtime = local_card_runtime()
+        if runtime.get('panel') is self.host:
+            runtime.pop('panel')
+            self.host.stop()
 
     def close(self):
-        self.stopping.set()
-        if self.hwnd:
-            self.api.PostMessageW(self.hwnd,0x8005,0,0)
-        deadline = time.monotonic()+4
-        while self.thread.is_alive() and time.monotonic()<deadline:
-            self.pump()
-            self.thread.join(.02)
+        try:
+            self.send('park', wait=True)
+        except PanelUnavailable:
+            self.discard()
 
 
 _PANEL = None
 _PANEL_ERROR = ''
+_PANEL_USED = False
 
 
-def close_panel():
+def close_panel(discard=False):
     global _PANEL
-    panel,_PANEL = _PANEL,None
+    panel, _PANEL = _PANEL, None
     if panel is not None:
-        panel.close()
+        if discard:
+            panel.discard()
+        else:
+            panel.close()
 
 
-def panel_prompt(view,handle,native):
-    global _PANEL,_PANEL_ERROR
+def panel_prompt(view, handle, native):
+    global _PANEL, _PANEL_ERROR, _PANEL_USED
     if not _PANEL_ERROR:
-        if _PANEL is None:
+        for attempt in range(2):
+            if _PANEL is None:
+                try:
+                    _PANEL = CardBridge()
+                except Exception:
+                    _PANEL_ERROR = traceback.format_exc()
+                    break
             try:
-                _PANEL = CardBridge()
-            except Exception:
-                _PANEL_ERROR = traceback.format_exc()
-        if _PANEL is not None:
-            try:
-                return _PANEL.prompt(view,handle)
+                result = _PANEL.prompt(view, handle)
+                _PANEL_USED = _PANEL_USED or _PANEL.shown
+                return result
             except PanelUnavailable as exc:
-                _PANEL_ERROR = str(exc)
-                close_panel()
+                reused = _PANEL.reused
+                _PANEL_USED = _PANEL_USED or _PANEL.shown
+                close_panel(discard=True)
+                if attempt or not (_PANEL_USED or reused):
+                    _PANEL_ERROR = str(exc)
+                    break
+    if _PANEL_USED and view.get('mode') != 'report':
+        raise PanelUnavailable('Не удалось восстановить окно WebView2.\n' + _PANEL_ERROR)
     return native()
 
 
@@ -13386,7 +13694,7 @@ def show_panel_report(ui,nx,kind,message):
     heading={'Information':'Карта наладки создана','Warning':'Обратите внимание','Error':'Ошибка создания карты'}[kind]
     full=message if message.startswith(TITLE) else TITLE+'\n\n'+message
     def native():
-        fallback=('\n\nИспользован стандартный интерфейс NX. WebView2 недоступен.\n'+_PANEL_ERROR
+        fallback=('\n\nWebView2 недоступен.\n'+_PANEL_ERROR
                   if _PANEL_ERROR else '')
         return ui.NXMessageBox.Show(TITLE,getattr(nx.NXMessageBox.DialogType,kind),message+fallback)
     panel_prompt(dict(mode='report',question=heading,details=full),lambda msg:(msg['cmd']=='accept',None),native)
@@ -13417,8 +13725,8 @@ def progress_window():
 
 
 def main():
-    global _PANEL_ERROR
-    _PANEL_ERROR=''
+    global _PANEL_ERROR, _PANEL_USED
+    _PANEL_ERROR, _PANEL_USED = '', False
     try:
         _run_setup_card()
     finally:
@@ -13428,5 +13736,7 @@ def main():
 if __name__ == '__main__':
     if sys.argv[1:] == ['--nx-card-helper']:
         local_card_worker()
+    elif sys.argv[1:] == ['--nx-card-panel']:
+        sys.exit(panel_worker())
     else:
         main()

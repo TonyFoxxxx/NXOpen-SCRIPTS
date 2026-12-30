@@ -20,13 +20,13 @@
     },
     {
       "id": "Setup_card",
-      "name": "Setup_card_V3.0",
+      "name": "Setup_card_V3.01",
       "file": "Setup_card.py",
-      "version": "V3",
+      "version": "V3.01",
       "path": "scripts/Setup_card.py",
-      "sha256": "01ddb353f2ed8ac3c6573b25ab8ebc007f3540a4e78dd1b29d18c26371a62efe",
-      "description": "Отдельная карта наладки в стиле SmartBook. Меню WebView2, поиск папок, выбор MCS и компонентов, сводка времени на первом листе.",
-      "release_date": "2026-12-30"
+      "sha256": "5a4b6c8475f513a34492402c864379ab03751c8184d103f5a7bca6348c2bcd9b",
+      "description": "Карта наладки с быстрым повторным открытием WebView2, меню SmartBook, поиском и временем по установам на первом листе.",
+      "release_date": "2026-12-31"
     },
     {
       "id": "NX_Postprocess_To_Machine",
