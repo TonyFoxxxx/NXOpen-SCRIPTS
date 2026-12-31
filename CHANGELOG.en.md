@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-31 — Setup_card_V3.02
+
+Updated A4 sheets and SmartBook controls. Within an NX session, the journal reuses the WebView2 window even across Python interpreter resets. Progress stays above NX and the first panel explains whether assembly components are available. [Details](docs/en/setup-card-v3.md#latest-release).
+
 ## 2026-12-31 — Setup_card_V3.01
 
 The journal reuses the loaded WebView2 process in the same NX session. The panel runs separately from NX and keeps selections when switching to a screenshot tool. The tool description list uses SmartBook styling. [Details](docs/en/setup-card-v3.md#latest-release).

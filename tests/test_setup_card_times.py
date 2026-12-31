@@ -98,7 +98,7 @@ class TimeSummary(unittest.TestCase):
         entry['report']['operation_rows'] = [dict(kind='group', depth=1, seconds=28)]
         self.assertEqual(NEW.setup_time(entry), (None, False))
         self.assertEqual(CARD.SCRIPT_AUTHOR, NEW.SCRIPT_AUTHOR)
-        self.assertEqual(NEW.DISPLAY_NAME, 'Setup_card_V3.01')
+        self.assertEqual(NEW.DISPLAY_NAME, 'Setup_card_V3.02')
         self.assertIn('role="listbox"', NEW.PANEL_HTML)
         self.assertNotIn('<select', NEW.PANEL_HTML)
         self.assertIn('window.chrome.webview', NEW.PANEL_HTML)
@@ -138,6 +138,22 @@ class MenuTests(unittest.TestCase):
         self.assertIn('error',self.states[-1])
         self.assertEqual(options['project_model_triangle_limit'],320000)
         self.assertAlmostEqual(options['project_model_accuracy'],.4)
+
+    def test_component_availability_before_setup_selection(self):
+        suppressed = [dict(suppressed=True)]
+        assembly = suppressed + [dict(suppressed=False, visible=False)]
+        self.assertIn('нет компонентов', NEW.component_hint([]))
+        self.assertIn('подавлены', NEW.component_hint(suppressed))
+        hint = NEW.component_hint(assembly)
+        self.assertIn('· 1.', hint)
+        rows = [dict(key='A', name='F', ancestors=(), parent=None, operation_count=1)]
+        self.play(lambda: NEW.show_setup_folders(rows, hint=hint), [dict(cmd='close')])
+        self.assertEqual(self.view['hint'], hint)
+        with patch.object(NEW, 'ask_warning', return_value=False) as question:
+            for items in ([], suppressed, assembly):
+                display = type('Display', (), {'rows': items})()
+                self.assertEqual(NEW.ask_all_setup_components(None, display, [{}, {}]), [set(), set()])
+            question.assert_called_once_with(None, 'Добавить компоненты сборки для отображения?')
 
     def test_components_independent_and_preview_on_caller(self):
         rows=[dict(key='p',name='p',ancestors=(),suppressed=False,visible=True),

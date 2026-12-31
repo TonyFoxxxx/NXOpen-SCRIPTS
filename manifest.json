@@ -20,12 +20,12 @@
     },
     {
       "id": "Setup_card",
-      "name": "Setup_card_V3.01",
+      "name": "Setup_card_V3.02",
       "file": "Setup_card.py",
-      "version": "V3.01",
+      "version": "V3.02",
       "path": "scripts/Setup_card.py",
-      "sha256": "5a4b6c8475f513a34492402c864379ab03751c8184d103f5a7bca6348c2bcd9b",
-      "description": "Карта наладки с быстрым повторным открытием WebView2, меню SmartBook, поиском и временем по установам на первом листе.",
+      "sha256": "c561d57a8b4ac2b10b995fe046bdba67f3003a6b64428236c7f7d98519c8fcf5",
+      "description": "Карта наладки с повторным использованием WebView2, выбором компонентов сборки и сводкой времени на первом листе A4.",
       "release_date": "2026-12-31"
     },
     {

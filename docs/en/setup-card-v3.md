@@ -1,4 +1,4 @@
-# Setup_card_V3.01
+# Setup_card_V3.02
 
 [Русский](../setup-card-v3.md) | **English**
 
@@ -6,7 +6,15 @@
 
 ## Latest release
 
-**V3.01 · 2026-12-31**
+**V3.02 · 2026-12-31**
+
+- After the first run, the WebView2 window stays loaded and hidden between calls in the same NX session. When NX starts a new Python interpreter, the journal reconnects to that window and loads the current project. The viewer exits with NX.
+- The settings pane shows the number of available assembly components. If any are unsuppressed, the journal offers per-setup selection after the tool number check. For a standalone part or a fully suppressed assembly, it explains why the prompt is skipped. Individual bodies are outside the assembly component list.
+- Progress remains above NX without taking focus. The window hides before each capture and reappears afterwards.
+- Three equally sized, borderless buttons span the multiple-MCS and duplicate-tool-number dialogs. The two final report actions stay compact on the right.
+- The A4 sheets use updated headers, XYZ datums, time summaries, tool lists and operation tables. Editor buttons and close controls share SmartBook styling. Save manual edits before regenerating an existing card to apply the new layout.
+
+### Previous release V3.01 · 2026-12-31
 
 - Closing the panel hides it and keeps WebView2 loaded until NX exits. On the next run the journal reads the current project and confirmed settings again. It clears the filter and unconfirmed selections.
 - The panel runs in a separate process. Switching to a screenshot tool and copying a capture preserves the current selection. A brief rendering pause or GPU restart no longer switches to the old UI.
@@ -19,7 +27,7 @@ This standalone SmartBook edition shows individual setup times and the card tota
 
 ## Installation and launch
 
-1. Select **Setup_card_V3.01** in the updater and apply the update. Keep the NX button pointing at `Setup_card.py`. The original `NX_Setup_Prototype.py` stays in place.
+1. Select **Setup_card_V3.02** in the updater and apply the update. Keep the NX button pointing at `Setup_card.py`. The original `NX_Setup_Prototype.py` stays in place.
 2. Open the CAM project on Windows x64 and use **Journal → Play**. The new panel requires Microsoft Edge WebView2 Runtime and a compatible Designcenter 2606 or NX updater loader. The journal uses the existing loader and the shared NX scripts WebView2 profile.
 3. Both editions share the project HTML, user options and component selections. The next export applies the selected edition’s styling. Save manual changes before exporting again.
 

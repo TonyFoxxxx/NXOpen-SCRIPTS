@@ -18,7 +18,7 @@ The **Время по установам** (Setup times) block above the project
 - Regenerate the HTML in NX to add the summary. A partial export updates selected folders and reads the other times from the saved master tables. Regenerate an old setup if its master time is missing. Hiding sheets or editing the browser layout leaves CAM times unchanged.
 - The summary prints on the shared first sheet. Deleting this sheet also hides the summary. Use **Ctrl+Z** immediately to bring it back.
 
-[Setup_card_V3.01](setup-card-v3.md) is installed separately and uses the same timing rules.
+[Setup_card_V3.02](setup-card-v3.md) is installed separately and uses the same timing rules.
 
 ### Previous release V2.72 · 2026-11-19
 

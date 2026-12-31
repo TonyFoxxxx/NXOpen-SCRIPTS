@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-# Setup_card_V3.01 — Карта наладки (WebView2)
-# SCRIPT_VERSION: V3.01
+# Setup_card_V3.02 — Карта наладки (WebView2)
+# SCRIPT_VERSION: V3.02
 # Рабочее имя файла: Setup_card.py
-"""Setup_card_V3.01 — карта наладки с интерфейсом WebView2 и временем по установам.
+"""Setup_card_V3.02 — карта наладки с интерфейсом WebView2 и временем по установам.
 Открывает те же HTML и настройки, что обычная карта. Повторный запуск использует уже загруженное окно WebView2.
 Стандартные окна NX используются только при недоступности WebView2 на старте.
 
@@ -122,7 +122,7 @@ import uuid
 import zlib
 
 
-SCRIPT_VERSION = "V3.01"
+SCRIPT_VERSION = "V3.02"
 SCRIPT_NAME = "Setup_card"
 SCRIPT_AUTHOR = bytes(value ^ ((0x5D + index * 11) & 0xFF)
                       for index, value in enumerate((63, 17, 83, 62, 221, 251, 241, 211, 234, 134, 164, 174, 153, 148, 215, 42, 89, 95, 10))).decode("utf-8")
@@ -862,6 +862,15 @@ def progress_dialog_template():
     return bytes(data)
 
 
+def show_card_progress(api, hwnd, visible):
+    # Show above NX without activating it. Drop topmost on every hide,
+    # including the acknowledged hide before a screenshot and the final close.
+    flags = 0x0001 | 0x0002 | 0x0010  # NOSIZE | NOMOVE | NOACTIVATE
+    if not api.SetWindowPos(hwnd, -1 if visible else -2, 0, 0, 0, 0,
+                            flags | (0x0040 if visible else 0x0080)):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
 class NativeProgressWindow:
     """Paint on the journal thread, without dispatching queued NX commands."""
     def __init__(self):
@@ -886,6 +895,7 @@ class NativeProgressWindow:
             'GetDlgItem': ([w.HWND, ctypes.c_int], w.HWND),
             'CreateDialogIndirectParamW': ([w.HINSTANCE, ctypes.c_void_p, w.HWND, callback_type, w.LPARAM], w.HWND),
             'ShowWindow': ([w.HWND, ctypes.c_int], w.BOOL),
+            'SetWindowPos': ([w.HWND, w.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, w.UINT], w.BOOL),
             'SetWindowTextW': ([w.HWND, w.LPCWSTR], w.BOOL),
             'SendMessageW': ([w.HWND, w.UINT, w.WPARAM, w.LPARAM], ctypes.c_ssize_t),
             'PeekMessageW': ([ctypes.POINTER(MSG), w.HWND, w.UINT, w.UINT, w.UINT], w.BOOL),
@@ -923,7 +933,7 @@ class NativeProgressWindow:
             if not all(self.controls.values()):
                 raise RuntimeError('Не удалось создать элементы полосы прогресса.')
             user.SendMessageW(self.controls[102], 0x0406, 0, 100)  # PBM_SETRANGE32.
-            user.ShowWindow(self.window, 4)  # SW_SHOWNOACTIVATE.
+            show_card_progress(user, self.window, True)
             self.update(0, 'Подготовка к созданию карты', '')
         except Exception:
             self.close()
@@ -950,7 +960,7 @@ class NativeProgressWindow:
 
     def hide_for_capture(self, hidden):
         if self.window:
-            self.user.ShowWindow(self.window, 0 if hidden else 4)
+            show_card_progress(self.user, self.window, not hidden)
             if not hidden:
                 self.user.RedrawWindow(self.window, None, None, 0x0181)
 
@@ -2866,7 +2876,7 @@ def _native_setup_folders(rows, options=None, selected=None, mcs_mode=False):
     return model.values() if result == 1 else None
 
 
-def ask_setup_folders(nx, part, memory=None):
+def ask_setup_folders(nx, part, memory=None, hint=''):
     program = cam_tree(nx, part.CAMSetup.GetRoot(nx.CAM.CAMSetup.View.ProgramOrder))
     rows = setup_folder_inventory(program)
     if not any(row['operation_count'] for row in rows):
@@ -2877,7 +2887,7 @@ def ask_setup_folders(nx, part, memory=None):
     try:
         options = memory.read_options() if memory is not None else preparation_options()
         selected = memory.setup_choices(rows) if memory is not None else None
-        choices = show_setup_folders(rows, options, selected=selected) if memory is not None else show_setup_folders(rows, options)
+        choices = show_setup_folders(rows, options, selected=selected, hint=hint)
     finally:
         uf_ui.UnlockUgAccess(lock_source)
     if choices is None:
@@ -2894,9 +2904,9 @@ def ask_setup_folders(nx, part, memory=None):
     return program, [row['object'] for row in rows if row['key'] in model.selected], options
 
 
-def resolve_setup_jobs(nx, ui, part, report, memory=None):
+def resolve_setup_jobs(nx, ui, part, report, memory=None, hint=''):
     """Only the startup folder dialog defines jobs; NX preselection is ignored."""
-    program, folders, options = ask_setup_folders(nx, part, memory) if memory is not None else ask_setup_folders(nx, part)
+    program, folders, options = ask_setup_folders(nx, part, memory, hint)
     report['_preparation_options'] = options
     selections = [[folder] for folder in folders]
     report['selection_source'] = 'startup_folder_tree'
@@ -3671,6 +3681,15 @@ def _native_setup_components(rows, reports, preview=None, selected=None):
     if result not in (1, 2):
         raise RuntimeError('Не удалось открыть настройки установов: ' + str(ctypes.WinError(ctypes.get_last_error())))
     return model.values() if result == 1 else None
+
+
+def component_hint(rows):
+    if not rows:
+        return 'В файле нет компонентов сборки. Тела детали в этот список не входят.'
+    count = sum(1 for row in rows if not row['suppressed'])
+    if not count:
+        return 'Все компоненты сборки подавлены. Выбор компонентов будет пропущен.'
+    return 'Компоненты сборки · %d. Выбор по установам после проверки инструментов.' % count
 
 
 def ask_all_setup_components(nx, display, jobs, memory=None):
@@ -7271,6 +7290,110 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
  .setup-time .time-label{font-weight:520}
  .project-tools-page .catalog-title{font-family:var(--sb-ui);font-size:12pt}
  .project-model-page .catalog-title{font-size:10.5pt;margin:1.5mm 0}
+}
+
+/* Setup sheets and printed pages share the same type, ink and fine grid.
+   Measurements and table zoom still belong to the A4 layout engine. */
+:root{--sheet-ink:#1d1c26;--sheet-soft:#605d6f;--sheet-grid:#d1cfdc;--sheet-rule:#b1acc2;--sheet-gentle:#f6f5fa;--sheet-accent:#604675;--sheet-lilac:#ede7f6;--sheet-ui:"SB Inter","Segoe UI",Arial,sans-serif}
+.page,.page .field,.page .datum-input,.page .datum-print,.page .mcs-view-title,.page .setup-times,.page table,.page .page-footer{font-family:var(--sheet-ui)}
+.page{color:var(--sheet-ink);font-variant-numeric:tabular-nums}
+.page .metadata,.page .legends,.page .coordinates{border:0;color:var(--sheet-ink)}
+.page :is(.metadata,.legends,.coordinates) :is(td,th){border-width:.18mm;border-color:var(--sheet-grid)}
+.page .metadata th,.page .metadata th.white{background:var(--sheet-gentle);color:#585468;text-align:left;padding-inline:1.8mm 1mm;font-weight:540;letter-spacing:-.015em}
+.page .metadata td{padding-inline:1.8mm 1mm}
+.page .metadata .bold{font-weight:620}
+.page .metadata td>.field:not(.red){letter-spacing:-.014em}
+.page .metadata tr:has(.setup-values) th,.page .metadata tr:has([data-field=stock_blank]) th{background:var(--sheet-lilac);color:var(--sheet-accent);font-weight:660}
+.page .metadata .setup-values [data-field=setup]{color:var(--sheet-accent)}
+.page .metadata [data-field=stock_blank]{color:#ad2848}
+.page .coordinates th,.page .legends th{background:var(--sheet-lilac);font-weight:680;color:#513b6b;font-size:10.5pt}
+.page .legends th{background:#f4f2f8;color:#545062;font-size:10pt}
+.page .legends td{color:#464355}
+.page .legends td .field{justify-content:flex-start;text-align:left;padding-inline:1.2mm}
+.page.project-tools-page .metadata th{background:#fff}
+.page.project-tools-page .metadata :is(th,td){border-width:0 0 .2mm;padding-left:0}
+.page.project-tools-page .metadata td{padding-left:1.4mm}
+.page.project-tools-page .metadata tr:first-child td .field{font-weight:710;color:var(--sheet-ink)}
+.page .gallery-frame path,.page .gallery-frame{stroke:#b6b2c5;stroke-width:.18mm}
+.page .mcs-view-grid,.page .mcs-view-grid>.photo,.page .rows-area,.page .cover-operations,.page .gallery-grid,.page .tool-panel{border-color:var(--sheet-rule)}
+.page .mcs-view-title,.page .tools-title{color:var(--sheet-accent);font-weight:670;letter-spacing:-.02em}
+.page .setup-times{color:var(--sheet-ink)}
+.page .time-heading strong,.page .catalog-heading .catalog-title{color:var(--sheet-ink);font-weight:700;letter-spacing:-.029em;font-family:var(--sheet-ui)}
+.page .time-heading strong{font-size:11pt}
+.page .time-heading span{color:#59486e;border-radius:1.8mm;background:var(--sheet-lilac);padding:.75mm 2mm;font-weight:520}
+.page .time-heading b{color:#48335f;font-weight:700}
+.page .setup-time{border-color:var(--sheet-grid)}
+.page .time-ordinal{background:#f3f0f8;color:var(--sheet-accent);font-weight:630;min-width:4.6mm;padding:.15mm .55mm;border-radius:.9mm;text-align:center}
+.page .time-label{color:#363342;font-weight:510}
+.page .setup-time b{color:#503669;font-weight:660}
+.page .time-note{color:var(--sheet-soft)}
+.page .catalog-title{font-size:12pt}
+.page table[data-fit-family] :is(th,td){border-color:var(--sheet-grid);letter-spacing:-.013em}
+.page :is(.catalog-table,.ops,.tools) thead th{background:#f2f1f7;color:#393448;font-weight:630;border-bottom-color:#c9c3d7}
+.page :is(.catalog-table,.tools) th[data-tool-column-id=number],.page .ops th[data-column-id=time]{background:#e7dff1;color:#513761}
+.page table[data-fit-family] tbody>tr:nth-child(even){--table-row-fill:#faf9fc}
+.page table[data-fit-family] tbody>tr:is(.group-row,.tool-group-row){--table-row-fill:#eeeaf5;color:#423752;font-weight:640}
+.page table[data-fit-family] tbody>tr:is(.group-row,.tool-group-row) td{border-color:#d4cce3}
+.page table[data-fit-family] tbody td[data-column-id=time]{font-variant-numeric:tabular-nums}
+.page .group-row td[data-column-id=time]{font-weight:700;color:#503669}
+.page .page-footer{font-size:8.5pt;font-weight:500;color:var(--sheet-soft);letter-spacing:.012em}
+.page .page-footer .page-number{color:var(--sheet-accent);font-weight:680}
+.page .page-footer:before{content:"";position:absolute;top:55%;left:0;right:24mm;height:.18mm;background:var(--sheet-grid)}
+@media print{
+ .page{--sheet-soft:#494552;--sheet-grid:#bfbccc;--sheet-rule:#aca7ba}
+ .page .page-footer:before{height:.2mm}
+}
+@media screen{
+ body{background:#f0eff5}
+ .project-toolbar{background:#fcfcfe;box-shadow:0 4px 16px #3930460d}
+ .page-controls,.page-controls.setup-panel{background:#fbfbfd;box-shadow:none}
+ .project-toolbar .actions button,.project-toolbar select,#operation-options summary,
+ .page-controls button,.page-controls>[data-page-reset],.page-controls select,.page-controls .toolbar .actions button,
+ .page-controls .layout-toolbar button,#remove-page-dialog button,.cell-grid-picker select,.photo-view-tools button,
+ .cell-grid-picker button:not(.cell-grid-cell):not(.cell-picker-close){
+  font-family:var(--sheet-ui);border:0;box-shadow:none;color:#464153;background:#eeedf4;cursor:default;
+  transition:background-color .16s,color .16s,transform .12s,opacity .16s
+ }
+ .page-controls .toolbar .brand{font-weight:680;color:#50396b}
+ .project-toolbar .actions button,.project-toolbar select,#operation-options summary,#remove-page-dialog button{border-radius:11px}
+ .page-controls .layout-toolbar button,.page-controls button,.page-controls>[data-page-reset],.page-controls select,.cell-grid-picker select,.photo-view-tools button{border-radius:8px}
+ .project-toolbar .actions button.primary,#remove-page-dialog button[value=no]{color:#513968;background:#e0d4ef;border:0}
+ .project-toolbar .actions button.primary:hover:not(:disabled),#remove-page-dialog button[value=no]:hover{color:#402c55;background:#d4c2e6}
+ .project-toolbar button:hover:not(:disabled),.project-toolbar select:hover,#operation-options summary:hover,.page-controls button:hover:not(:disabled),.page-controls select:hover,
+ .page-controls .layout-toolbar button:hover:not(:disabled),#remove-page-dialog button:hover,.photo-view-tools button:hover{color:#543a70;background:#e7dff2}
+ :is(.page-controls,.project-toolbar,#remove-page-dialog,.photo-view-tools) button:active:not(:disabled),#operation-options summary:active{transform:scale(.974)}
+ :is(.page-controls,.project-toolbar) button:disabled{opacity:.5}
+ :is(button,select,summary):focus-visible{outline:2px solid #9075ae;outline-offset:1px}
+ :is(.page-controls,.project-toolbar,#remove-page-dialog) button:focus-visible,.page :is(.cell-remove,.page-remove):focus-visible{outline:0;text-decoration:underline;text-underline-offset:3px}
+ .page .field:hover,.page .datum-editor:focus-within{background:#f7f4fa;outline-color:#9075ae}
+ .datum-input{font-family:var(--sheet-ui);color:var(--sheet-ink)}
+ .datum-toggle,.datum-option,#operation-options summary,.datum-suggestions{cursor:default}
+ .datum-toggle:hover,.datum-option[aria-selected=true]{background:#eee7f6;color:var(--sheet-accent)}
+ .datum-suggestions{font-family:var(--sheet-ui);border:1px solid #e4e0ec;border-radius:12px;padding:5px;background:white;box-shadow:0 14px 36px -12px #43385844}
+ .datum-option{border-radius:8px}
+ .photo-view-tools{border:0;background:#f7f5fbd9;border-radius:9px}
+ .photo-view-tools button{color:#614c7f;background:transparent}
+ .page table[data-fit-family] tbody>tr.operation-selected>td{background:#e9e2f6}
+ .page .cell-move{border:0;border-radius:7px;background-color:#f0eef5;color:#635b72}
+ .page .photo.cell-selected{outline-color:#9478b0}
+ .note-height-grip:after,.gallery-height-grip:after{border:0;background:#aa99be}
+ .cell-selection-status,.page-controls output.slider-percent{color:var(--sheet-accent)}
+ .page .page-remove,.page .cell-remove,.cell-grid-picker .cell-picker-close{
+  padding:0;cursor:default;border:0;box-shadow:none;color:#71697d;background-color:#f3f1f7;
+  border-radius:8px;font-size:0;transition:background-color .15s,color .15s,opacity .15s,transform .12s
+ }
+ .page .page-remove{width:24px;height:24px;top:3px;right:3px}
+ .page .cell-remove{width:21px;height:21px;opacity:.64}
+ .cell-grid-picker .cell-picker-close{position:relative;width:26px;height:26px}
+ :is(.page-remove,.cell-remove,.cell-picker-close):before,:is(.page-remove,.cell-remove,.cell-picker-close):after{
+  content:"";position:absolute;width:55%;height:1.55px;left:50%;top:50%;border-radius:4px;pointer-events:none;
+  background:currentColor;transform:translate(-50%,-50%) rotate(45deg)
+ }
+ :is(.page-remove,.cell-remove,.cell-picker-close):after{transform:translate(-50%,-50%) rotate(-45deg)}
+ .page :is(.page-remove,.cell-remove):is(:hover,:focus-visible),.cell-grid-picker .cell-picker-close:hover{opacity:1;background:#f6e5eb;color:#913656}
+ .page .photo:hover>.cell-remove{opacity:1}
+ :is(.page-remove,.cell-remove,.cell-picker-close):active{transform:scale(.93)}
+ @media(prefers-reduced-motion:reduce){button,summary,select{transition:none!important}}
 }
 
 </style></head><body>
@@ -12006,12 +12129,12 @@ def _run_setup_card():
             state.update(project_name=project_name, project_file=display_file_name(project_file),
                          document_stem=safe_file_component(project_name), format='nx-setup-document')
             memory = MenuMemory(project_file)
-            jobs = resolve_setup_jobs(nx, ui, part, state, memory=memory)
+            components = AssemblyComponentDisplay(nx, part)
+            jobs = resolve_setup_jobs(nx, ui, part, state, memory=memory, hint=component_hint(components.rows))
             destination = project_file.parent / 'Карты Наладки' / safe_file_component(project_name, True)
             state['_existing_card'] = read_existing_card(destination / (state['document_stem'] + '.html'))
             plan_setup_update(state['_existing_card'], [job['report'] for job in jobs], state.get('_program_folder_paths', ()))
             confirm_duplicate_tool_numbers(nx, part, state)
-            components = AssemblyComponentDisplay(nx, part)
             for job in jobs:
                 report = job['report']
                 report['tool_number_check'] = copy.deepcopy(state['tool_number_check'])
@@ -12434,6 +12557,8 @@ h2{font-size:14px;font-weight:630}.tools{gap:6px;margin-left:auto}
 .blocked .tick{background:#f2f1f5;border-color:var(--line)}.expand{padding:0;width:24px;height:27px;display:grid;place-items:center;color:var(--muted);border-radius:6px}
 .expand:hover{background:var(--tint)}.expand svg{width:15px;height:15px;transition:transform .18s}.expand.open svg{transform:rotate(90deg)}
 .row.group{background:var(--tint)}.row.group .pick,.row.group .number{font-weight:630;color:var(--ink)}
+#componentHint{flex:none;margin:0 16px 12px;border-radius:11px;padding:10px 12px;line-height:1.42;font-size:12px;color:var(--accent2);background:var(--tint)}
+@media (max-height:490px),(max-width:710px){#componentHint{padding:5px 7px;margin:0 9px 7px;font-size:11px}}
 #options{padding:0 16px}.switchline{cursor:default;justify-content:space-between;gap:8px;padding:15px 0;font-size:13.5px;font-weight:540;line-height:1.35;letter-spacing:-.018em}
 .switchline small,.set-item small{display:block;font-size:12px;font-weight:410;line-height:1.4;margin-top:4px;color:var(--muted);letter-spacing:0}
 .switchline{padding-block:12px}
@@ -12487,6 +12612,31 @@ footer{flex:none;margin:17px 23px 18px;padding:10px;min-height:62px;gap:12px;bac
 @media(max-width:710px){.head{align-items:flex-start}#lead{display:none}h1{font-size:23px}.grid,.grid.components{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) minmax(115px,40%)}.grid.mcs{grid-template-rows:1fr}.grid.components{grid-template-rows:32% minmax(0,1fr)}.btn{min-width:80px;padding:7px 11px}.tools{flex-wrap:wrap}#stat{font-size:12px}#stat svg{display:none}.app{font-size:14px}header{gap:8px;padding:0 12px;height:52px}#work.compact+footer{margin:12px}.listtitle{height:38px}}
 @media(max-height:540px){header{height:48px}#work{padding-top:12px;gap:10px}#lead{display:none}footer{margin-block:10px;min-height:48px;padding:6px}.btn{min-height:34px}.listtitle{height:38px}.switchline{padding:10px 0}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* Shared action buttons. Only the two three-action confirmations expand. */
+#foot .btn,#x{border:0;box-shadow:none;cursor:default;transition:background-color .16s,color .16s,transform .12s}
+#foot .btn{background:rgba(255,255,255,.74);color:#454151}
+#foot .btn.primary{color:#52396c;background:#e1d5f0}
+#foot .btn:not(:disabled):hover{background:#fff;color:#4d3565}
+#foot .btn.primary:not(:disabled):hover{background:#d6c4e9;color:#402a57}
+#foot .btn:active:not(:disabled),#x:active{transform:scale(.978)}
+#foot .btn:focus-visible{outline:0;background:#e8e2f1;color:#50336a;text-decoration:underline;text-underline-offset:3px}
+#x:focus-visible{outline:0;background:#efe9f6;color:#52396c}
+#foot.equal #stat{display:none}
+#work.compact+#foot.equal .actions{display:grid;flex:1;min-width:0;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;gap:8px}
+#work.compact+#foot.equal .btn{width:100%;height:100%;min-width:0;padding:8px 6px;white-space:normal;line-height:1.22;font-size:clamp(12px,2.05vw,13.5px);text-wrap:balance}
+#x{color:#676674;border-radius:10px}
+#x:hover{color:#913656;background:#f7e7ef}
+#x svg{width:17px;height:17px;stroke-width:1.85}
+@media (prefers-reduced-motion:reduce){#foot .btn,#x{transition:none}}
+@media(min-width:711px) and (max-height:750px){
+ #prefs:has(#componentHint:not([hidden])):has(#mesh:not([hidden])) .switchline{padding-block:7px}
+ #prefs:has(#componentHint:not([hidden])):has(#mesh:not([hidden])) :is(#format,#mesh){margin:0 0 7px}
+ #prefs:has(#mesh:not([hidden])) #componentHint{margin-bottom:8px;padding:7px 10px}
+}
+@media(max-width:710px),(max-height:520px){
+ #prefs{overflow:auto}#prefs #options{flex:none;overflow:visible}
+}
+
 </style></head>
 <body><div id="shell">
 <header id="bar"><div class="mark" data-icon="layers"></div><span class="app">Карта наладки</span><span id="caption">__CAPTION__</span><button id="x" aria-label="Закрыть" title="Закрыть (Esc)" data-icon="close"></button></header>
@@ -12506,6 +12656,7 @@ footer{flex:none;margin:17px 23px 18px;padding:10px;min-height:62px;gap:12px;bac
      <div class="opt"><label class="switchline"><span>3D-модель на первом листе<small id="modelText">При выключении используется снимок текущего вида NX</small></span><input type="checkbox" id="create_project_model"></label>
       <div id="mesh" hidden><label>Точность (0 &lt; k ≤ 1)<input id="project_model_accuracy" inputmode="decimal" maxlength="24"></label><label>Лимит треугольников<input id="project_model_triangle_limit" inputmode="numeric" maxlength="24"></label></div></div>
     </div>
+    <div id="componentHint" hidden></div>
   </section>
  </div>
  <section id="simple" hidden><h1 id="question"></h1><div class="scroll" id="detail" tabindex="0"></div><div id="progress" hidden><div id="phase"><span id="stage"></span><span id="percent"></span></div><div id="track" role="progressbar" aria-label="Создание карты"><div id="fill"></div></div></div></section>
@@ -12608,7 +12759,7 @@ function saveDraft(){
 }
 function park(){
  hideFormat();document.activeElement.blur();data={};screenId=0;mode='';nodes=[];folded.clear();accepted=false;
- for(const id of ['tree','setups','detail','question','stage','count'])$(id).replaceChildren();
+ for(const id of ['tree','setups','detail','question','stage','count','componentHint'])$(id).replaceChildren();
  $('query').value='';$('fill').style.width='0%';$('percent').textContent='0%';
  $('options').querySelectorAll('input').forEach(n=>{if(n.type==='checkbox')n.checked=false;else n.value='';});
  formatButton.value='0';displayFormat();
@@ -12701,6 +12852,7 @@ function show(d){
  data=d;screenId=d.screen;mode=d.mode;accepted=false;
  const simple=['report','ask','progress'].includes(mode),busy=mode==='progress',components=mode==='components',mcs=mode==='mcs';
  $('work').className=simple?(busy?'compact busy':'compact'):'';
+ $('foot').classList.toggle('equal',mode==='ask'&&!!(d.details||d.multiple));
  $('simple').hidden=!simple;$('simple').className=mode;$('progress').hidden=!busy;
  $('x').hidden=busy;$('foot').hidden=busy;
  $('multiple').hidden=!(mode==='ask'&&d.multiple);$('copy').hidden=mode!=='report'&&!d.details;
@@ -12712,7 +12864,9 @@ function show(d){
  $('heading').textContent=components?'Компоненты сборки':mcs?'Привязки MCS':'Выбор установов';
  $('lead').textContent=components?'Отметьте видимые детали и оснастку для каждого установа.':mcs?'Выберите хотя бы одну привязку для каждого установа.':'Каждая отмеченная папка станет отдельным установом.';
  $('query').placeholder=components?'Найти компонент':mcs?'Найти привязку':'Найти папку';
- if(d.options)$('options').scrollTop=0;
+ $('componentHint').textContent=d.hint||'';
+ $('componentHint').hidden=mode!=='folders'||!d.hint;
+ if(d.options)$('options').scrollTop=$('prefs').scrollTop=0;
  $('grid').className='grid '+mode;$('setupPane').hidden=!components;$('prefs').hidden=mode!=='folders';
  $('all').hidden=mode==='folders';$('nx').hidden=!components;
  $('listName').textContent=components?'Видимость':mcs?'Установы и MCS':'Program Order';
@@ -12873,6 +13027,12 @@ class _Windows:
         api(self.o,'CoInitializeEx',I,P,U32);api(self.o,'CoUninitialize',None);api(self.o,'CoTaskMemFree',None,P)
         api(self.g,'CreateRoundRectRgn',P,I,I,I,I,I,I);api(self.g,'DeleteObject',I,P)
         api(u,'AllowSetForegroundWindow',I,U32)
+        api(u,'SetWindowPos',I,P,P,I,I,I,I,U32)
+        api(k,'GetEnvironmentVariableW',U32,S,S,U32)
+        api(k,'SetEnvironmentVariableW',I,S,S)
+        api(k,'OpenProcess',P,U32,I,U32)
+        api(k,'GetNamedPipeServerProcessId',I,P,ctypes.POINTER(U32))
+        api(k,'GetNamedPipeClientProcessId',I,P,ctypes.POINTER(U32))
         api(u,'UpdateWindow',I,P)
         api(u,'FillRect',I,P,ctypes.POINTER(W.RECT),P)
         api(u,'DrawTextW',I,P,S,I,ctypes.POINTER(W.RECT),U32)
@@ -13017,8 +13177,14 @@ class CardWindow:
         self.position(self.mode, self.copy_text)
         self.send(data)
 
+    def visible(self, value):
+        if self.mode == 'progress':
+            show_card_progress(self.a, self.hwnd, value)
+        else:
+            self.a.ShowWindow(self.hwnd, 5 if value else 0)
+
     def present(self):
-        self.a.ShowWindow(self.hwnd, 4 if self.mode == 'progress' else 5)
+        self.visible(True)
         if self.mode != 'progress':
             self.a.SetForegroundWindow(self.hwnd)
             checked(com(self.ctrl, 12, I, [I], 0))
@@ -13071,14 +13237,14 @@ class CardWindow:
                 self.a.SetTimer(self.hwnd, 1, 100, None)
                 self.show_screen(data)
             elif kind == 'park':
-                self.a.ShowWindow(self.hwnd, 0)
+                self.visible(False)
                 self.send(dict(type='park', screen=self.screen))
                 self.screen, self.mode, self.copy_text, self.owner = 0, '', '', None
                 self.stalled = None
                 self.a.SetTimer(self.hwnd, 1, 2000, None)
             elif data['screen'] == self.screen:
                 if kind == 'visible':
-                    self.a.ShowWindow(self.hwnd, 4 if data['value'] else 0)
+                    self.visible(data['value'])
                 elif kind == 'ping':
                     self.last_ping = 0
                 else:
@@ -13288,126 +13454,230 @@ class PanelUnavailable(RuntimeError):
     pass
 
 
+# The NX process lasts longer than any one Python Journal / Play interpreter.
+# Keep only the viewer PID and a random pipe name in the process environment.
+# No registry entry, user preference, socket, file, persistent NX object or callback.
+def viewer_cache(api, value=None):
+    key = 'NX_SETUP_CARD_VIEW_' + str(os.getpid()) + '_' + SCRIPT_VERSION.replace('.', '_')
+    if value is not None:
+        if not api.SetEnvironmentVariableW(key, value or None):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return
+    buf = ctypes.create_unicode_buffer(80)
+    count = api.GetEnvironmentVariableW(key, buf, len(buf))
+    match = re.fullmatch(r'([1-9]\d{0,9}):([a-f0-9]{32})', buf.value) if 0 < count < len(buf) else None
+    return (int(match[1]), match[2]) if match else (None, None)
+
+
+def viewer_address(token):
+    if not re.fullmatch('[a-f0-9]{32}', token):
+        raise PanelUnavailable('Некорректный идентификатор окна карты.')
+    return r'\\.\pipe\NX.SetupCard.' + token
+
+
+def peer_is(conn, identify, pid):
+    peer = U32()
+    return bool(identify(conn.fileno(), ctypes.byref(peer)) and peer.value == pid)
+
+
+class ViewerProcess:
+    """Wait-only handle for a viewer created by an earlier journal."""
+    def __init__(self, api, pid):
+        self.api, self.pid = api, pid
+        self.handle = api.OpenProcess(0x100000, 0, pid)  # SYNCHRONIZE
+        if not self.handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+
+    def poll(self):
+        return None if self.api.WaitForSingleObject(self.handle, 0) == 258 else 0
+
+    def __del__(self):
+        if getattr(self, 'handle', None):
+            self.api.CloseHandle(self.handle)
+
+
 class PanelPipe:
-    """Viewer process only. The anonymous pipe belongs to the calling NX process."""
-    def __init__(self, api):
-        self.api = api
+    """One resident viewer accepts consecutive connections from its original NX process."""
+    def __init__(self, api, parent, listener):
+        self.api, self.parent, self.listener = api, parent, listener
         self.out = queue.Queue()
         self.stopping = threading.Event()
-        self.hwnd = None
-        self.serial = None
+        self.hwnd = self.serial = self.link = None
+        self.gate = threading.Lock()
+        self.failure = None
+
+    def wake(self):
+        if self.hwnd:
+            self.api.PostMessageW(self.hwnd, 0x8005, 0, 0)
+
+    def stop_with_parent(self):
+        try:
+            self.api.WaitForSingleObject(self.parent.handle, 0xffffffff)
+        except BaseException:
+            self.failure = traceback.format_exc()
+        finally:
+            self.stopping.set()
+            self.wake()
 
     def read(self):
         try:
-            # A raw read avoids keeping a locked BufferedReader at interpreter exit.
-            pending = b''
-            while True:
-                chunk = os.read(sys.stdin.fileno(), 65536)
-                if not chunk:
-                    break
-                lines = (pending + chunk).split(b'\n')
-                pending = lines.pop()
-                for line in lines:
-                    data = json.loads(line)
-                    self.serial = data['screen']
-                    self.out.put(data)
-                    if self.hwnd:
-                        self.api.PostMessageW(self.hwnd, 0x8005, 0, 0)
+            while not self.stopping.is_set():
+                with self.listener.accept() as conn:
+                    if not peer_is(conn, self.api.GetNamedPipeClientProcessId, self.parent.pid):
+                        continue
+                    with self.gate:
+                        self.link = conn
+                    parked = False
+                    try:
+                        while not self.stopping.is_set():
+                            data = json.loads(conn.recv_bytes(64 * 1024 * 1024))
+                            if data['type'] == 'quit':
+                                return
+                            self.serial = data['screen']
+                            parked = data['type'] == 'park'
+                            self.out.put(data)
+                            self.wake()
+                    except (EOFError, OSError):
+                        if not parked:
+                            self.out.put(dict(type='park', screen=self.serial))
+                            self.wake()
+                    finally:
+                        with self.gate:
+                            self.link = None
         except BaseException:
-            traceback.print_exc()
+            self.failure = traceback.format_exc()
         finally:
             self.stopping.set()
-            if self.hwnd:
-                self.api.PostMessageW(self.hwnd, 0x8005, 0, 0)
+            self.wake()
 
     def reply(self, **msg):
-        print(json.dumps(msg, allow_nan=False), flush=True)
+        with self.gate:
+            if self.link:
+                try:
+                    self.link.send_bytes(json.dumps(msg, allow_nan=False).encode('ascii'))
+                except (EOFError, OSError):
+                    pass  # Disconnect is handled by read(). Never write to the next session.
 
 
 def panel_worker():
-    """Main STA of a private viewer. No NXOpen imports, project handles or network server."""
-    try:
-        api = _Windows()
-        owner = int(os.environ.pop('NX_CARD_POSITION', '0')) or None
-        bridge = PanelPipe(api)
+    """All WebView2/COM work stays on this STA. The pipe transports only UTF-8 JSON."""
+    from multiprocessing.connection import Listener
+    api = _Windows()
+    owner = int(os.environ.pop('NX_CARD_POSITION', '0')) or None
+    parent = ViewerProcess(api, int(os.environ.pop('NX_CARD_PARENT')))
+    address = viewer_address(os.environ.pop('NX_CARD_CHANNEL'))
+    with Listener(address, family='AF_PIPE') as listener:
+        bridge = PanelPipe(api, parent, listener)
         checked(api.CoInitializeEx(None, 2))
         try:
+            threading.Thread(target=bridge.stop_with_parent, name='NX lifetime', daemon=True).start()
             threading.Thread(target=bridge.read, name='Card input', daemon=True).start()
             CardWindow(api, owner, bridge).run()
+            if bridge.failure:
+                raise PanelUnavailable(bridge.failure)
+        except BaseException:
+            bridge.reply(cmd='failed', error=traceback.format_exc())
+            return 1
         finally:
+            bridge.stopping.set()
             api.CoUninitialize()
-    except BaseException:
-        print(json.dumps(dict(cmd='failed', error=traceback.format_exc())), flush=True)
-        return 1
     return 0
 
 
 class PanelProcess:
-    """Cached alongside the HTML helper across repeated Journal / Play calls."""
-    def __init__(self, owner):
-        self.version = SCRIPT_VERSION
+    """A single invocation owns this connection, not the resident window."""
+    def __init__(self, api, owner, pump):
+        from multiprocessing.connection import Client
+        self.api = api
         self.inbox, self.outbox = queue.Queue(), queue.Queue()
-        executable = next(helper_python_candidates(), None)
-        if executable is None:
-            command, env = embedded_python_launch('--nx-card-panel')
-        else:
-            command = [str(executable), '-I', '-S', '-B', '-u', str(io_path(__file__)), '--nx-card-panel']
-            env = os.environ.copy()
-        env['NX_CARD_POSITION'] = str(owner or 0)
-        self.process = process = subprocess.Popen(
-            command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            close_fds=True, env=env, creationflags=subprocess.CREATE_NO_WINDOW)
-        inbox, outbox = self.inbox, self.outbox
-
-        def read():
-            tail = ''
+        self.done = False
+        pid, token = viewer_cache(api)
+        self.reused = False
+        if pid:
             try:
-                with process.stdout as source:
-                    for line in source:
-                        try:
-                            data = json.loads(line)
-                        except ValueError:
-                            tail = (tail + line.decode('utf-8', 'replace'))[-1600:]
-                            continue
-                        if isinstance(data, dict) and data.get('cmd'):
-                            inbox.put(data)
-                        elif isinstance(data, dict) and 'error64' in data:
-                            tail = base64.b64decode(data['error64']).decode('utf-8', 'replace')[-1600:]
-            except BaseException:
-                tail = traceback.format_exc()
-            finally:
-                inbox.put(dict(cmd='failed', error=tail or 'Окно WebView2 завершило работу.'))
-                outbox.put(None)
-
-        def write():
+                self.process = ViewerProcess(api, pid)
+                if self.process.poll() is None:
+                    self.connect(Client, token)
+                    self.reused = True
+            except (EOFError, OSError, PanelUnavailable):
+                pass
+        if not self.reused:
+            token = uuid.uuid4().hex
+            executable = next(helper_python_candidates(), None)
+            if executable is None:
+                command, env = embedded_python_launch('--nx-card-panel')
+            else:
+                command = [str(executable), '-I', '-S', '-B', '-u', str(io_path(__file__)), '--nx-card-panel']
+                env = os.environ.copy()
+            env.update(NX_CARD_POSITION=str(owner or 0), NX_CARD_CHANNEL=token, NX_CARD_PARENT=str(os.getpid()))
+            self.process = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
+                creationflags=subprocess.CREATE_NO_WINDOW)
             try:
-                with process.stdin as sink:
-                    for payload in iter(outbox.get, None):
-                        sink.write(payload)
-                        sink.flush()
+                deadline = time.monotonic() + 8
+                while True:
+                    pump()
+                    if self.process.poll() is not None:
+                        raise PanelUnavailable('Не удалось запустить окно WebView2.')
+                    try:
+                        self.connect(Client, token)
+                        break
+                    except FileNotFoundError:
+                        if time.monotonic() >= deadline:
+                            raise PanelUnavailable('Не удалось подключиться к окну карты.')
+                        time.sleep(.015)
+                viewer_cache(api, '%d:%s' % (self.process.pid, token))
             except BaseException:
-                inbox.put(dict(cmd='failed', error=traceback.format_exc()))
+                if self.process.poll() is None:
+                    self.process.terminate()
+                self.process.wait(timeout=2)
+                raise
+        self.worker = threading.Thread(target=self.exchange, name='Card session', daemon=True)
+        self.worker.start()
 
-        self.threads = [threading.Thread(target=fn, name='Card '+fn.__name__, daemon=True)
-                        for fn in (read, write)]
+    def connect(self, Client, token):
+        conn = Client(viewer_address(token), family='AF_PIPE')
+        if not peer_is(conn, self.api.GetNamedPipeServerProcessId, self.process.pid):
+            conn.close()
+            raise PanelUnavailable('Другой процесс занял канал карты.')
+        self.conn = conn
+
+    def exchange(self):
         try:
-            for thread in self.threads:
-                thread.start()
+            with self.conn as link:
+                while True:
+                    try:
+                        value = self.outbox.get(timeout=.009)
+                    except queue.Empty:
+                        pass
+                    else:
+                        if value is None:
+                            return
+                        link.send_bytes(value)
+                    while link.poll(0):
+                        self.inbox.put(json.loads(link.recv_bytes(1024 * 1024)))
         except BaseException:
-            self.stop()
-            raise
+            self.inbox.put(dict(cmd='failed', error=traceback.format_exc()))
+
+    def detach(self):
+        if not self.done:
+            self.done = True
+            self.outbox.put(None)
+            self.worker.join(1)
 
     def stop(self):
-        self.outbox.put(None)
-        try:
-            self.process.wait(timeout=1.5)
-        except subprocess.TimeoutExpired:
-            # Only this specific child: a stuck WebView must not hold NX indefinitely.
+        if self.done:
+            return
+        if viewer_cache(self.api)[0] == self.process.pid:
+            viewer_cache(self.api, '')
+        self.outbox.put(b'{"type":"quit"}')
+        self.detach()
+        deadline = time.monotonic() + 1.5
+        while self.process.poll() is None and time.monotonic() < deadline:
+            time.sleep(.015)
+        if not self.reused and self.process.poll() is None:
             self.process.terminate()
             self.process.wait(timeout=2)
-        for thread in self.threads:
-            if thread.ident is not None:
-                thread.join(.3)
 
 
 class CardBridge:
@@ -13419,16 +13689,8 @@ class CardBridge:
         self.serial = None
         self.hwnd = None
         self.shown = False
-        runtime = local_card_runtime()
-        host = runtime.get('panel')
-        if host and (host.version != SCRIPT_VERSION or host.process.poll() is not None):
-            runtime.pop('panel')
-            host.stop()
-            host = None
-        self.reused = host is not None
-        if host is None:
-            runtime['panel'] = host = PanelProcess(self.owner)
-        self.host = host
+        self.host = PanelProcess(self.api, self.owner, self.pump)
+        self.reused = self.host.reused
 
     def pump(self):
         # Service paints and sent messages, never dispatch commands, timers or keyboard
@@ -13462,7 +13724,7 @@ class CardBridge:
         data = dict(type=kind, screen=self.serial, **values)
         if wait:
             data['ticket'] = uuid.uuid4().hex
-        self.host.outbox.put(json.dumps(data, allow_nan=False).encode('ascii') + b'\n')
+        self.host.outbox.put(json.dumps(data, ensure_ascii=False, allow_nan=False).encode('utf8'))
         if wait:
             deadline = time.monotonic() + 5
             while self.receive(deadline).get('ticket') != data['ticket']:
@@ -13522,16 +13784,15 @@ class CardBridge:
                         self.api.SetForegroundWindow(owner)
 
     def discard(self):
-        runtime = local_card_runtime()
-        if runtime.get('panel') is self.host:
-            runtime.pop('panel')
-            self.host.stop()
+        self.host.stop()
 
     def close(self):
         try:
             self.send('park', wait=True)
         except PanelUnavailable:
             self.discard()
+        else:
+            self.host.detach()
 
 
 _PANEL = None
@@ -13598,7 +13859,7 @@ def panel_index(msg,count):
     return value if type(value) is int and 0<=value<count else None
 
 
-def show_setup_folders(rows,options=None,selected=None,mcs_mode=False):
+def show_setup_folders(rows,options=None,selected=None,mcs_mode=False,hint=''):
     mode='mcs' if mcs_mode else 'folders'
     model=(SetupMcsChoices if mcs_mode else SetupFolderChoices)(rows,selected)
     prefs=normalized_preparation_options(options)
@@ -13641,7 +13902,7 @@ def show_setup_folders(rows,options=None,selected=None,mcs_mode=False):
             return True,model.values()
         return False,state()
 
-    view=dict(mode=mode,rows=panel_rows(rows,mode),options=None if mcs_mode else prefs,**state())
+    view=dict(mode=mode,rows=panel_rows(rows,mode),options=None if mcs_mode else prefs,hint=hint,**state())
     return panel_prompt(view,handle,lambda:_native_setup_folders(rows,options,selected,mcs_mode))
 
 

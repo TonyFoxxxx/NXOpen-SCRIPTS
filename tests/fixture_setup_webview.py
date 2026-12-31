@@ -1,4 +1,6 @@
 """Test the DXF loader shared by the setup journal, on the disposable Windows runner."""
+import builtins
+import ctypes
 import hashlib
 import importlib.util
 import os
@@ -89,17 +91,20 @@ def _run_panel(directory, loader):
             first = card._PANEL.host
             hwnd = card._PANEL.hwnd
             card.close_panel()
+            assert not first.worker.is_alive()
             assert first.process.poll() is None and not card._Windows().IsWindowVisible(hwnd)
             # Repeat the journal import with fresh module globals in the same session.
+            vars(builtins).pop('_nx_setup_card_local_runtime_v1', None)
             card = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(card)
             card.__file__ = str(fixture)
             card._native_setup_folders = card._native_warning_dialog = card._native_setup_components = fail
             assert card.show_setup_folders(rows, card.preparation_options()) == ['B']
-            assert card._PANEL.host is first and card._PANEL.hwnd == hwnd
+            assert card._PANEL.reused and card._PANEL.hwnd == hwnd
+            assert card._PANEL.host.process.pid == first.process.pid
             rows[0]['name'] = 'Recover'
             assert card.show_setup_folders(rows, card.preparation_options()) == ['B']
-            assert card._PANEL.host is not first and first.process.poll() is not None
+            assert card._PANEL.host.process.pid != first.process.pid and first.process.poll() is not None
             assert card.show_warning_dialog('A', 'Multiple MCS', True) == 'multiple'
             mcs = [dict(name='1',key='G',parent=None,object=None),dict(name='G54',key='K',parent='G',object='M1')]
             assert card.show_setup_folders(mcs, mcs_mode=True) == [['M1']]
@@ -116,18 +121,21 @@ def _run_panel(directory, loader):
             progress = card.progress_window()
             assert isinstance(progress, card.CardProgress)
             progress.update(41, 'Снимки', '1 / 2')
+            style = card._PANEL.api.u.GetWindowLongW
+            style.argtypes = [ctypes.c_void_p, ctypes.c_int]
+            assert style(card._PANEL.hwnd, -20) & 8  # WS_EX_TOPMOST
             progress.hide_for_capture(True)
             assert not card._PANEL.api.IsWindowVisible(card._PANEL.hwnd)
+            assert not style(card._PANEL.hwnd, -20) & 8
             progress.hide_for_capture(False)
             assert card._PANEL.api.IsWindowVisible(card._PANEL.hwnd)
+            assert style(card._PANEL.hwnd, -20) & 8
             progress.close()
+            assert not style(card._PANEL.hwnd, -20) & 8
             card.show_panel_report(None, None, 'Information', 'Test OK')
             worker = card._PANEL.host
         finally:
             card.close_panel(discard=True)
-            idle = card.local_card_runtime().pop('panel', None)
-            if idle:
-                idle.stop()
         assert worker.process.poll() is not None
 
 
