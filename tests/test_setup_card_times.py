@@ -1,6 +1,9 @@
 """Exercise both standalone journals and mixed-generation saved cards, without NX."""
 import importlib.util
+import os
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -98,12 +101,28 @@ class TimeSummary(unittest.TestCase):
         entry['report']['operation_rows'] = [dict(kind='group', depth=1, seconds=28)]
         self.assertEqual(NEW.setup_time(entry), (None, False))
         self.assertEqual(CARD.SCRIPT_AUTHOR, NEW.SCRIPT_AUTHOR)
-        self.assertEqual(NEW.DISPLAY_NAME, 'Setup_card_V3.02')
+        self.assertEqual(NEW.DISPLAY_NAME, 'Setup_card_V3.03')
         self.assertIn('role="listbox"', NEW.PANEL_HTML)
         self.assertNotIn('<select', NEW.PANEL_HTML)
         self.assertIn('window.chrome.webview', NEW.PANEL_HTML)
         self.assertIn("font-src data:", NEW.PANEL_HTML)
         self.assertNotIn('window.chrome.webview', CARD.CARD_TEMPLATE)
+
+    @unittest.skipUnless(shutil.which('node'), 'Node.js is required for the grid interaction test')
+    def test_grid_preview_colors_keyboard_and_insert(self):
+        browser = os.environ.get('NX_SETUP_CHROME') or next(
+            (path for name in ('chromium', 'google-chrome', 'chrome') if (path := shutil.which(name))), None)
+        if not browser:
+            self.skipTest('Requires a Chromium browser')
+        NEW.write_preview(self.folder, dict(document_stem='grid', setups=[report()]))
+        # The journal returns a Windows extended-length path, not a browser URL.
+        url = (self.folder / 'grid.html').as_uri()
+        probe = Path(__file__).with_name('fixtures') / 'SetupCardGrid.js'
+        result = subprocess.run([shutil.which('node'), str(probe), browser, url],
+                                capture_output=True, text=True, timeout=45)
+        if result.returncode == 77:
+            self.skipTest('Requires Playwright for Node.js')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 class MenuTests(unittest.TestCase):

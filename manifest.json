@@ -20,12 +20,12 @@
     },
     {
       "id": "Setup_card",
-      "name": "Setup_card_V3.02",
+      "name": "Setup_card_V3.03",
       "file": "Setup_card.py",
-      "version": "V3.02",
+      "version": "V3.03",
       "path": "scripts/Setup_card.py",
-      "sha256": "c561d57a8b4ac2b10b995fe046bdba67f3003a6b64428236c7f7d98519c8fcf5",
-      "description": "Карта наладки с повторным использованием WebView2, выбором компонентов сборки и сводкой времени на первом листе A4.",
+      "sha256": "ac26030110277fb9a8f4c74a60185552eefafe32e9792e9ead16e6d6564d007e",
+      "description": "Карта наладки A4 с меню WebView2, временем по установам и подсветкой выбранных ячеек для изображений.",
       "release_date": "2026-12-31"
     },
     {

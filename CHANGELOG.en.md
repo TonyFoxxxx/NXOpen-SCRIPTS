@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2026-12-31 — Setup_card_V3.03
+
+The image grid picker highlights the selected rows and columns again. A4 tables and the final report buttons have updated styling. [Details](docs/en/setup-card-v3.md#latest-release).
+
 ## 2026-12-31 — Setup_card_V3.02
 
 Updated A4 sheets and SmartBook controls. Within an NX session, the journal reuses the WebView2 window even across Python interpreter resets. Progress stays above NX and the first panel explains whether assembly components are available. [Details](docs/en/setup-card-v3.md#latest-release).

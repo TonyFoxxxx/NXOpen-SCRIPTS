@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-# Setup_card_V3.02 — Карта наладки (WebView2)
-# SCRIPT_VERSION: V3.02
+# Setup_card_V3.03 — Карта наладки (WebView2)
+# SCRIPT_VERSION: V3.03
 # Рабочее имя файла: Setup_card.py
-"""Setup_card_V3.02 — карта наладки с интерфейсом WebView2 и временем по установам.
+"""Setup_card_V3.03 — карта наладки с интерфейсом WebView2 и временем по установам.
 Открывает те же HTML и настройки, что обычная карта. Повторный запуск использует уже загруженное окно WebView2.
 Стандартные окна NX используются только при недоступности WebView2 на старте.
 
@@ -122,7 +122,7 @@ import uuid
 import zlib
 
 
-SCRIPT_VERSION = "V3.02"
+SCRIPT_VERSION = "V3.03"
 SCRIPT_NAME = "Setup_card"
 SCRIPT_AUTHOR = bytes(value ^ ((0x5D + index * 11) & 0xFF)
                       for index, value in enumerate((63, 17, 83, 62, 221, 251, 241, 211, 234, 134, 164, 174, 153, 148, 215, 42, 89, 95, 10))).decode("utf-8")
@@ -6848,7 +6848,7 @@ table[data-fit-family] th{position:relative}
 .gallery-grip:after{content:"";position:absolute;border-radius:3px;background:#087d72;opacity:0;pointer-events:none}
 .gallery-grip:hover:after,.gallery-grip:focus-visible:after,.gallery-grip.dragging:after{opacity:1}
 .gallery-grip[data-gallery-axis=column]:after{width:3px;height:24px;top:50%;left:2.5px;transform:translateY(-50%)}
-.gallery-grip[data-gallery-axis=row]:after:after{height:3px;width:24px;left:50%;top:2.5px;transform:translateX(-50%)}
+.gallery-grip[data-gallery-axis=row]:after{height:3px;width:24px;left:50%;top:2.5px;transform:translateX(-50%)}
 .setup-document.gallery-sizing{user-select:none}
 .setup-document.gallery-sizing-column,.setup-document.gallery-sizing-column *{cursor:col-resize!important}
 .setup-document.gallery-sizing-row,.setup-document.gallery-sizing-row *{cursor:row-resize!important}
@@ -6976,17 +6976,26 @@ table[data-fit-family="cover-tools"] .cell-text{height:calc(var(--cover-row,3.8m
 .gallery .photo.cell-selected{outline:2px solid #078778;outline-offset:-3px}
 .cell-selection-status{color:#08766b;font-size:12px;white-space:nowrap}
 .cell-drop-preview{position:absolute;z-index:8;pointer-events:none;display:flex;align-items:center;justify-content:center;text-align:center;padding:6px;border:3px solid #087d72;background:#d5f3eade;color:#154e45;font:600 12px/1.3 Arial;box-shadow:inset 0 0 0 2px #fff}
-.cell-grid-picker{position:fixed;z-index:40;width:292px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;padding:12px;border:1px solid #a9c2c8;border-radius:7px;background:#fff;box-shadow:0 5px 25px #233e4535;color:#203b43;font:13px/1.4 Arial}
-.cell-picker-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
-.cell-picker-close{border:0;background:transparent;color:#49626a;font:22px/1 Arial;padding:0 4px}
-.cell-grid-picker label{display:flex;align-items:center;gap:8px;justify-content:space-between;margin:8px 0}
-.cell-grid-picker select{font:12px Arial;max-width:178px;min-width:130px;padding:5px 2px;border:1px solid #a9c2c8;border-radius:4px;background:white;color:#203b43}
-.cell-grid-picker output{display:block;margin:12px 0 7px;font-weight:700;color:#08766b}
-.cell-picker-grid{width:max-content;margin:0 auto;touch-action:manipulation}
-.cell-picker-grid>[role=row]{display:flex;gap:4px;margin-bottom:4px}
-.cell-picker-grid button{display:block;width:30px;height:25px;padding:0;border:1px solid #93abb3;background:#f6f8f9;border-radius:2px}
-.cell-picker-grid button.active{background:#d6f3e9;border:2px solid #078778}
-.cell-picker-grid button:focus-visible{outline:2px solid #234d61;outline-offset:1px}
+.cell-grid-picker{position:fixed;z-index:40;width:324px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;padding:15px;font:13px/1.4 var(--sheet-ui)}
+.cell-picker-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin:0 0 14px}
+.cell-picker-heading strong{font-size:17px;letter-spacing:-.025em;font-weight:680;color:var(--sheet-ink)}
+.cell-picker-heading small{display:block;margin-top:2px;color:var(--sheet-soft);font-size:11px;overflow-wrap:anywhere}
+.cell-grid-picker label{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:8px 0}
+.cell-grid-picker select{font-size:12px;width:61%;min-width:0;padding:7px}
+.cell-grid-picker output{display:block;margin:13px 0 9px;font-weight:650;color:var(--sheet-accent);text-align:center;font-variant-numeric:tabular-nums}
+.cell-picker-grid{width:min(100%,236px);margin:0 auto;touch-action:manipulation}
+.cell-picker-grid>[role=row]{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px}
+.cell-picker-grid>[role=row]+[role=row]{margin-top:5px}
+.cell-picker-grid button{display:grid;place-items:center;min-width:0;height:27px;padding:0;border:0;background:#efedf5;border-radius:6px;cursor:default;transition:background-color .1s,transform .12s}
+.cell-picker-grid button[aria-selected=true]{background:#c8b6e5}
+.cell-picker-grid button[aria-selected=true]::before{content:"";width:5px;height:5px;border-radius:50%;background:#624987}
+.cell-picker-grid button[tabindex="0"]:is(:hover,:focus-visible){background:#735297;outline:0}
+.cell-picker-grid button[tabindex="0"]:is(:hover,:focus-visible)::before{background:#fff}
+.cell-picker-grid button:active{transform:scale(.94)}
+@media(forced-colors:active){
+ .cell-picker-grid button[aria-selected=true]::before{background:ButtonText}
+ .cell-picker-grid button[tabindex="0"]:focus-visible{outline:2px solid Highlight}
+}
 @media print{
  .cell-grid-picker,.cell-drop-preview{display:none!important}
  .gallery .photo.cell-selected{outline:none!important}
@@ -7294,7 +7303,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 /* Setup sheets and printed pages share the same type, ink and fine grid.
    Measurements and table zoom still belong to the A4 layout engine. */
-:root{--sheet-ink:#1d1c26;--sheet-soft:#605d6f;--sheet-grid:#d1cfdc;--sheet-rule:#b1acc2;--sheet-gentle:#f6f5fa;--sheet-accent:#604675;--sheet-lilac:#ede7f6;--sheet-ui:"SB Inter","Segoe UI",Arial,sans-serif}
+:root{--sheet-ink:#262536;--sheet-soft:#59576d;--sheet-grid:#c3c2d6;--sheet-rule:#a7a6c1;--sheet-gentle:#f0eff5;--sheet-accent:#51478d;--sheet-lilac:#e1dbff;--sheet-ui:"SB Inter","Segoe UI",Arial,sans-serif}
 .page,.page .field,.page .datum-input,.page .datum-print,.page .mcs-view-title,.page .setup-times,.page table,.page .page-footer{font-family:var(--sheet-ui)}
 .page{color:var(--sheet-ink);font-variant-numeric:tabular-nums}
 .page .metadata,.page .legends,.page .coordinates{border:0;color:var(--sheet-ink)}
@@ -7306,41 +7315,55 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 .page .metadata tr:has(.setup-values) th,.page .metadata tr:has([data-field=stock_blank]) th{background:var(--sheet-lilac);color:var(--sheet-accent);font-weight:660}
 .page .metadata .setup-values [data-field=setup]{color:var(--sheet-accent)}
 .page .metadata [data-field=stock_blank]{color:#ad2848}
-.page .coordinates th,.page .legends th{background:var(--sheet-lilac);font-weight:680;color:#513b6b;font-size:10.5pt}
-.page .legends th{background:#f4f2f8;color:#545062;font-size:10pt}
+.page .coordinates th,.page .legends th{background:var(--sheet-lilac);font-weight:680;color:var(--sheet-accent);font-size:10.5pt}
+.page .legends th{background:var(--sheet-gentle);color:var(--sheet-ink);font-size:10pt}
 .page .legends td{color:#464355}
 .page .legends td .field{justify-content:flex-start;text-align:left;padding-inline:1.2mm}
 .page.project-tools-page .metadata th{background:#fff}
 .page.project-tools-page .metadata :is(th,td){border-width:0 0 .2mm;padding-left:0}
 .page.project-tools-page .metadata td{padding-left:1.4mm}
 .page.project-tools-page .metadata tr:first-child td .field{font-weight:710;color:var(--sheet-ink)}
-.page .gallery-frame path,.page .gallery-frame{stroke:#b6b2c5;stroke-width:.18mm}
+.page .gallery-frame path,.page .gallery-frame{stroke:var(--sheet-rule);stroke-width:.18mm}
 .page .mcs-view-grid,.page .mcs-view-grid>.photo,.page .rows-area,.page .cover-operations,.page .gallery-grid,.page .tool-panel{border-color:var(--sheet-rule)}
 .page .mcs-view-title,.page .tools-title{color:var(--sheet-accent);font-weight:670;letter-spacing:-.02em}
 .page .setup-times{color:var(--sheet-ink)}
 .page .time-heading strong,.page .catalog-heading .catalog-title{color:var(--sheet-ink);font-weight:700;letter-spacing:-.029em;font-family:var(--sheet-ui)}
 .page .time-heading strong{font-size:11pt}
-.page .time-heading span{color:#59486e;border-radius:1.8mm;background:var(--sheet-lilac);padding:.75mm 2mm;font-weight:520}
-.page .time-heading b{color:#48335f;font-weight:700}
+.page .time-heading span{color:var(--sheet-accent);border-radius:1.8mm;background:var(--sheet-lilac);padding:.75mm 2mm;font-weight:520}
+.page .time-heading b{color:var(--sheet-accent);font-weight:700}
 .page .setup-time{border-color:var(--sheet-grid)}
 .page .time-ordinal{background:#f3f0f8;color:var(--sheet-accent);font-weight:630;min-width:4.6mm;padding:.15mm .55mm;border-radius:.9mm;text-align:center}
 .page .time-label{color:#363342;font-weight:510}
-.page .setup-time b{color:#503669;font-weight:660}
+.page .setup-time b{color:var(--sheet-accent);font-weight:660}
 .page .time-note{color:var(--sheet-soft)}
 .page .catalog-title{font-size:12pt}
 .page table[data-fit-family] :is(th,td){border-color:var(--sheet-grid);letter-spacing:-.013em}
-.page :is(.catalog-table,.ops,.tools) thead th{background:#f2f1f7;color:#393448;font-weight:630;border-bottom-color:#c9c3d7}
-.page :is(.catalog-table,.tools) th[data-tool-column-id=number],.page .ops th[data-column-id=time]{background:#e7dff1;color:#513761}
+.page :is(.catalog-table,.ops,.tools) thead th{background:var(--sheet-gentle);color:var(--sheet-ink);font-weight:630;border-bottom-color:var(--sheet-rule)}
+.page :is(.catalog-table,.tools) th[data-tool-column-id=number],.page .ops th[data-column-id=time]{background:var(--sheet-lilac);color:var(--sheet-accent)}
 .page table[data-fit-family] tbody>tr:nth-child(even){--table-row-fill:#faf9fc}
-.page table[data-fit-family] tbody>tr:is(.group-row,.tool-group-row){--table-row-fill:#eeeaf5;color:#423752;font-weight:640}
+.page table[data-fit-family] tbody>tr:is(.group-row,.tool-group-row){--table-row-fill:#eeecfa;color:#363248;font-weight:640}
 .page table[data-fit-family] tbody>tr:is(.group-row,.tool-group-row) td{border-color:#d4cce3}
 .page table[data-fit-family] tbody td[data-column-id=time]{font-variant-numeric:tabular-nums}
-.page .group-row td[data-column-id=time]{font-weight:700;color:#503669}
+.page .group-row td[data-column-id=time]{font-weight:700;color:var(--sheet-accent)}
+/* The outline is painted over the grid, without adding to row or column sizes. */
+:where(.page) :where(.metadata,.legends,.coordinates,.catalog-table,.tools){position:relative}
+.page :is(.metadata,.legends,.coordinates,.catalog-table,.tools):not(.column-probe){
+ --frame-radius:1.45mm;clip-path:inset(0 round var(--frame-radius))
+}
+.page :is(.metadata,.coordinates,.legends):not(.column-probe){--frame-radius:2.1mm}
+.page :is(.metadata,.legends,.coordinates,.catalog-table,.tools):not(.column-probe)::after{
+ content:"";position:absolute;inset:0;pointer-events:none;border:.18mm solid var(--sheet-rule);border-radius:var(--frame-radius)
+}
+.page.project-tools-page .continuation-header .metadata{clip-path:none}
+.page.project-tools-page .continuation-header .metadata::after{content:none}
+.page .rows-area{border-radius:1.45mm}
+.page .rows-area .ops:not(.column-probe){clip-path:inset(0 round 1.25mm 1.25mm 0 0)}
+.page .time-heading span,.page table thead th,.page :is(.metadata,.coordinates,.legends) th{print-color-adjust:exact;-webkit-print-color-adjust:exact}
 .page .page-footer{font-size:8.5pt;font-weight:500;color:var(--sheet-soft);letter-spacing:.012em}
 .page .page-footer .page-number{color:var(--sheet-accent);font-weight:680}
 .page .page-footer:before{content:"";position:absolute;top:55%;left:0;right:24mm;height:.18mm;background:var(--sheet-grid)}
 @media print{
- .page{--sheet-soft:#494552;--sheet-grid:#bfbccc;--sheet-rule:#aca7ba}
+ .page{--sheet-soft:#494552;--sheet-grid:#bab9cf;--sheet-rule:#a3a2bc}
  .page .page-footer:before{height:.2mm}
 }
 @media screen{
@@ -7349,8 +7372,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
  .page-controls,.page-controls.setup-panel{background:#fbfbfd;box-shadow:none}
  .project-toolbar .actions button,.project-toolbar select,#operation-options summary,
  .page-controls button,.page-controls>[data-page-reset],.page-controls select,.page-controls .toolbar .actions button,
- .page-controls .layout-toolbar button,#remove-page-dialog button,.cell-grid-picker select,.photo-view-tools button,
- .cell-grid-picker button:not(.cell-grid-cell):not(.cell-picker-close){
+ .page-controls .layout-toolbar button,#remove-page-dialog button,.cell-grid-picker select,.photo-view-tools button{
   font-family:var(--sheet-ui);border:0;box-shadow:none;color:#464153;background:#eeedf4;cursor:default;
   transition:background-color .16s,color .16s,transform .12s,opacity .16s
  }
@@ -7375,7 +7397,17 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
  .photo-view-tools button{color:#614c7f;background:transparent}
  .page table[data-fit-family] tbody>tr.operation-selected>td{background:#e9e2f6}
  .page .cell-move{border:0;border-radius:7px;background-color:#f0eef5;color:#635b72}
- .page .photo.cell-selected{outline-color:#9478b0}
+ .page .photo.cell-selected,.page .photo-toggle:focus-visible,.page .cell-move:focus-visible,.page .column-grip:focus-visible{outline-color:#9478b0}
+ .page .carrier-toggle,.page .datum-toggle,.page .operation-grip,.page .cell-move{color:#65587a;border-radius:5px;transition:background-color .15s,color .15s,transform .12s}
+ .page .carrier-toggle,.page .datum-toggle{cursor:default}
+ .page :is(.carrier-toggle,.datum-toggle,.operation-grip,.cell-move):is(:hover,:focus-visible){background-color:#ded4ed;color:#50376c;outline:0}
+ .page :is(.carrier-toggle,.datum-toggle,.cell-move):active{transform:scale(.94)}
+ .page .cell-drop-preview{background:#eee6f9e8;border:0;border-radius:8px;box-shadow:none;color:#4d386b;font:600 12px/1.3 var(--sheet-ui)}
+ .page .cell-swap-source:after,.page .cell-swap-target:after{border-color:#9478b0}
+ .page .cell-swap-target:after{background:#9478b01c}
+ .page .gallery-grip:is(:hover,:focus-visible,.dragging){background:#9478b02e;outline-color:#9478b0}
+ .page .gallery-grip:after,.page .column-grip:is(:hover,:focus,.dragging):after{background:#83649e}
+ .page .user-photo .paste-hint,.page .carrier-icon{color:#65587a}
  .note-height-grip:after,.gallery-height-grip:after{border:0;background:#aa99be}
  .cell-selection-status,.page-controls output.slider-percent{color:var(--sheet-accent)}
  .page .page-remove,.page .cell-remove,.cell-grid-picker .cell-picker-close{
@@ -7384,13 +7416,13 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
  }
  .page .page-remove{width:24px;height:24px;top:3px;right:3px}
  .page .cell-remove{width:21px;height:21px;opacity:.64}
- .cell-grid-picker .cell-picker-close{position:relative;width:26px;height:26px}
+ .cell-grid-picker .cell-picker-close{position:relative;flex:none;width:26px;height:26px}
  :is(.page-remove,.cell-remove,.cell-picker-close):before,:is(.page-remove,.cell-remove,.cell-picker-close):after{
   content:"";position:absolute;width:55%;height:1.55px;left:50%;top:50%;border-radius:4px;pointer-events:none;
   background:currentColor;transform:translate(-50%,-50%) rotate(45deg)
  }
  :is(.page-remove,.cell-remove,.cell-picker-close):after{transform:translate(-50%,-50%) rotate(-45deg)}
- .page :is(.page-remove,.cell-remove):is(:hover,:focus-visible),.cell-grid-picker .cell-picker-close:hover{opacity:1;background:#f6e5eb;color:#913656}
+ .page :is(.page-remove,.cell-remove):is(:hover,:focus-visible),.cell-grid-picker .cell-picker-close:is(:hover,:focus-visible){opacity:1;outline:0;background:#f6e5eb;color:#913656}
  .page .photo:hover>.cell-remove{opacity:1}
  :is(.page-remove,.cell-remove,.cell-picker-close):active{transform:scale(.93)}
  @media(prefers-reduced-motion:reduce){button,summary,select{transition:none!important}}
@@ -9607,8 +9639,8 @@ const GalleryLayout=(()=>{
  }
  function makePicker(){
   picker=document.createElement('div');picker.id=prefix+'cell-grid-picker';picker.dataset.editorId='cell-grid-picker';picker.className='cell-grid-picker';picker.hidden=true;picker.setAttribute('role','dialog');picker.setAttribute('aria-label',DOC.title+' — Сетка изображений');
-  picker.innerHTML='<div class="cell-picker-heading"><strong>Сетка изображений</strong><button type="button" class="cell-picker-close" aria-label="Закрыть">×</button></div><label>Рядом с <select class="cell-picker-target" aria-label="Блок для вставки"></select></label><label>Расположение <select class="cell-picker-side" aria-label="Расположение новых ячеек"><option value="bottom">Снизу</option><option value="top">Сверху</option><option value="right">Справа</option><option value="left">Слева</option></select></label><output aria-live="polite">1 × 1</output><div class="cell-picker-grid" role="grid" aria-label="Число столбцов и строк" aria-rowcount="6" aria-colcount="6"></div>';
-  picker.querySelector('.cell-picker-heading strong').textContent=DOC.title+' — Сетка изображений';
+  picker.innerHTML='<div class="cell-picker-heading"><div><strong>Сетка изображений</strong><small></small></div><button type="button" class="cell-picker-close" aria-label="Закрыть">×</button></div><label>Рядом с <select class="cell-picker-target" aria-label="Блок для вставки"></select></label><label>Расположение <select class="cell-picker-side" aria-label="Расположение новых ячеек"><option value="bottom">Снизу</option><option value="top">Сверху</option><option value="right">Справа</option><option value="left">Слева</option></select></label><output aria-live="polite">1 × 1</output><div class="cell-picker-grid" role="grid" aria-label="Число столбцов и строк" aria-rowcount="6" aria-colcount="6"></div>';
+  picker.querySelector('.cell-picker-heading small').textContent=DOC.title;
   const area=picker.querySelector('.cell-picker-grid');
   for(let row=1;row<=6;row++){
    const line=document.createElement('div');line.setAttribute('role','row');
@@ -12615,6 +12647,8 @@ footer{flex:none;margin:17px 23px 18px;padding:10px;min-height:62px;gap:12px;bac
 /* Shared action buttons. Only the two three-action confirmations expand. */
 #foot .btn,#x{border:0;box-shadow:none;cursor:default;transition:background-color .16s,color .16s,transform .12s}
 #foot .btn{background:rgba(255,255,255,.74);color:#454151}
+#work.compact:has(#simple.report)+#foot .btn{padding:9px 17px}
+@media(max-width:710px){#work.compact:has(#simple.report)+#foot .btn{padding:8px 12px}}
 #foot .btn.primary{color:#52396c;background:#e1d5f0}
 #foot .btn:not(:disabled):hover{background:#fff;color:#4d3565}
 #foot .btn.primary:not(:disabled):hover{background:#d6c4e9;color:#402a57}
