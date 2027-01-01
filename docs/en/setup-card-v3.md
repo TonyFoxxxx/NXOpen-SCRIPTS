@@ -1,4 +1,4 @@
-# Setup_card_V3.06
+# Setup_card_V3.07
 
 [Русский](../setup-card-v3.md) | **English**
 
@@ -6,13 +6,13 @@
 
 ## Latest release
 
-**V3.06 · 2027-01-01**
+**V3.07 · 2027-01-02**
 
-The first of the four scripts you open displays **Быстрый запуск скриптов**. The **Оставить WebView2 работать в фоне** checkbox is initially checked. Select **Продолжить** to save your choice. Clear the checkbox first to release WebView2 when the script closes. Closing the prompt with × or Esc leaves the choice unsaved and shows the prompt again on the next launch.
+If you have not saved a preference, the first menu you open displays **Быстрый запуск скриптов**. The **Оставить WebView2 работать в фоне** checkbox is initially checked. Select **Продолжить** to save your choice. Clear the checkbox first to release WebView2 when the script closes. Closing the prompt with × or Esc leaves the choice unsaved and shows the prompt again on the next launch.
 
 When enabled, WebView2 uses some RAM until NX exits. The first menu can still take time to load. The scripts start WebView2 on demand. Windows and NX startup settings stay unchanged.
 
-To change your choice, use the sliders next to the close button in the main menu. Select **Применить** to save the change. The four scripts share a Windows user preference `HKCU\Software\NXOpen-Scripts\WebView2\KeepAlive`.
+To change your choice, use the sliders next to the close button in the main menu. Select **Применить** to save the change. All scripts that support fast startup share the Windows user preference `HKCU\Software\NXOpen-Scripts\WebView2\KeepAlive`.
 
 The card viewer runs in its own process with the same browser profile. Browser autosave for an open card remains independent of this checkbox.
 

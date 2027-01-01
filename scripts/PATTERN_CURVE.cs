@@ -1,5 +1,5 @@
 // PATTERN_CURVE — добавление кривых и создание массива границ CAM.
-// SCRIPT_VERSION: V1.16
+// SCRIPT_VERSION: V1.17
 // Рабочее имя: PATTERN_CURVE.cs. Siemens NX / Designcenter, Windows x64.
 
 using System;
@@ -20,7 +20,7 @@ using ToolSide = NXOpen.CAM.BoundarySet.ToolSideTypes;
 
 public class PATTERN_CURVE
 {
-    private const string SCRIPT_VERSION = "V1.16";
+    private const string SCRIPT_VERSION = "V1.17";
     internal static readonly string Title = "PATTERN_CURVE — " + SCRIPT_VERSION + " — " +
         Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
 
@@ -2121,13 +2121,13 @@ function showNotice(text,duration){
   const box=$('notice');box.textContent=text;box.classList.toggle('show',!!text);
   if(text)noticeTimer=setTimeout(()=>box.classList.remove('show'),duration);
 }
-// Shared by the four offline WebView2 menus. Saving requires a click, never the initial render.
+// Shared WebView2 preference. Saving requires a click, never the initial render.
 function backgroundOption(title, place, save) {
  const d=document.createElement('dialog');
  d.id='wv-dialog';d.setAttribute('aria-labelledby','wv-heading');d.setAttribute('aria-describedby','wv-note');
  const line='<label class=""wv-line""><input id=""wv-keep"" type=""checkbox"" checked><svg class=""wv-tick"" viewBox=""0 0 18 18"" aria-hidden=""true""><path d=""M4.4 9l3.1 3.1 6-6.3""/></svg><span><strong>Оставить WebView2 работать в фоне</strong><small>Для ускорения работы скрипта</small></span></label>';
  d.innerHTML='<div class=""wv-top""><span></span><button type=""button"" id=""wv-dismiss"" title=""Закрыть без сохранения"" aria-label=""Закрыть без сохранения""><svg viewBox=""0 0 24 24""><path d=""M6 6l12 12M6 18 18 6""/></svg></button></div>'+
- '<div class=""wv-body""><h2 id=""wv-heading"">Быстрый запуск скриптов</h2><p id=""wv-note"">Если оставить галочку, WebView2 останется в памяти до выхода из NX. Выбор общий для апдейтера, карты наладки V3, PATTERN_CURVE и DXF.</p>'+
+ '<div class=""wv-body""><h2 id=""wv-heading"">Быстрый запуск скриптов</h2><p id=""wv-note"">Если оставить галочку, WebView2 останется в оперативной памяти до выхода из NX. Настройка общая для всех скриптов, которые поддерживают быстрый запуск.</p>'+
  line+'<p id=""wv-alert"" role=""alert"" hidden></p><div class=""wv-actions""><button type=""button"" id=""wv-apply"">Продолжить</button></div></div>';
  d.querySelector('.wv-top span').textContent=title;
  document.body.append(d);
@@ -2171,7 +2171,7 @@ function backgroundOption(title, place, save) {
  d.addEventListener('click',e=>e.stopPropagation());
  if(place==='#appearance'){
   const section=document.createElement('div');section.id='wv-inline';
-  section.innerHTML=line.replace('wv-keep','wv-pref')+'<p>До выхода из NX. Общая настройка для апдейтера, карты V3, PATTERN_CURVE и DXF.</p>';
+  section.innerHTML=line.replace('wv-keep','wv-pref')+'<p>До выхода из NX. Настройка общая для всех скриптов с быстрым запуском.</p>';
   document.querySelector('#appearance .dialoginner').append(section);
   inline=section.querySelector('input');inline.onchange=e=>{e.stopPropagation();remember(inline.checked);};sync();
  }else{

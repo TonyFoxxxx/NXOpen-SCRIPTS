@@ -6,13 +6,13 @@ Script: [NX_Export_Current_View_To_DXF.cs](../../scripts/NX_Export_Current_View_
 
 ## Latest release
 
-**V1.23 · 2027-01-01**
+**V1.24 · 2027-01-02**
 
-The first of the four scripts you open displays **Быстрый запуск скриптов**. The **Оставить WebView2 работать в фоне** checkbox is initially checked. Select **Продолжить** to save your choice. Clear the checkbox first to release WebView2 when the script closes. Closing the prompt with × or Esc leaves the choice unsaved and shows the prompt again on the next launch.
+If you have not saved a preference, the first menu you open displays **Быстрый запуск скриптов**. The **Оставить WebView2 работать в фоне** checkbox is initially checked. Select **Продолжить** to save your choice. Clear the checkbox first to release WebView2 when the script closes. Closing the prompt with × or Esc leaves the choice unsaved and shows the prompt again on the next launch.
 
 When enabled, WebView2 uses some RAM until NX exits. The first menu can still take time to load. The scripts start WebView2 on demand. Windows and NX startup settings stay unchanged.
 
-To change your choice, use the sliders next to the close button in the main menu. Select **Применить** to save the change. The four scripts share a Windows user preference `HKCU\Software\NXOpen-Scripts\WebView2\KeepAlive`.
+To change your choice, use the sliders next to the close button in the main menu. Select **Применить** to save the change. All scripts that support fast startup share the Windows user preference `HKCU\Software\NXOpen-Scripts\WebView2\KeepAlive`.
 
 ### Previous release
 

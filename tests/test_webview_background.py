@@ -1,6 +1,7 @@
 """Exercise the shared choice without changing the user profile or starting NX."""
 from contextlib import nullcontext
 import importlib.util
+import json
 from pathlib import Path
 import sys
 import unittest
@@ -93,7 +94,7 @@ class TestWebViewPreference(unittest.TestCase):
     def test_standalone_journals_have_matching_settings_and_controller_ids(self):
         uptext=(ROOT/'scripts/NX_Update_Scripts.py').read_text(encoding='utf-8')
         blocks=[]
-        for file in ('PATTERN_CURVE.cs','NX_Export_Current_View_To_DXF.cs'):
+        for file in ('PATTERN_CURVE.cs','NX_Export_Current_View_To_DXF.cs','POSTPROCESSING_MENU.cs'):
             txt=(ROOT/'scripts'/file).read_text(encoding='utf-8')
             a=txt.index('        private static class WarmView')
             blocks.append(txt[a:txt.index('\n        }',a)])
@@ -101,17 +102,23 @@ class TestWebViewPreference(unittest.TestCase):
                          'b96d755e-0319-4e92-a296-23436f46a1fc','4d00c0d1-9434-4eb6-8078-8697a560334f'):
                 self.assertIn(text,blocks[-1])
                 self.assertIn(text,uptext)
-        self.assertEqual(blocks[0],blocks[1])
+        self.assertEqual(len(set(blocks)),1)
         self.assertEqual(up._WV_KEY,card._WV_KEY)
         self.assertEqual(up._WV_VALUE,card._WV_VALUE)
 
     def test_notice_uses_identical_controls_in_each_menu(self):
-        for html in (up.web_document().decode(),card.PANEL_HTML,*[
+        source=(ROOT/'scripts/POSTPROCESSING_MENU.cs').read_text(encoding='ascii')
+        start=source.index('\n',source.index('private const string Document ='))+1
+        end=source.index(';\n}',start)
+        post=''.join(json.loads(line) for line in source[start:end].split(' +\n'))
+        for html in (up.web_document().decode(),card.PANEL_HTML,post,*[
             (ROOT/'scripts'/f).read_text(encoding='utf-8-sig').replace('""','"')
             for f in ('NX_Export_Current_View_To_DXF.cs','PATTERN_CURVE.cs')]):
             self.assertIn('id="wv-keep" type="checkbox" checked',html)
             self.assertIn('Оставить WebView2 работать в фоне',html)
             self.assertIn('Для ускорения работы скрипта',html)
-            self.assertIn('до выхода из NX',html)
+            self.assertIn('в оперативной памяти до выхода из NX',html)
+            self.assertIn('Настройка общая для всех скриптов, которые поддерживают быстрый запуск.',html)
+            self.assertNotIn('PATTERN_CURVE и DXF',html)
             self.assertIn('Продолжить',html)
             self.assertIn('Закрыть без сохранения',html)

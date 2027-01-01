@@ -15,16 +15,16 @@
 | Файл | Версия | Назначение | Руководство |
 | --- | --- | --- | --- |
 | [NX_Setup_Prototype.py](scripts/NX_Setup_Prototype.py) | V2.73 | Карта наладки с видами, инструментами, операциями и временем по установам на первом листе. | [Все функции](docs/setup-card.md) |
-| [Setup_card.py](scripts/Setup_card.py) | V3.06 | Setup_card_V3.06 с меню WebView2, поиском, сводкой времени и оформлением SmartBook. | [Все функции](docs/setup-card-v3.md) |
+| [Setup_card.py](scripts/Setup_card.py) | V3.07 | Setup_card_V3.07 с меню WebView2, поиском, сводкой времени и оформлением SmartBook. | [Все функции](docs/setup-card-v3.md) |
 | [NX_Postprocess_To_Machine.cs](scripts/NX_Postprocess_To_Machine.cs) | V1.50 | Вывод управляющих программ и FANUC BIN в папку станка или на носитель. | [Все функции](docs/postprocess.md) |
-| [POSTPROCESSING_MENU.cs](scripts/POSTPROCESSING_MENU.cs) | V2.01 | Отдельное меню на WebView2 с фоновым подключением к папкам станков. | [Все функции](docs/postprocess.md) |
+| [POSTPROCESSING_MENU.cs](scripts/POSTPROCESSING_MENU.cs) | V2.02 | Отдельное меню на WebView2 с фоновым подключением к папкам станков. | [Все функции](docs/postprocess.md) |
 | [NX_Operation_Zmin.py](scripts/NX_Operation_Zmin.py) | V1.09 | Добавление минимального Z к именам операций, включая поддерживаемые циклы центрования и сквозного сверления. | [Все функции](docs/zmin.md) |
 | [NX_Rename_Operations_In_Selected_Folder.cs](scripts/NX_Rename_Operations_In_Selected_Folder.cs) | V1.04 | Переименование операций с нумерацией по порядку дерева CAM. | [Все функции](docs/rename-operations.md) |
 | [NX_Clean_Operation_Names.cs](scripts/NX_Clean_Operation_Names.cs) | V1.01 | Очистка COPY и INSTANCE со сквозной нумерацией по основному имени и сохранением Z каждой операции. | [Все функции](docs/clean-operation-names.md) |
 | [PlanarCHIK.cs](scripts/PlanarCHIK.cs) | V1.01 | Tool Position On для границ выбранных PLANAR_MILL и единый припуск Stock по запросу. | [Все функции](docs/planarchik.md) |
 | [NX_Planar_Add_Curves.cs](scripts/NX_Planar_Add_Curves.cs) | V1.12 | По одной границе на кривую в Part и/или Blank, ON/TANTO, плоскость со смещением и живая палитра подсветки. | [Все функции](docs/planar-add-curves.md) |
 | [NX_Spiral_Pocket.cs](scripts/NX_Spiral_Pocket.cs) | V1.15 | Спираль из сопряжённых дуг в круглых карманах с учётом Intol и Outtol. Тест для NX 2606. Нужна лицензия NX Open Author. | [Все функции](docs/spiral-pocket.md) |
-| [PATTERN_CURVE.cs](scripts/PATTERN_CURVE.cs) | V1.16 | Кривые и кромки в Part и Blank. Добавление, замена контуров из кривых, массив, сторона при TANTO и припуск Part. | [Все функции](docs/pattern-curve.md) |
+| [PATTERN_CURVE.cs](scripts/PATTERN_CURVE.cs) | V1.17 | Кривые и кромки в Part и Blank. Добавление, замена контуров из кривых, массив, сторона при TANTO и припуск Part. | [Все функции](docs/pattern-curve.md) |
 | [REST_BOUNDARY.cs](scripts/REST_BOUNDARY.cs) | V1.02 | Выбор и обводка остатка по IPW. Замкнутые кубические сплайны или цепочки отрезков с расширением наружу. | [Все функции](docs/rest-boundary.md) |
 | [NX_PlanarMill_Select_Curves.cs](scripts/NX_PlanarMill_Select_Curves.cs) | V1.25 | Оси гравировки и точки D/2 для выбранной или новой PLANAR_MILL. | [Все функции](docs/planar-mill-curves.md) |
 | [NX_Engraving_Operation_Diagnostic.cs](scripts/NX_Engraving_Operation_Diagnostic.cs) | V1.01 | Снимок параметров операции гравировки, отчёт и JSON для диагностики. | [Все функции](docs/engraving-operation-diagnostic.md) |
@@ -34,25 +34,25 @@
 | [NX_Delete_Empty_Tools.cs](scripts/NX_Delete_Empty_Tools.cs) | V1 | Удаление пустых CAM-инструментов без операций с предварительным списком и общей отменой. | [Все функции](docs/delete-empty-tools.md) |
 | [NX_ESKD_Format_GOST_A.cs](scripts/NX_ESKD_Format_GOST_A.cs) | V1.47 | Оформление рамки, основной надписи и аннотаций чертежа по ЕСКД. | [Все функции](docs/eskd.md) |
 | [NX_Export_Drawing_To_PDF.cs](scripts/NX_Export_Drawing_To_PDF.cs) | V1.13 | Экспорт текущего листа в PDF с настройкой толщин линий. | [Все функции](docs/export-pdf.md) |
-| [NX_Export_Current_View_To_DXF.cs](scripts/NX_Export_Current_View_To_DXF.cs) | V1.23 | Выбор грани на модели NX, цепочек кривых или текущего вида; экспорт DXF 1:1 выбранной редакции. | [Все функции](docs/export-dxf.md) |
+| [NX_Export_Current_View_To_DXF.cs](scripts/NX_Export_Current_View_To_DXF.cs) | V1.24 | Выбор грани на модели NX, цепочек кривых или текущего вида; экспорт DXF 1:1 выбранной редакции. | [Все функции](docs/export-dxf.md) |
 | [NX_Rename_Assemblies.cs](scripts/NX_Rename_Assemblies.cs) | V1.05 | Переименование файлов деталей и сборок с обновлением ссылок компонентов. | [Все функции](docs/rename-assemblies.md) |
 | [NX_Save_Project_And_Archive.py](scripts/NX_Save_Project_And_Archive.py) | V1 | Сохранение рабочего PRT и замена одного ZIP рядом с проектом без временных файлов. | [Все функции](docs/save-project-archive.md) |
 | [NX_Open_Project_Folder.cs](scripts/NX_Open_Project_Folder.cs) | V1.01 | Открытие папки текущего PRT в Проводнике. | [Все функции](docs/open-project-folder.md) |
 | [NX_Open_Setup_Cards_Folder.py](scripts/NX_Open_Setup_Cards_Folder.py) | V1.01 | Открытие папки карт наладки текущего проекта. | [Все функции](docs/open-setup-cards-folder.md) |
 | [NX_Mirror_Project.py](scripts/NX_Mirror_Project.py) | V1.30.10 | Тест CAM-копии; проверка исторических опор и прототип одного тела с обязательным откатом. Без компонентов и автосохранения. | [Все функции](docs/mirror-project.md) |
-| [NX_Update_Scripts.py](scripts/NX_Update_Scripts.py) | V1.27 | Установка и обновление выбранных скриптов из GitHub или папки. | [Все функции](docs/updater.md) |
+| [NX_Update_Scripts.py](scripts/NX_Update_Scripts.py) | V1.28 | Установка и обновление выбранных скриптов из GitHub или папки. | [Все функции](docs/updater.md) |
 
 По ссылке **«Все функции»** доступны возможности скрипта, порядок запуска, настройки, создаваемые файлы и ограничения. Изменения между версиями перечислены в [CHANGELOG.md](CHANGELOG.md).
 
-### Последнее обновление — Фоновый режим WebView2 · 01.01.2027
+### Последнее обновление — POSTPROCESSING_MENU V2.02 · 02.01.2027
 
-NX_Update_Scripts V1.27, Setup_card V3.06, PATTERN_CURVE V1.16, DXF V1.23
+[POSTPROCESSING_MENU](docs/postprocess.md) подключён к общему быстрому запуску WebView2. В окне проверки MCS видны количество операций по каждой привязке и строки, которые стоит проверить. То же предупреждение о быстром запуске показывают NX_Update_Scripts V1.28, Setup_card V3.07, PATTERN_CURVE V1.17 и DXF V1.24.
 
-При первом запуске любого из четырёх скриптов появится окно «Быстрый запуск скриптов». Галочка **«Оставить WebView2 работать в фоне»** уже стоит. Нажмите **«Продолжить»**, чтобы сохранить выбор. Если снять галочку перед подтверждением, скрипты будут освобождать WebView2 при закрытии. Крестик и Esc закрывают предупреждение без сохранения. При следующем запуске оно появится снова.
+Если вы ещё не выбрали режим, при запуске появится окно «Быстрый запуск скриптов». Галочка **«Оставить WebView2 работать в фоне»** уже стоит. Нажмите **«Продолжить»**, чтобы сохранить выбор. Если снять галочку перед подтверждением, скрипты будут освобождать WebView2 при закрытии. Крестик и Esc закрывают предупреждение без сохранения. При следующем запуске оно появится снова.
 
 При включённой настройке WebView2 занимает часть оперативной памяти до выхода из NX. Первое меню по-прежнему может загружаться дольше последующих. Скрипт запускает WebView2 по запросу. Настраивать автозапуск Windows или NX не требуется.
 
-Изменить общий выбор можно в настройках апдейтера или кнопкой с ползунками рядом с крестиком в других трёх меню.
+Изменить общий выбор можно в настройках апдейтера или кнопкой с ползунками рядом с крестиком в других меню с быстрым запуском.
 
 ### Также опубликовано — Апдейтер V1.26 · 01.01.2027
 

@@ -102,7 +102,7 @@ class TimeSummary(unittest.TestCase):
         entry['report']['operation_rows'] = [dict(kind='group', depth=1, seconds=28)]
         self.assertEqual(NEW.setup_time(entry), (None, False))
         self.assertEqual(CARD.SCRIPT_AUTHOR, NEW.SCRIPT_AUTHOR)
-        self.assertEqual(NEW.DISPLAY_NAME, 'Setup_card_V3.06')
+        self.assertEqual(NEW.DISPLAY_NAME, 'Setup_card_V3.07')
         self.assertIn('type="range" id="project_model_accuracy"', NEW.PANEL_HTML)
         self.assertIn('#foot .btn:focus-visible', NEW.PANEL_HTML)
         self.assertNotIn('text-decoration:underline', NEW.PANEL_HTML)

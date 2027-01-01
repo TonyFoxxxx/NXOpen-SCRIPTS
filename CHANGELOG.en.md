@@ -2,6 +2,12 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2027-01-02 — POSTPROCESSING_MENU V2.02
+
+- The menu now shares the WebView2 preference and reuses an idle controller on the same NX UI thread. Closing the menu stops machine discovery and releases project data and handlers. Use the sliders beside the close button to change the preference.
+- The MCS check groups operations by program, displays counts and highlights differences. If one MCS covers more than half of the resolved operations, the table initially shows exceptions. Unresolved entries stay visible. The Back button now highlights on hover.
+- NX_Update_Scripts V1.28, Setup_card V3.07, PATTERN_CURVE V1.17, DXF V1.24 use the same first-run text, which applies to all scripts that support fast startup. Existing choices remain valid.
+
 ## 2027-01-01 — WebView2 background setting
 
 NX_Update_Scripts V1.27, Setup_card V3.06, PATTERN_CURVE V1.16, DXF V1.23

@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-# Setup_card_V3.06 — Карта наладки (WebView2)
-# SCRIPT_VERSION: V3.06
+# Setup_card_V3.07 — Карта наладки (WebView2)
+# SCRIPT_VERSION: V3.07
 # Рабочее имя файла: Setup_card.py
-"""Setup_card_V3.06 — карта наладки с интерфейсом WebView2 и временем по установам.
+"""Setup_card_V3.07 — карта наладки с интерфейсом WebView2 и временем по установам.
 Открывает те же HTML и настройки, что обычная карта. По выбору пользователя окно WebView2 остаётся загруженным до выхода из NX.
 Стандартные окна NX используются только при недоступности WebView2 на старте.
 
@@ -121,7 +121,7 @@ import uuid
 import zlib
 
 
-SCRIPT_VERSION = "V3.06"
+SCRIPT_VERSION = "V3.07"
 SCRIPT_NAME = "Setup_card"
 SCRIPT_AUTHOR = bytes(value ^ ((0x5D + index * 11) & 0xFF)
                       for index, value in enumerate((63, 17, 83, 62, 221, 251, 241, 211, 234, 134, 164, 174, 153, 148, 215, 42, 89, 95, 10))).decode("utf-8")
@@ -13058,13 +13058,13 @@ function show(d){
  }
  initTree(d.rows);if(d.query){$('query').value=d.query;filter();}refresh(d);
 }
-// Shared by the four offline WebView2 menus. Saving requires a click, never the initial render.
+// Shared WebView2 preference. Saving requires a click, never the initial render.
 function backgroundOption(title, place, save) {
  const d=document.createElement('dialog');
  d.id='wv-dialog';d.setAttribute('aria-labelledby','wv-heading');d.setAttribute('aria-describedby','wv-note');
  const line='<label class="wv-line"><input id="wv-keep" type="checkbox" checked><svg class="wv-tick" viewBox="0 0 18 18" aria-hidden="true"><path d="M4.4 9l3.1 3.1 6-6.3"/></svg><span><strong>Оставить WebView2 работать в фоне</strong><small>Для ускорения работы скрипта</small></span></label>';
  d.innerHTML='<div class="wv-top"><span></span><button type="button" id="wv-dismiss" title="Закрыть без сохранения" aria-label="Закрыть без сохранения"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></svg></button></div>'+
- '<div class="wv-body"><h2 id="wv-heading">Быстрый запуск скриптов</h2><p id="wv-note">Если оставить галочку, WebView2 останется в памяти до выхода из NX. Выбор общий для апдейтера, карты наладки V3, PATTERN_CURVE и DXF.</p>'+
+ '<div class="wv-body"><h2 id="wv-heading">Быстрый запуск скриптов</h2><p id="wv-note">Если оставить галочку, WebView2 останется в оперативной памяти до выхода из NX. Настройка общая для всех скриптов, которые поддерживают быстрый запуск.</p>'+
  line+'<p id="wv-alert" role="alert" hidden></p><div class="wv-actions"><button type="button" id="wv-apply">Продолжить</button></div></div>';
  d.querySelector('.wv-top span').textContent=title;
  document.body.append(d);
@@ -13108,7 +13108,7 @@ function backgroundOption(title, place, save) {
  d.addEventListener('click',e=>e.stopPropagation());
  if(place==='#appearance'){
   const section=document.createElement('div');section.id='wv-inline';
-  section.innerHTML=line.replace('wv-keep','wv-pref')+'<p>До выхода из NX. Общая настройка для апдейтера, карты V3, PATTERN_CURVE и DXF.</p>';
+  section.innerHTML=line.replace('wv-keep','wv-pref')+'<p>До выхода из NX. Настройка общая для всех скриптов с быстрым запуском.</p>';
   document.querySelector('#appearance .dialoginner').append(section);
   inline=section.querySelector('input');inline.onchange=e=>{e.stopPropagation();remember(inline.checked);};sync();
  }else{

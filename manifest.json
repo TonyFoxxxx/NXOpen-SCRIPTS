@@ -20,13 +20,13 @@
     },
     {
       "id": "Setup_card",
-      "name": "Setup_card_V3.06",
+      "name": "Setup_card_V3.07",
       "file": "Setup_card.py",
-      "version": "V3.06",
+      "version": "V3.07",
       "path": "scripts/Setup_card.py",
-      "sha256": "cd940b28e4aede9df0cbbdbfe44b28a364b952cc01d10ec97ab63f0b67929d14",
+      "sha256": "80a18d828527bbe43ec875f966334ec4003a6669a2ff099e000d27d483c480ee",
       "description": "Карта наладки A4 с выбором установов и точности 3D-сетки. Общая настройка фоновой работы WebView2.",
-      "release_date": "2027-01-01"
+      "release_date": "2027-01-02"
     },
     {
       "id": "NX_Postprocess_To_Machine",
@@ -46,13 +46,13 @@
     },
     {
       "id": "POSTPROCESSING_MENU",
-      "name": "POSTPROCESSING_MENU_V2.01",
+      "name": "POSTPROCESSING_MENU_V2.02",
       "file": "POSTPROCESSING_MENU.cs",
-      "version": "V2.01",
+      "version": "V2.02",
       "path": "scripts/POSTPROCESSING_MENU.cs",
-      "sha256": "d3b769b8703c012996e8b74fe9e52543114a604c07c9520ffd20c79f193d31cb",
-      "description": "Меню постпроцессирования на WebView2. Поиск станков в фоне и повторное подключение при задержках сети. Можно установить рядом с V1.50.",
-      "release_date": "2027-01-01"
+      "sha256": "2ac5e176d9929e7fc9a51c13e4df79757564069752c72a92cb3edc90dfc8eb67",
+      "description": "Быстрый запуск WebView2, проверка MCS по операциям и фоновое подключение к папкам станков. Устанавливается рядом с V1.50.",
+      "release_date": "2027-01-02"
     },
     {
       "id": "NX_Operation_Zmin",
@@ -118,11 +118,11 @@
       "id": "PATTERN_CURVE",
       "name": "PATTERN_CURVE",
       "file": "PATTERN_CURVE.cs",
-      "version": "V1.16",
+      "version": "V1.17",
       "path": "scripts/PATTERN_CURVE.cs",
-      "sha256": "30d7f11c63062fbc872bc7d0162b7d6ec41775d1debba30f0eca01d08e5054c1",
+      "sha256": "cb3ef6941148f77350511db92b7fd14d7da6f6a7d025203cb7d81e4e03de97d0",
       "description": "Кривые и кромки в Part и Blank, массив, сторона TANTO и припуск. Общая настройка фоновой работы WebView2.",
-      "release_date": "2027-01-01"
+      "release_date": "2027-01-02"
     },
     {
       "id": "REST_BOUNDARY",
@@ -238,11 +238,11 @@
       "id": "NX_Export_Current_View_To_DXF",
       "name": "Экспорт текущего вида DXF",
       "file": "NX_Export_Current_View_To_DXF.cs",
-      "version": "V1.23",
+      "version": "V1.24",
       "path": "scripts/NX_Export_Current_View_To_DXF.cs",
-      "sha256": "6c4f338360e005775ca7d2e6cf0dbedd0ad59e1b61e18aa2a54e1e5fb2bcf4b3",
+      "sha256": "85b62198bb31837cd516f7938b910cb7214135247148149727b4290d4fba0d60",
       "description": "Внешний контур или все рёбра грани, кривые и проекция вида. Общая настройка фоновой работы WebView2.",
-      "release_date": "2027-01-01"
+      "release_date": "2027-01-02"
     },
     {
       "id": "NX_Rename_Assemblies",
@@ -299,9 +299,9 @@
       "id": "NX_Update_Scripts",
       "name": "Апдейтер скриптов",
       "file": "NX_Update_Scripts.py",
-      "version": "V1.27",
+      "version": "V1.28",
       "path": "scripts/NX_Update_Scripts.py",
-      "sha256": "cf4957f3645109fbefa3ce2ff33494f76fd6c3af58b35735e9f90ceaed7ae636",
+      "sha256": "d3383275db59e2afb8d5dac6d8c2b7e7e8ea20015d071f6f47d2b1a98fef633e",
       "description": "Установка и обновление выбранных скриптов. Общая настройка фоновой работы WebView2.",
       "config": {
         "path": "config/NX_Update_Scripts.example.ini",
@@ -309,7 +309,7 @@
         "location": "script",
         "sha256": "b60c5de3bbeaca2edfc5c6ea632883f4d5ed148c7c86a67169ffdb1e68de04b5"
       },
-      "release_date": "2027-01-01"
+      "release_date": "2027-01-02"
     }
   ]
 }

@@ -1,6 +1,6 @@
-// NX_Postprocess_To_Machine_V2.01.cs
-// SCRIPT_VERSION: V2.01
-// WebView2 menu in memory, shared NX profile and native frame; asynchronous machine discovery and per-source offline display.
+// NX_Postprocess_To_Machine_V2.02.cs
+// SCRIPT_VERSION: V2.02
+// Shared WebView2 controller, MCS comparison by NX identity and cancellable folder discovery.
 // Optional numbering, tool descriptions and operation Zmin.
 // Cycle Zmin uses verified local FBM depths; actual CL rotary axes are preserved.
 // Modal-aware work-offset repeats; per-post retract profiles and copyable errors.
@@ -55,7 +55,6 @@
 // A post that emits extra NC sidecars is stopped before publishing.
 // Last manual folder and project-copy checkbox are saved per Windows user.
 // No direct WinForms/Drawing/Crypto references; supports NX's .NET 10 compiler.
-// Native NX execution and SMB access cannot be exercised in this environment.
 
 using System;
 using System.Collections.Generic;
@@ -121,7 +120,7 @@ public class NX_Postprocess_To_Machine
             text += saved.Length > 0 ? "\u000A\u000A\u0423\u0436\u0435 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u043E (\u043A\u043E\u043F\u0438\u0438 \u043E\u0441\u0442\u0430\u0432\u043B\u0435\u043D\u044B):\u000A" + saved : "\u000A\u000A\u0412 \u043A\u043E\u043D\u0435\u0447\u043D\u044B\u0435 \u043F\u0430\u043F\u043A\u0438 \u0432\u044B\u0432\u043E\u0434\u0430 \u043D\u0438\u0447\u0435\u0433\u043E \u043D\u0435 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u043E.";
             RuntimeForms.ReportFailure(owner, text, ScriptInfo.WindowTitle("\u041E\u0448\u0438\u0431\u043A\u0430"), ex);
         }
-        finally { try { RuntimeForms.ReleaseOwner(owner); } catch { } }
+        finally { session=null; try { RuntimeForms.ReleaseOwner(owner); } catch { } }
     }
 
     // The complete output phase owns its temporary directory and always removes it.
@@ -330,56 +329,47 @@ internal sealed class ProgramMcsInspection
 {
     internal readonly List<ProgramMcsIssue> Issues = new List<ProgramMcsIssue>();
     internal bool Passed { get { return Issues.Count == 0; } }
-    internal string Message
+    // One block per affected output program. The key is local to the block:
+    // two NX objects can share a name, and display names can include separators.
+    internal string[] ReportFields()
     {
-        get
-        {
-            bool mixed = false;
-            foreach (ProgramMcsIssue issue in Issues) if (issue.Mixed) mixed = true;
-            if (Issues.Count == 1 && mixed)
-                return "\u0412 \u043F\u0430\u043F\u043A\u0435 \u00AB" + Issues[0].Folder + "\u00BB \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0438 \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u0443\u044E\u0442 \u0440\u0430\u0437\u043D\u044B\u0435 MCS.";
-            return mixed ? "\u0412 \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u044B\u0445 \u043F\u0440\u043E\u0433\u0440\u0430\u043C\u043C\u043D\u044B\u0445 \u043F\u0430\u043F\u043A\u0430\u0445 \u043E\u0431\u043D\u0430\u0440\u0443\u0436\u0435\u043D\u044B \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0438 \u0441 \u0440\u0430\u0437\u043D\u044B\u043C\u0438 MCS." :
-                "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u043F\u0440\u0435\u0434\u0435\u043B\u0438\u0442\u044C MCS \u043D\u0435\u043A\u043E\u0442\u043E\u0440\u044B\u0445 \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u044B\u0445 \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u0439.";
-        }
-    }
-    internal string Details()
-    {
-        List<string> sections = new List<string>();
+        List<string> fields = new List<string>();
         foreach (ProgramMcsIssue issue in Issues)
         {
-            StringBuilder text = new StringBuilder();
-            text.Append("\u041F\u0430\u043F\u043A\u0430: ").Append(issue.Folder).Append("\r\n");
-            if (issue.Mixed) text.Append("\u0420\u0430\u0437\u043D\u044B\u0435 MCS \u0432\u043D\u0443\u0442\u0440\u0438 \u043E\u0434\u043D\u043E\u0439 \u0423\u041F.\r\n");
-            text.Append("\u041E\u043F\u0435\u0440\u0430\u0446\u0438\u044F \u2192 MCS\r\n");
-            Dictionary<string, Tag> names = new Dictionary<string, Tag>(StringComparer.Ordinal);
-            bool duplicateName = false;
+            fields.Add(issue.Program);
+            fields.Add(issue.Folder);
+            fields.Add(issue.ReadError ?? "");
+            fields.Add(issue.Assignments.Count.ToString(CultureInfo.InvariantCulture));
+            Dictionary<Tag, int> keys = new Dictionary<Tag, int>();
             foreach (ProgramMcsAssignment assignment in issue.Assignments)
             {
-                text.Append(assignment.OperationName).Append(" \u2192 ");
-                if (assignment.Error != null)
-                    text.Append("\u043D\u0435 \u043E\u043F\u0440\u0435\u0434\u0435\u043B\u0435\u043D\u0430: ").Append(assignment.Error);
-                else
+                string key = "";
+                if (assignment.Error == null)
                 {
-                    text.Append(assignment.McsName);
-                    Tag previous;
-                    if (names.TryGetValue(assignment.McsName, out previous) && previous != assignment.McsTag)
-                        duplicateName = true;
-                    names[assignment.McsName] = assignment.McsTag;
+                    int index;
+                    if (!keys.TryGetValue(assignment.McsTag, out index))
+                    {
+                        index = keys.Count + 1;
+                        keys.Add(assignment.McsTag, index);
+                    }
+                    key = index.ToString(CultureInfo.InvariantCulture);
                 }
-                text.Append("\r\n");
+                fields.Add(assignment.OperationName);
+                fields.Add(key);
+                fields.Add(assignment.McsName ?? "");
+                fields.Add(assignment.Error ?? "");
             }
-            if (duplicateName) text.Append("\u0412\u043D\u0438\u043C\u0430\u043D\u0438\u0435: \u0440\u0430\u0437\u043D\u044B\u0435 \u043E\u0431\u044A\u0435\u043A\u0442\u044B MCS \u0438\u043C\u0435\u044E\u0442 \u043E\u0434\u0438\u043D\u0430\u043A\u043E\u0432\u043E\u0435 \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435.\r\n");
-            if (issue.ReadError != null) text.Append("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0442\u044C \u0441\u043E\u0441\u0442\u0430\u0432 \u043F\u0430\u043F\u043A\u0438: ").Append(issue.ReadError).Append("\r\n");
-            sections.Add(text.ToString().TrimEnd(new char[] { '\r', '\n' }));
         }
-        return String.Join("\r\n\r\n", sections.ToArray());
+        return fields.ToArray();
     }
+
     internal static ProgramMcsInspection Inspect(List<ProgramJob> jobs)
     {
         ProgramMcsInspection result = new ProgramMcsInspection();
         foreach (ProgramJob job in jobs)
         {
             ProgramMcsIssue issue = new ProgramMcsIssue();
+            issue.Program = Display(String.IsNullOrEmpty(job.OutputName) ? job.Group.Name : job.OutputName);
             issue.Folder = Display(String.IsNullOrEmpty(job.GroupPath) ? job.Group.Name : job.GroupPath);
             List<NXOpen.CAM.Operation> operations = new List<NXOpen.CAM.Operation>();
             HashSet<Tag> groups = new HashSet<Tag>(), seenOperations = new HashSet<Tag>();
@@ -444,7 +434,7 @@ internal sealed class ProgramMcsInspection
 
 internal sealed class ProgramMcsIssue
 {
-    internal string Folder, ReadError;
+    internal string Program, Folder, ReadError;
     internal bool Mixed;
     internal readonly List<ProgramMcsAssignment> Assignments = new List<ProgramMcsAssignment>();
 }
@@ -1289,6 +1279,11 @@ internal static class ToolDescriptionUpdate
 
     internal static string Run(Session currentSession, Part part, bool includeToolNumbers)
     {
+        try { return ApplyAll(currentSession, part, includeToolNumbers); }
+        finally { setup=null;uf=null;session=null; }
+    }
+    private static string ApplyAll(Session currentSession, Part part, bool includeToolNumbers)
+    {
         session = currentSession; uf = UFSession.GetUFSession(); setup = part.CAMSetup;
         bool fatal = false;
         int changed = 0;
@@ -1897,6 +1892,136 @@ public sealed class PostWebPanel
     private const int wantedW=1080,wantedH=724;
     private Rect dragStart;
     private int nextPoll;
+    private bool parked,filtered,resumed,replaceHost,replacedHost;
+    private int invalidHostAt;
+
+        private static class WarmView
+        {
+            private static readonly IntPtr User=(IntPtr)unchecked((int)0x80000001);
+            private const string Pref=@"Software\NXOpen-Scripts\WebView2";
+            private const string Name="KeepAlive";
+            internal static int Choice(){
+                uint value=0,bytes=4,type;
+                return RegGetValueW(User,Pref,Name,16,out type,ref value,ref bytes)==0&&type==4&&bytes==4&&value<=1?(int)value:-1;
+            }
+            internal static bool Choose(string choice){
+                if(choice!="0"&&choice!="1")return false;
+                uint value=choice=="1"?1u:0u;
+                if(RegSetKeyValueW(User,Pref,Name,4,ref value,4)!=0||Choice()!=value)return false;
+                if(value==0)RetireCard();
+                return true;
+            }
+            private static void RetireCard(){
+                IntPtr ev=OpenEventW(2,false,@"Local\NXOpenScripts.WV2.DropCard."+GetCurrentProcessId());
+                if(ev!=IntPtr.Zero){try{SetEvent(ev);}finally{CloseHandle(ev);}}
+            }
+            private static Guid cls=new Guid("00000323-0000-0000-c000-000000000046");
+            private static Guid tableId=new Guid("00000146-0000-0000-c000-000000000046");
+            private static Guid envId=new Guid("b96d755e-0319-4e92-a296-23436f46a1fc");
+            private static Guid ctrlId=new Guid("4d00c0d1-9434-4eb6-8078-8697a560334f");
+            private static string Key {get{return "NX_SCRIPTS_WV2_1_"+GetCurrentProcessId()+"_"+GetCurrentThreadId();}}
+            [UnmanagedFunctionPointer(CallingConvention.StdCall)]private delegate int Register(IntPtr t,IntPtr obj,ref Guid iid,out uint id);
+            [UnmanagedFunctionPointer(CallingConvention.StdCall)]private delegate int Revoke(IntPtr t,uint id);
+            [UnmanagedFunctionPointer(CallingConvention.StdCall)]private delegate int Retrieve(IntPtr t,uint id,ref Guid iid,out IntPtr obj);
+            private static bool OnThread(IntPtr hwnd){
+                uint pid;
+                return hwnd!=IntPtr.Zero&&GetWindowThreadProcessId(hwnd,out pid)==GetCurrentThreadId()&&pid==GetCurrentProcessId();
+            }
+            private static void Finish(IntPtr table,uint first,uint second){
+                if(table==IntPtr.Zero)return;
+                if(second!=0)Method<Revoke>(table,4)(table,second);
+                if(first!=0)Method<Revoke>(table,4)(table,first);
+                Marshal.Release(table);
+            }
+            private static void Drop(IntPtr host){RemovePropW(host,Key);DestroyWindow(host);}
+            private static void Memory(IntPtr view,int level){
+                Guid iid=new Guid("6921f954-79b0-437f-a997-c85811897c68");IntPtr v19;
+                if(Method<Query>(view,0)(view,ref iid,out v19)<0)return;
+                try{Method<IntOp>(v19,120)(v19,level);}finally{Marshal.Release(v19);}
+            }
+            internal static bool Park(IntPtr owner,IntPtr env,IntPtr ctrl,IntPtr view){
+                if(!OnThread(owner)||Choice()!=1||env==IntPtr.Zero||ctrl==IntPtr.Zero||view==IntPtr.Zero)return false;
+                if(GetEnvironmentVariableW(Key,null,0)!=0)return false;
+                IntPtr host=CreateWindowExW(0x08000080,"STATIC","",0x80000000u,0,0,1,1,owner,
+                    IntPtr.Zero,GetModuleHandleW(null),IntPtr.Zero);
+                if(host==IntPtr.Zero)return false;
+                IntPtr table=IntPtr.Zero;
+                uint first=0,second=0;bool parked=false;
+                try{
+                    if(Method<IntOp>(ctrl,4)(ctrl,0)<0||Method<PutPtr>(ctrl,22)(ctrl,host)<0||
+                       Method<StringOp>(view,5)(view,"about:blank")<0)return false;
+                    Memory(view,1);
+                    if(CoCreateInstance(ref cls,IntPtr.Zero,1,ref tableId,out table)<0)return false;
+                    if(Method<Register>(table,3)(table,env,ref envId,out first)<0||
+                       Method<Register>(table,3)(table,ctrl,ref ctrlId,out second)<0||
+                       !SetPropW(host,Key,new IntPtr((long)second)))return false;
+                    parked=SetEnvironmentVariableW(Key,host.ToInt64()+":"+first+":"+second);
+                    if(parked)RetireCard();
+                    return parked;
+                }finally{
+                    Finish(table,parked?0:first,parked?0:second);
+                    if(!parked)Drop(host);
+                }
+            }
+            internal static bool Read(out IntPtr host,out uint first,out uint second){
+                host=IntPtr.Zero;first=second=0;
+                StringBuilder buf=new StringBuilder(100);
+                uint n=GetEnvironmentVariableW(Key,buf,100);
+                if(n==0||n>=100)return false;
+                string[] parts=buf.ToString().Split(':');uint id;
+                if(parts.Length!=3||!UInt32.TryParse(parts[0],out id)||!UInt32.TryParse(parts[1],out first)||
+                   !UInt32.TryParse(parts[2],out second)||id==0||first==0||second==0)return false;
+                host=new IntPtr((long)id);
+                return OnThread(host)&&GetPropW(host,Key).ToInt64()==second;
+            }
+            internal static bool Take(IntPtr parent,out IntPtr env,out IntPtr ctrl,out IntPtr view){
+                env=ctrl=view=IntPtr.Zero;
+                IntPtr host,table=IntPtr.Zero,previous;uint first,second;
+                if(!Read(out host,out first,out second)||!SetEnvironmentVariableW(Key,null))return false;
+                bool restored=false;
+                try{
+                    if(Choice()!=1||!OnThread(parent)){
+                        if(CoCreateInstance(ref cls,IntPtr.Zero,1,ref tableId,out table)>=0)
+                            Method<Retrieve>(table,5)(table,second,ref ctrlId,out ctrl);
+                        return false;
+                    }
+                    if(CoCreateInstance(ref cls,IntPtr.Zero,1,ref tableId,out table)<0||
+                       Method<Retrieve>(table,5)(table,first,ref envId,out env)<0||
+                       Method<Retrieve>(table,5)(table,second,ref ctrlId,out ctrl)<0||
+                       Method<GetPtr>(ctrl,21)(ctrl,out previous)<0||previous!=host||
+                       Method<PutPtr>(ctrl,22)(ctrl,parent)<0||Method<NoArgs>(ctrl,23)(ctrl)<0||
+                       Method<GetPtr>(ctrl,25)(ctrl,out view)<0||view==IntPtr.Zero)return false;
+                    Memory(view,0);
+                    restored=true;
+                    return true;
+                }finally{
+                    if(!restored){
+                        if(ctrl!=IntPtr.Zero){Method<NoArgs>(ctrl,24)(ctrl);Marshal.Release(ctrl);}
+                        if(view!=IntPtr.Zero)Marshal.Release(view);
+                        if(env!=IntPtr.Zero)Marshal.Release(env);
+                        env=ctrl=view=IntPtr.Zero;
+                    }
+                    Finish(table,first,second);
+                    Drop(host);
+                    CoUninitialize(); // The caller has its own initialization on this same STA.
+                }
+            }
+            [DllImport("advapi32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern int RegGetValueW(IntPtr key,string sub,string value,uint flags,out uint type,ref uint data,ref uint size);
+            [DllImport("advapi32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern int RegSetKeyValueW(IntPtr key,string sub,string value,uint type,ref uint data,uint size);
+            [DllImport("ole32.dll",ExactSpelling=true)]private static extern int CoCreateInstance(ref Guid cls,IntPtr outer,uint flags,ref Guid iid,out IntPtr result);
+            [DllImport("kernel32.dll",ExactSpelling=true)]private static extern uint GetCurrentProcessId();
+            [DllImport("kernel32.dll",ExactSpelling=true)]private static extern uint GetCurrentThreadId();
+            [DllImport("user32.dll",ExactSpelling=true)]private static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
+            [DllImport("kernel32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern uint GetEnvironmentVariableW(string name,StringBuilder buf,uint size);
+            [DllImport("kernel32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern bool SetEnvironmentVariableW(string name,string value);
+            [DllImport("kernel32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern IntPtr OpenEventW(uint access,bool inherit,string name);
+            [DllImport("kernel32.dll",ExactSpelling=true)]private static extern bool SetEvent(IntPtr ev);
+            [DllImport("kernel32.dll",ExactSpelling=true)]private static extern bool CloseHandle(IntPtr h);
+            [DllImport("user32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern bool SetPropW(IntPtr h,string key,IntPtr value);
+            [DllImport("user32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern IntPtr GetPropW(IntPtr h,string key);
+            [DllImport("user32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern IntPtr RemovePropW(IntPtr h,string key);
+        }
+
 
     internal bool Run(object owner)
     {
@@ -1911,8 +2036,24 @@ public sealed class PostWebPanel
                 if(SetTimer(window,(UIntPtr)23,75,IntPtr.Zero)==UIntPtr.Zero)
                     throw new InvalidOperationException("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u044C \u0442\u0430\u0439\u043C\u0435\u0440 \u043E\u043A\u043D\u0430.");
                 Start();
-                while(!done && !closing && problem==null)
+                while(!done && !closing)
                 {
+                    if(replaceHost && unchecked(Environment.TickCount-invalidHostAt)>=250 && problem==null)
+                    {
+                        replaceHost=false;replacedHost=true;
+                        ReleaseBrowser(false);controllerRequested=false;resumed=false;
+                        if(container!=IntPtr.Zero && IsWindow(container))DestroyWindow(container);
+                        container=IntPtr.Zero;Start();continue;
+                    }
+                    // A stale controller may fail asynchronously. Retry cold only
+                    // before any project data has reached this document.
+                    if(problem!=null || (resumed&&!ready&&unchecked(Environment.TickCount-started)>6000))
+                    {
+                        if(!resumed || ready)break;
+                        resumed=false;ReleaseBrowser(false);controllerRequested=false;
+                        requests.Clear();problem=null;started=Environment.TickCount;
+                        StartCold();continue;
+                    }
                     if(!ready && unchecked(Environment.TickCount-started)>45000)
                         throw new TimeoutException("WebView2 \u043D\u0435 \u0437\u0430\u043F\u0443\u0441\u0442\u0438\u043B\u0441\u044F \u0437\u0430 45 \u0441\u0435\u043A\u0443\u043D\u0434. \u042D\u0442\u0430\u043F: "+stage);
                     if(stalledAt!=0&&unchecked(Environment.TickCount-stalledAt)>15000)throw new TimeoutException("\u041E\u043A\u043D\u043E WebView2 \u043D\u0435 \u043E\u0442\u0432\u0435\u0447\u0430\u0435\u0442.");
@@ -1954,10 +2095,12 @@ public sealed class PostWebPanel
                 }
                 finally
                 {
+                    if(callbacks!=null)callbacks.Detach();
+                    ForgetMenu();
                     frame.Dispose();
                     if(window!=IntPtr.Zero&&IsWindow(window))DestroyWindow(window);
                     GC.KeepAlive(handler);GC.KeepAlive(callbacks);
-                    if(comStarted){comStarted=false;CoUninitialize();}
+                    if(comStarted){comStarted=false;if(!parked)CoUninitialize();}
                 }
             }
         }
@@ -2146,6 +2289,14 @@ public sealed class PostWebPanel
             stage="\u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0430 WebView2 Runtime";Rect r;GetClientRect(window,out r);
             container=CreateWindowExW(0,"STATIC","",0x56000000u,0,0,r.W,r.H,window,IntPtr.Zero,GetModuleHandleW(null),IntPtr.Zero);
             if(container==IntPtr.Zero)throw new InvalidOperationException("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0442\u043A\u0440\u044B\u0442\u044C \u0434\u043E\u0447\u0435\u0440\u043D\u0435\u0435 \u043E\u043A\u043D\u043E WebView2.");
+            if(WarmView.Take(container,out environment,out controller,out web)){
+                controllerRequested=true;resumed=true;
+                try{BindDocument(controller);return;}
+                catch(Exception){ReleaseBrowser(false);controllerRequested=false;resumed=false;}
+            }
+            StartCold();
+        }
+        private void StartCold(){
             string folder=IOPath.Combine(SharedRoot(),"NXOpen-Scripts","DXF","WebView2");
             IntPtr cb=Marshal.GetComInterfaceForObject(callbacks,typeof(IEnvDone));
             try{Check(Loader.Create(null,folder,IntPtr.Zero,cb));}finally{Marshal.Release(cb);}
@@ -2164,14 +2315,25 @@ public sealed class PostWebPanel
         private void GotController(int hr,IntPtr c)
         {
             if(closing||problem!=null){if(hr>=0&&c!=IntPtr.Zero)Method<NoArgs>(c,24)(c);return;}
+            // A rapid close/reopen can race the prior browser teardown.
+            // Leave the COM callback before replacing the child HWND once.
+            if(hr==unchecked((int)0x80070578) && !replacedHost && !ready)
+            {
+                replaceHost=true;invalidHostAt=Environment.TickCount;
+                PostMessageW(window,Wake,IntPtr.Zero,IntPtr.Zero);return;
+            }
             if(hr<0)throw new InvalidOperationException("\u041A\u043E\u043D\u0442\u0440\u043E\u043B\u043B\u0435\u0440 WebView2 \u043D\u0435 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u043B\u0441\u044F \u043A \u043E\u043A\u043D\u0443 NX (0x"+hr.ToString("X8")+").",Marshal.GetExceptionForHR(hr));
             if(c==IntPtr.Zero)throw new InvalidOperationException("WebView2 \u043D\u0435 \u0441\u043E\u0437\u0434\u0430\u043B \u043A\u043E\u043D\u0442\u0440\u043E\u043B\u043B\u0435\u0440.");Marshal.AddRef(c);controller=c;
+            Check(Method<GetPtr>(c,25)(c,out web));
+            BindDocument(c);
+        }
+        private void BindDocument(IntPtr c){
             // Match the HTML canvas even while Chromium composites the first frame (A,R,G,B in memory).
             Guid iid=new Guid("c979903e-d4ca-4228-92eb-47ee3fa96eab");IntPtr c2;
             if(Method<Query>(c,0)(c,ref iid,out c2)>=0){try{Method<IntOp>(c2,27)(c2,unchecked((int)0xfbf7f8ff));}finally{Marshal.Release(c2);}}
-            Check(Method<GetPtr>(c,25)(c,out web));IntPtr settings;Check(Method<GetPtr>(web,3)(web,out settings));
+            IntPtr settings;Check(Method<GetPtr>(web,3)(web,out settings));
             try{foreach(int i in new[]{8,10,12,14,16,18,20})Check(Method<IntOp>(settings,i)(settings,0));}finally{Marshal.Release(settings);}
-            stage="\u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0430 HTML \u0438\u0437 \u043F\u0430\u043C\u044F\u0442\u0438";Attach(55,typeof(IResource));Check(Method<Filter>(web,57)(web,"*",0));
+            stage="\u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0430 HTML \u0438\u0437 \u043F\u0430\u043C\u044F\u0442\u0438";Attach(55,typeof(IResource));Check(Method<Filter>(web,57)(web,"*",0));filtered=true;
             Attach(7,typeof(INav));Attach(44,typeof(INewWindow));Attach(25,typeof(IProcess));Attach(34,typeof(IMessage));
             SizeWeb();Check(Method<IntOp>(c,4)(c,1));Check(Method<StringOp>(web,5)(web,LocalPage));
         }
@@ -2194,10 +2356,20 @@ public sealed class PostWebPanel
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]private delegate int MakeResponse(IntPtr env,IntPtr stream,int status,[MarshalAs(UnmanagedType.LPWStr)]string reason,[MarshalAs(UnmanagedType.LPWStr)]string headers,out IntPtr response);
         private struct Hook{internal int remove;internal long token;}
         private void Attach(int slot,Type type){IntPtr cb=Marshal.GetComInterfaceForObject(callbacks,type);try{long t;Check(Method<Subscribe>(web,slot)(web,cb,out t));hooks.Add(new Hook{remove=slot+1,token=t});}finally{Marshal.Release(cb);}}
-        private void Shutdown()
+        private void Shutdown(){ReleaseBrowser(done&&ready&&problem==null);}
+        private void ReleaseBrowser(bool allowIdle)
         {
-            if(web!=IntPtr.Zero){foreach(Hook h in hooks)Method<Unsubscribe>(web,h.remove)(web,h.token);hooks.Clear();}
-            if(controller!=IntPtr.Zero)Method<NoArgs>(controller,24)(controller);
+            bool clean=true;
+            if(web!=IntPtr.Zero){
+                foreach(Hook h in hooks)if(Method<Unsubscribe>(web,h.remove)(web,h.token)<0)clean=false;
+                hooks.Clear();
+                if(filtered){filtered=false;if(Method<Filter>(web,58)(web,"*",0)<0)clean=false;}
+            }
+            if(allowIdle&&clean){
+                try{parked=WarmView.Park(ownerWindow,environment,controller,web);}
+                catch(Exception){parked=false;}
+            }
+            if(!parked&&controller!=IntPtr.Zero)Method<NoArgs>(controller,24)(controller);
             if(web!=IntPtr.Zero){Marshal.Release(web);web=IntPtr.Zero;}if(controller!=IntPtr.Zero){Marshal.Release(controller);controller=IntPtr.Zero;}if(environment!=IntPtr.Zero){Marshal.Release(environment);environment=IntPtr.Zero;}
         }
         private static void Check(int h){if(h<0)Marshal.ThrowExceptionForHR(h);}
@@ -2523,15 +2695,22 @@ public sealed class PostWebPanel
     [ComVisible(true), ClassInterface(ClassInterfaceType.None)]
     public sealed class WebCallbacks : IEnvDone,ICtrlDone,INav,INewWindow,IProcess,IMessage,IResource
     {
-        readonly Action<int,IntPtr> env;
-        readonly Action<int,IntPtr> ctrl;
-        readonly Action<IntPtr> nav;
-        readonly Action<IntPtr> popup;
-        readonly Action<IntPtr> process;
-        readonly Action<IntPtr> message;
-        readonly Action<IntPtr> resource;
-        readonly Action<Exception> fail;
+        Action<int,IntPtr> env;
+        Action<int,IntPtr> ctrl;
+        Action<IntPtr> nav;
+        Action<IntPtr> popup;
+        Action<IntPtr> process;
+        Action<IntPtr> message;
+        Action<IntPtr> resource;
+        Action<Exception> fail;
         internal WebCallbacks(Action<int,IntPtr> env,Action<int,IntPtr> ctrl,Action<IntPtr> nav,Action<IntPtr> popup,Action<IntPtr> process,Action<IntPtr> message,Action<IntPtr> resource,Action<Exception> fail){this.env=env;this.ctrl=ctrl;this.nav=nav;this.popup=popup;this.process=process;this.message=message;this.resource=resource;this.fail=fail;}
+        internal void Detach()
+        {
+            env=delegate(int hr,IntPtr data){};
+            ctrl=delegate(int hr,IntPtr data){if(hr>=0&&data!=IntPtr.Zero)Method<NoArgs>(data,24)(data);};
+            nav=popup=process=message=resource=delegate(IntPtr data){};
+            fail=delegate(Exception ignored){};
+        }
         int IEnvDone.Invoke(int hr,IntPtr data){try{env(hr,data);}catch(Exception e){fail(e);}return 0;}
         int ICtrlDone.Invoke(int hr,IntPtr data){try{ctrl(hr,data);}catch(Exception e){fail(e);}return 0;}
         int INav.Invoke(IntPtr sender,IntPtr data){try{nav(data);}catch(Exception e){fail(e);}return 0;}
@@ -2543,12 +2722,12 @@ public sealed class PostWebPanel
 
         private enum Page { Programs, Diameter, Mcs, Catalog, Output }
     private Page page;
-    private readonly CamSetup setup;
-    private readonly NCGroup root;
-    private readonly OperationSelectionSnapshot selection;
+    private CamSetup setup;
+    private NCGroup root;
+    private OperationSelectionSnapshot selection;
     private readonly List<ProgramFolderEntry> folders;
     private readonly string configPath;
-    private readonly Func<string,string> nxEnv;
+    private Func<string,string> nxEnv;
     private RouterConfig config;
     private RouterPreferences preferences;
     private List<PostDefinition> catalog;
@@ -2559,7 +2738,7 @@ public sealed class PostWebPanel
     private readonly IExternalDriveProbe driveProbe=new WindowsExternalDriveProbe();
     private PostIniDocument editor;
     private bool editRoots;
-    internal readonly string ProjectFile;
+    internal string ProjectFile;
     internal string ProjectDirectory="";
     internal List<ProgramJob> Jobs;
     internal PostDefinition[] Posts;
@@ -2649,7 +2828,7 @@ public sealed class PostWebPanel
     private void InspectMcs()
     {
         ProgramMcsInspection check=ProgramMcsInspection.Inspect(Jobs);
-        if(!check.Passed){page=Page.Mcs;Emit("gate","\u041F\u0440\u043E\u0432\u0435\u0440\u043A\u0430 MCS",check.Message,check.Details());return;}
+        if(!check.Passed){page=Page.Mcs;Emit("mcs",check.ReportFields());return;}
         OpenPosts();
     }
     private void OpenPosts()
@@ -2702,6 +2881,15 @@ public sealed class PostWebPanel
         Emit("output",data.ToArray());
     }
     private void StopScan(){if(scan!=null)scan.Stop();scan=null;}
+    private void ForgetMenu()
+    {
+        requests.Clear();html=null;
+        setup=null;root=null;selection=null;nxEnv=null;folders.Clear();
+        editor=null;selectedJobs=null;config=null;preferences=null;catalog=null;
+        machines=null;drives=null;media=null;
+        // Only the foreground posting call needs the confirmed output objects.
+        if(Choice==null){Jobs=null;Posts=null;ProjectFile=ProjectDirectory="";}
+    }
     private void StartScan(RouterConfig loaded)
     {
         StopScan();machines=new List<MachineTarget>();scan=new MachineScan(loaded);nextPoll=Environment.TickCount;
@@ -2877,10 +3065,15 @@ public sealed class PostWebPanel
         if(cmd=="ready"&&!ready)
         {
             stage="\u043E\u0442\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u0435 \u043F\u0440\u043E\u0433\u0440\u0430\u043C\u043C";Tree();ready=true;
+            Emit("wv",WarmView.Choice().ToString(CultureInfo.InvariantCulture));
             if(controller!=IntPtr.Zero)Check(Method<IntOp>(controller,12)(controller,0));
             return;
         }
         if(!ready)return;
+        if(cmd=="wv"){
+            string answer=a.Length==1&&WarmView.Choose(a[0])?a[0]:"";
+            Emit("wvResult",answer);return;
+        }
         if(cmd=="decline"&&(page==Page.Diameter||page==Page.Mcs)){page=Page.Programs;Emit("declined");return;}
         if(cmd=="continue"&&page==Page.Diameter&&a[0]=="diameter"){InspectMcs();return;}
         if(cmd=="continue"&&page==Page.Mcs&&a[0]=="mcs"){OpenPosts();return;}
@@ -3322,6 +3515,98 @@ public sealed class PostWebPanel
         "#outputActions{display:grid;gap:8px;padding-top:11px}\n" +
         "#tree .row.on+.row.on{margin-top:1px}\n" +
         "@media(max-height:560px){#options .switchline{padding-block:9px}}\n" +
+        "#wv-options,#wv-dismiss,#wv-apply{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;font:600 14px/1.2 Inter,\"Segoe UI\",sans-serif;user-select:none;text-align:center;cursor:default}\n" +
+        "#wv-options,#wv-dismiss{flex:0 0 auto;width:32px;height:32px;border-radius:10px;color:#575363}\n" +
+        "#wv-options{margin-left:auto}#wv-options+.round,#wv-options+#x{margin-left:0}\n" +
+        "#wv-options svg,#wv-dismiss svg{display:block;width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}\n" +
+        "#wv-options:hover{background:#ece8f3;color:#614282}#wv-dismiss:hover{color:#a53949;background:#f8e8eb}\n" +
+        "dialog#wv-dialog{position:fixed;inset:0;display:none;margin:auto;padding:0;box-sizing:border-box;width:min(464px,calc(100vw - 24px));height:auto;max-height:calc(100vh - 22px);max-width:none;min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;background:#fcfbfe;color:#292635;border:1px solid #ded9e6;border-radius:20px;text-align:left;font:14px/1.45 Inter,\"Segoe UI\",sans-serif;box-shadow:0 12px 42px #2b1c451c;user-select:none}\n" +
+        "dialog#wv-dialog[open]{display:block;animation:none;height:fit-content}\n" +
+        "dialog#wv-dialog::backdrop{background:rgba(42,33,58,.18);backdrop-filter:blur(4px)}\n" +
+        "#wv-dialog .wv-top{display:flex;align-items:center;gap:8px;justify-content:space-between;color:#716c7e;padding:9px 14px 9px 21px;border-bottom:1px solid #eae7ee;font:500 12px/1.25 Inter,\"Segoe UI\",sans-serif}\n" +
+        "#wv-dialog .wv-top span{min-width:0;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}\n" +
+        "#wv-dialog .wv-body{padding:18px 21px 19px}\n" +
+        "#wv-dialog h2{font:650 21px/1.23 Inter,\"Segoe UI\",sans-serif;letter-spacing:-.03em;margin:0 0 7px;color:#292635}\n" +
+        "#wv-dialog #wv-note,#wv-inline p,#wv-dialog #wv-alert{font:400 13px/1.47 Inter,\"Segoe UI\",sans-serif;letter-spacing:0;margin:0;color:#635e70}\n" +
+        "#wv-dialog .wv-line,#wv-inline .wv-line{box-sizing:border-box;display:flex;align-items:flex-start;gap:11px;font:500 14px/1.35 Inter,\"Segoe UI\",sans-serif;letter-spacing:0;margin:16px 0 0;padding:13px 12px;border:1px solid #e3dfec;border-radius:13px;background:white;color:#2c2937;cursor:default;text-transform:none}\n" +
+        "#wv-dialog .wv-line input,#wv-inline .wv-line input{all:unset;box-sizing:border-box;appearance:none;display:grid;place-items:center;flex:none;width:18px;height:18px;border:1.4px solid #bdb7c9;border-radius:5px;background:#fff;opacity:1;position:static;margin:1px 0 0}\n" +
+        "#wv-dialog .wv-line input:checked,#wv-inline .wv-line input:checked{border-color:var(--accent,#71568f);background:var(--accent,#71568f)}\n" +
+        "#wv-dialog .wv-line,#wv-inline .wv-line{display:grid;grid-template-columns:18px 1fr}\n" +
+        "#wv-dialog .wv-line input,#wv-inline .wv-line input,#wv-dialog .wv-tick,#wv-inline .wv-tick{grid-column:1;grid-row:1}\n" +
+        "#wv-dialog .wv-line input::after,#wv-inline .wv-line input::after,#wv-dialog .wv-line input::before,#wv-inline .wv-line input::before{display:none!important}\n" +
+        "#wv-dialog .wv-tick,#wv-inline .wv-tick{display:none;width:18px;height:18px;pointer-events:none;stroke:white;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-width:2;margin-top:1px;z-index:1}\n" +
+        "#wv-dialog input:checked+.wv-tick,#wv-inline input:checked+.wv-tick{display:block}\n" +
+        "#wv-options[hidden]{display:none}\n" +
+        "#wv-dialog .wv-line strong,#wv-inline .wv-line strong{font:600 14px/1.35 Inter,\"Segoe UI\",sans-serif;letter-spacing:-.01em}\n" +
+        "#wv-dialog .wv-line small,#wv-inline .wv-line small{display:block;color:#746e81;font:400 12px/1.45 Inter,\"Segoe UI\",sans-serif;margin-top:3px}\n" +
+        "#wv-dialog .wv-actions{display:flex;justify-content:flex-end;margin-top:16px}\n" +
+        "#wv-dialog #wv-apply{min-height:37px;min-width:122px;padding:8px 17px;border-radius:11px;background:var(--accent,#71568f);color:white}\n" +
+        "#wv-dialog #wv-apply:hover{filter:brightness(.93)}\n" +
+        "#wv-dialog :disabled{opacity:.6}\n" +
+        "#wv-dialog #wv-alert{margin-top:9px;color:#a33649}\n" +
+        "#wv-options:focus-visible,#wv-dialog :focus-visible,#wv-inline .wv-line input:focus-visible{outline:2px solid #8370a5;outline-offset:3px}\n" +
+        "#wv-inline p{margin-top:6px;font-size:12px}\n" +
+        "@media(max-height:540px){\n" +
+        " #appearance .dialogbar{padding:7px 12px;min-height:40px}\n" +
+        " #appearance .dialoginner{overflow-y:auto;min-height:0}\n" +
+        " #appearance .folderline + p{margin:4px 0 6px;font-size:11px;line-height:1.24}\n" +
+        " #appearance #wv-inline .wv-line strong{font-size:12px}\n" +
+        " #appearance .dialoginner .accentline{min-height:32px}\n" +
+        "}\n" +
+        "@media(max-height:540px){#appearance .dialoginner{padding:10px 14px 14px}#appearance .dialoginner h2{font-size:18px;margin-bottom:9px}#appearance .dialoginner h3{font-size:13px;margin-block:9px 5px}#appearance .dialoginner #accentHeading{padding-top:8px;margin-top:8px}#appearance #wv-inline .wv-line{margin-top:8px;padding:8px 10px}#appearance #wv-inline p{font-size:11px;line-height:1.32}}\n" +
+        "@media(max-height:350px),(max-width:390px){\n" +
+        " #wv-dialog .wv-top{padding:4px 10px 4px 14px}#wv-dialog .wv-body{padding:10px 14px 12px}#wv-dialog h2{font-size:17px;margin-bottom:4px}#wv-dialog #wv-note{font-size:12px;line-height:1.34}#wv-dialog .wv-line{padding:8px 10px;margin-top:9px}#wv-dialog .wv-actions{margin-top:9px}#wv-dialog #wv-apply{min-height:31px}\n" +
+        "}\n" +
+        "@media(max-height:276px){\n" +
+        " dialog#wv-dialog{max-height:calc(100vh - 10px);width:min(450px,calc(100vw - 14px));border-radius:14px}\n" +
+        " #wv-dialog .wv-body{padding:7px 12px 9px}#wv-dialog .wv-top{padding:2px 10px 2px 12px}\n" +
+        " #wv-dialog .wv-line{padding:7px 9px;gap:8px;margin-top:7px}#wv-dialog .wv-line strong{font-size:12.5px;line-height:1.25}\n" +
+        " #wv-dialog .wv-line small{font-size:11px;line-height:1.2;margin-top:2px}#wv-dialog h2{font-size:16px}\n" +
+        " #wv-dialog #wv-note{line-height:1.3;font-size:11.5px}#wv-dialog .wv-actions{margin-top:7px}\n" +
+        "}\n" +
+        "/* Keep secondary buttons distinct on the tinted footer of a dialog. */\n" +
+        ".dfoot .btn{transition:background-color .15s,color .15s,transform .12s}\n" +
+        ".dfoot .btn:not(.primary):not(.danger):not(:disabled):hover{background:#e4daef;color:#4c3466}\n" +
+        ".dfoot .btn:not(.primary):not(.danger):not(:disabled):active{background:#d7c8e7}\n" +
+        "#bar #wv-options{margin-left:0}\n" +
+        "dialog.mcs-view{width:min(772px,calc(100vw - 40px))}\n" +
+        ".mcs-view .dhead{padding-bottom:14px}\n" +
+        ".mcs-view .dhead .ico{color:var(--warn)}\n" +
+        ".mcs-view .inner{padding:0 22px 18px;scrollbar-gutter:stable}\n" +
+        ".mcs-bar,.mcs-bar label,.mcs-program,.mcs-program span,.mcs-counts,.mcs-chip,.mcs-table td:last-child span{display:flex;align-items:center;gap:8px}\n" +
+        ".mcs-bar{flex:none;justify-content:space-between;padding:10px 22px;background:var(--bg);border-block:1px solid var(--fine);font-size:14px}\n" +
+        ".mcs-bar strong{font-weight:610}.mcs-bar label{font-size:12.5px;font-weight:530;color:var(--soft);gap:10px}\n" +
+        ".mcs-section{user-select:text;padding-top:15px}\n" +
+        ".mcs-section+.mcs-section{border-top:1px solid var(--line);margin-top:18px}\n" +
+        ".mcs-program{gap:14px;flex-wrap:wrap;row-gap:5px}\n" +
+        ".mcs-program h3{font:650 16px/1.35 var(--ui);margin:0;color:var(--ink)}\n" +
+        ".mcs-program span{min-width:0;gap:6px;color:var(--muted);font-size:12.5px}\n" +
+        ".mcs-program svg{width:16px;height:16px;color:var(--accent)}\n" +
+        ".mcs-counts{flex-wrap:wrap;margin:10px 0 12px}\n" +
+        ".mcs-chip{font-size:12.5px;font-weight:600;border-radius:9px;padding:5px 9px;background:var(--active);color:var(--accent2)}\n" +
+        ".mcs-chip b{font-weight:510;white-space:nowrap;font-size:12px;border-left:1px solid #6f598338;padding-left:8px}\n" +
+        ".mcs-chip.diff{background:#f9ecda;color:#855017}\n" +
+        ".mcs-note,.mcs-error{padding:8px 11px;margin:9px 0;border-radius:9px;font-size:12.5px}\n" +
+        ".mcs-note{background:var(--warnbg);color:var(--warn)}\n" +
+        ".mcs-table{border:1px solid var(--fine);border-spacing:0;table-layout:fixed;width:100%;font-size:12.5px;line-height:1.4;border-radius:12px}\n" +
+        ".mcs-table th,.mcs-table td{text-align:left;padding:9px 10px;overflow-wrap:anywhere;vertical-align:top}\n" +
+        ".mcs-table th{position:sticky;top:0;background:var(--bg);color:var(--muted);font-size:12px;font-weight:560}\n" +
+        ".mcs-table tr:first-child th:first-child{border-top-left-radius:11px}.mcs-table tr:first-child th:last-child{border-top-right-radius:11px}\n" +
+        ".mcs-table tr:last-child td:first-child{border-bottom-left-radius:11px}.mcs-table tr:last-child td:last-child{border-bottom-right-radius:11px}\n" +
+        ".mcs-table td{border-top:1px solid var(--fine)}\n" +
+        ".mcs-table :is(th,td):first-child{text-align:center;color:var(--muted);padding-inline:3px}\n" +
+        ".mcs-table td:last-child{color:var(--muted);font-size:12px}\n" +
+        ".mcs-table td:last-child span{gap:5px;align-items:flex-start}.mcs-table td svg{width:15px;height:15px;margin-top:1px}\n" +
+        ".mcs-table .diff{background:#fffbf3}\n" +
+        ".mcs-table .diff td:nth-child(n+3){color:#855017;font-weight:570}\n" +
+        ".mcs-chip.unknown,.mcs-error,.mcs-table .unknown{background:#fceef1;color:#8c3147}\n" +
+        ".mcs-table .unknown td:last-child{color:#8c3147;font-weight:590}\n" +
+        ".mcs-table :is(.unknown,.diff) td:nth-child(2){font-weight:600}\n" +
+        ".mcs-table td small{display:block;font-size:12px;font-weight:430;margin-top:3px}\n" +
+        "@media(max-width:820px){#bar{gap:5px}#bar #wv-options{width:27px}#steps span{padding-inline:4px}.mcs-table th,.mcs-table td{padding:8px}}\n" +
+        "@media(max-width:705px){#bar{gap:4px}#steps>svg{display:none}#steps{font-size:10.5px}}\n" +
+        "@media(max-height:530px){.mcs-view .dhead{padding-block:11px}.mcs-view .dfoot{padding-block:10px}.mcs-bar{padding-block:8px}}\n" +
+        "\n" +
         "</style></head>\n" +
         "<body>\n" +
         "<div id=\"shell\">\n" +
@@ -3591,8 +3876,143 @@ public sealed class PostWebPanel
         "}\n" +
         "\n" +
         "\n" +
+        "// Shared WebView2 preference. Saving requires a click, never the initial render.\n" +
+        "function backgroundOption(title, place, save) {\n" +
+        " const d=document.createElement('dialog');\n" +
+        " d.id='wv-dialog';d.setAttribute('aria-labelledby','wv-heading');d.setAttribute('aria-describedby','wv-note');\n" +
+        " const line='<label class=\"wv-line\"><input id=\"wv-keep\" type=\"checkbox\" checked><svg class=\"wv-tick\" viewBox=\"0 0 18 18\" aria-hidden=\"true\"><path d=\"M4.4 9l3.1 3.1 6-6.3\"/></svg><span><strong>\u041e\u0441\u0442\u0430\u0432\u0438\u0442\u044c WebView2 \u0440\u0430\u0431\u043e\u0442\u0430\u0442\u044c \u0432 \u0444\u043e\u043d\u0435</strong><small>\u0414\u043b\u044f \u0443\u0441\u043a\u043e\u0440\u0435\u043d\u0438\u044f \u0440\u0430\u0431\u043e\u0442\u044b \u0441\u043a\u0440\u0438\u043f\u0442\u0430</small></span></label>';\n" +
+        " d.innerHTML='<div class=\"wv-top\"><span></span><button type=\"button\" id=\"wv-dismiss\" title=\"\u0417\u0430\u043a\u0440\u044b\u0442\u044c \u0431\u0435\u0437 \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u0438\u044f\" aria-label=\"\u0417\u0430\u043a\u0440\u044b\u0442\u044c \u0431\u0435\u0437 \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u0438\u044f\"><svg viewBox=\"0 0 24 24\"><path d=\"M6 6l12 12M6 18 18 6\"/></svg></button></div>'+\n" +
+        " '<div class=\"wv-body\"><h2 id=\"wv-heading\">\u0411\u044b\u0441\u0442\u0440\u044b\u0439 \u0437\u0430\u043f\u0443\u0441\u043a \u0441\u043a\u0440\u0438\u043f\u0442\u043e\u0432</h2><p id=\"wv-note\">\u0415\u0441\u043b\u0438 \u043e\u0441\u0442\u0430\u0432\u0438\u0442\u044c \u0433\u0430\u043b\u043e\u0447\u043a\u0443, WebView2 \u043e\u0441\u0442\u0430\u043d\u0435\u0442\u0441\u044f \u0432 \u043e\u043f\u0435\u0440\u0430\u0442\u0438\u0432\u043d\u043e\u0439 \u043f\u0430\u043c\u044f\u0442\u0438 \u0434\u043e \u0432\u044b\u0445\u043e\u0434\u0430 \u0438\u0437 NX. \u041d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0430 \u043e\u0431\u0449\u0430\u044f \u0434\u043b\u044f \u0432\u0441\u0435\u0445 \u0441\u043a\u0440\u0438\u043f\u0442\u043e\u0432, \u043a\u043e\u0442\u043e\u0440\u044b\u0435 \u043f\u043e\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u044e\u0442 \u0431\u044b\u0441\u0442\u0440\u044b\u0439 \u0437\u0430\u043f\u0443\u0441\u043a.</p>'+\n" +
+        " line+'<p id=\"wv-alert\" role=\"alert\" hidden></p><div class=\"wv-actions\"><button type=\"button\" id=\"wv-apply\">\u041f\u0440\u043e\u0434\u043e\u043b\u0436\u0438\u0442\u044c</button></div></div>';\n" +
+        " d.querySelector('.wv-top span').textContent=title;\n" +
+        " document.body.append(d);\n" +
+        " const input=d.querySelector('input'),ok=d.querySelector('#wv-apply'),dismiss=d.querySelector('#wv-dismiss'),err=d.querySelector('#wv-alert');\n" +
+        " let state=-1,asked=false,waiting=false,shortcut=null,inline=null,timer=0;\n" +
+        " const sync=()=>{input.checked=state!==0;if(inline)inline.checked=state===1;};\n" +
+        " function open(first=false){\n" +
+        "  if(d.open)return;\n" +
+        "  sync();err.hidden=true;ok.textContent=first?'\u041f\u0440\u043e\u0434\u043e\u043b\u0436\u0438\u0442\u044c':'\u041f\u0440\u0438\u043c\u0435\u043d\u0438\u0442\u044c';\n" +
+        "  d.querySelector('h2').textContent=first?'\u0411\u044b\u0441\u0442\u0440\u044b\u0439 \u0437\u0430\u043f\u0443\u0441\u043a \u0441\u043a\u0440\u0438\u043f\u0442\u043e\u0432':'\u041d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438 WebView2';\n" +
+        "  d.showModal();input.focus({preventScroll:true});\n" +
+        " }\n" +
+        " function remember(value){\n" +
+        "  if(waiting)return;\n" +
+        "  waiting=ok.disabled=dismiss.disabled=input.disabled=true;\n" +
+        "  if(inline)inline.disabled=true;\n" +
+        "  timer=setTimeout(()=>result(null),3000);\n" +
+        "  save(value);\n" +
+        " }\n" +
+        " function result(value){\n" +
+        "  if(!waiting)return;\n" +
+        "  clearTimeout(timer);waiting=ok.disabled=dismiss.disabled=input.disabled=false;\n" +
+        "  if(inline)inline.disabled=false;\n" +
+        "  if(value===0||value===1){state=value;sync();if(d.open)d.close();}\n" +
+        "  else{\n" +
+        "   sync();if(!d.open)open();\n" +
+        "   err.textContent='\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0441\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u044c \u0432\u044b\u0431\u043e\u0440. \u041f\u0440\u043e\u0432\u0435\u0440\u044c\u0442\u0435 \u043f\u0440\u0430\u0432\u0430 \u0442\u0435\u043a\u0443\u0449\u0435\u0433\u043e \u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u0442\u0435\u043b\u044f Windows.';err.hidden=false;\n" +
+        "  }\n" +
+        " }\n" +
+        " function update(choice,initial=true){\n" +
+        "  if(![-1,0,1].includes(choice)||waiting)return;\n" +
+        "  state=choice;sync();\n" +
+        "  if(initial&&choice===-1&&!asked){asked=true;open(true);}\n" +
+        " }\n" +
+        " function reset(){if(d.open)d.close();asked=false;}\n" +
+        " dismiss.onclick=()=>{if(!waiting)d.close()};\n" +
+        " ok.onclick=()=>remember(input.checked);\n" +
+        " d.addEventListener('cancel',e=>{if(waiting)e.preventDefault()});\n" +
+        " for(const name of ['keydown','change','input','keyup','mousedown','pointerup','dblclick'])d.addEventListener(name,e=>e.stopPropagation());\n" +
+        " d.addEventListener('pointerdown',e=>e.stopPropagation());\n" +
+        " d.addEventListener('click',e=>e.stopPropagation());\n" +
+        " if(place==='#appearance'){\n" +
+        "  const section=document.createElement('div');section.id='wv-inline';\n" +
+        "  section.innerHTML=line.replace('wv-keep','wv-pref')+'<p>\u0414\u043e \u0432\u044b\u0445\u043e\u0434\u0430 \u0438\u0437 NX. \u041d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0430 \u043e\u0431\u0449\u0430\u044f \u0434\u043b\u044f \u0432\u0441\u0435\u0445 \u0441\u043a\u0440\u0438\u043f\u0442\u043e\u0432 \u0441 \u0431\u044b\u0441\u0442\u0440\u044b\u043c \u0437\u0430\u043f\u0443\u0441\u043a\u043e\u043c.</p>';\n" +
+        "  document.querySelector('#appearance .dialoginner').append(section);\n" +
+        "  inline=section.querySelector('input');inline.onchange=e=>{e.stopPropagation();remember(inline.checked);};sync();\n" +
+        " }else{\n" +
+        "  const anchor=document.querySelector(place);\n" +
+        "  shortcut=document.createElement('button');shortcut.type='button';shortcut.id='wv-options';\n" +
+        "  shortcut.title='\u041d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438 WebView2';shortcut.setAttribute('aria-label',shortcut.title);shortcut.setAttribute('aria-haspopup','dialog');\n" +
+        "  shortcut.innerHTML='<svg viewBox=\"0 0 24 24\"><path d=\"M4 6h4m4 0h8M4 12h9m4 0h3M4 18h3m4 0h9\"/><circle cx=\"10\" cy=\"6\" r=\"2\"/><circle cx=\"15\" cy=\"12\" r=\"2\"/><circle cx=\"9\" cy=\"18\" r=\"2\"/></svg>';\n" +
+        "  shortcut.onpointerdown=e=>e.stopPropagation();\n" +
+        "  shortcut.onclick=e=>{e.stopPropagation();open();};\n" +
+        "  anchor.before(shortcut);\n" +
+        " }\n" +
+        " return {open,update,result,reset,shortcut};\n" +
+        "}\n" +
+        "const wv=backgroundOption('\u041f\u043e\u0441\u0442\u043f\u0440\u043e\u0446\u0435\u0441\u0441\u0438\u0440\u043e\u0432\u0430\u043d\u0438\u0435 \u2014 __VERSION__','#x',enabled=>send('wv',bit(enabled)));\n" +
+        "// Compare resolved NX identities inside each program. A majority is a\n" +
+        "// reference for display only. No coordinate system is chosen or modified.\n" +
+        "function mcsReport(fields){\n" +
+        " let pos=0,issues=[],hidden=0;\n" +
+        " while(pos<fields.length){\n" +
+        "   const program=fields[pos++],folder=fields[pos++],error=fields[pos++],count=Number(fields[pos++]);\n" +
+        "   if(!Number.isSafeInteger(count)||count<0||pos+count*4>fields.length)throw Error('\u041d\u0435\u0432\u0435\u0440\u043d\u044b\u0435 \u0434\u0430\u043d\u043d\u044b\u0435 \u043f\u0440\u043e\u0432\u0435\u0440\u043a\u0438 MCS');\n" +
+        "   const ops=[],groups=new Map(),names=new Map();\n" +
+        "   let unknown=0;\n" +
+        "   for(let i=0;i<count;i++){\n" +
+        "     const operation=fields[pos++],key=fields[pos++],name=fields[pos++],reason=fields[pos++];\n" +
+        "     let group=null;\n" +
+        "     if(key){\n" +
+        "       if(!groups.has(key)){\n" +
+        "         const title=name||'(\u0431\u0435\u0437 \u043d\u0430\u0437\u0432\u0430\u043d\u0438\u044f)',index=(names.get(title)||0)+1;\n" +
+        "         names.set(title,index);groups.set(key,{title,index,n:0})\n" +
+        "       }\n" +
+        "       group=groups.get(key);group.n++;\n" +
+        "     }else unknown++;\n" +
+        "     ops.push({no:i+1,operation,group,reason})\n" +
+        "   }\n" +
+        "   const byCount=[...groups.values()].sort((a,b)=>b.n-a.n);\n" +
+        "   const ref=byCount[0]?.n*2>count-unknown?byCount[0]:null;\n" +
+        "   const duplicate=[...names.values()].some(n=>n>1);\n" +
+        "   for(const g of byCount){\n" +
+        "     g.label=(/^MCS(?:\\b|[_\\d])/i.test(g.title)?'':'MCS ')+g.title;\n" +
+        "     if(names.get(g.title)>1)g.label+=' \u00b7 \u043e\u0431\u044a\u0435\u043a\u0442 '+g.index;\n" +
+        "   }\n" +
+        "   if(ref)hidden+=ref.n;\n" +
+        "   issues.push({folder,program,error,ops,unknown,byCount,ref,duplicate})\n" +
+        " }\n" +
+        " const mixed=issues.some(v=>v.byCount.length>1);\n" +
+        " const summary=issues.length>1?'\u0423\u041f \u0434\u043b\u044f \u043f\u0440\u043e\u0432\u0435\u0440\u043a\u0438 \u2014 '+issues.length:\n" +
+        "    mixed?'\u0420\u0430\u0437\u043d\u044b\u0435 MCS \u0432 \u043e\u0434\u043d\u043e\u0439 \u0423\u041f':'\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043e\u043f\u0440\u0435\u0434\u0435\u043b\u0438\u0442\u044c MCS';\n" +
+        " const controls='<div class=\"mcs-bar\"><strong>'+esc(summary)+'</strong>'+\n" +
+        "   (hidden?'<label>\u0422\u043e\u043b\u044c\u043a\u043e \u0440\u0430\u0441\u0445\u043e\u0436\u0434\u0435\u043d\u0438\u044f<input type=\"checkbox\" id=\"mcs-filter\" checked></label>':'')+'</div>';\n" +
+        " const chip=(label,n,cls)=>'<span class=\"mcs-chip '+cls+'\">'+esc(label)+'<b>'+n+' \u043e\u043f.</b></span>';\n" +
+        " function section(v,only){\n" +
+        "   const ref=v.ref;\n" +
+        "   let title='<div class=\"mcs-program\"><h3>\u0423\u041f '+esc(v.program)+'</h3><span>'+svg('folder')+esc(v.folder)+'</span></div>';\n" +
+        "   const chips=v.byCount.map(g=>chip(g.label,g.n,ref===g?'ref':'diff')).join('')+(v.unknown?chip('\u041d\u0435 \u043e\u043f\u0440\u0435\u0434\u0435\u043b\u0435\u043d\u0430',v.unknown,'unknown'):'');\n" +
+        "   const list=v.ops.filter(op=>!only||!ref||op.group!==ref);\n" +
+        "   const note=v.duplicate?'<p class=\"mcs-note\">\u0420\u0430\u0437\u043d\u044b\u0435 \u043e\u0431\u044a\u0435\u043a\u0442\u044b MCS \u0438\u043c\u0435\u044e\u0442 \u043e\u0434\u0438\u043d\u0430\u043a\u043e\u0432\u043e\u0435 \u0438\u043c\u044f. \u041d\u043e\u043c\u0435\u0440\u0430 \u043e\u0431\u044a\u0435\u043a\u0442\u043e\u0432 \u0434\u043e\u0431\u0430\u0432\u043b\u0435\u043d\u044b \u0434\u043b\u044f \u0441\u0440\u0430\u0432\u043d\u0435\u043d\u0438\u044f.</p>':'';\n" +
+        "   const split=!ref&&v.byCount.length>1?'<p class=\"mcs-note\">\u041d\u0438 \u043e\u0434\u043d\u0430 MCS \u043d\u0435 \u0432\u0441\u0442\u0440\u0435\u0447\u0430\u0435\u0442\u0441\u044f \u0431\u043e\u043b\u044c\u0448\u0435 \u0447\u0435\u043c \u0432 \u043f\u043e\u043b\u043e\u0432\u0438\u043d\u0435 \u0440\u0430\u0441\u043f\u043e\u0437\u043d\u0430\u043d\u043d\u044b\u0445 \u043e\u043f\u0435\u0440\u0430\u0446\u0438\u0439. \u041f\u0440\u043e\u0432\u0435\u0440\u044c\u0442\u0435 \u0432\u0441\u0435 \u043f\u0440\u0438\u0432\u044f\u0437\u043a\u0438.</p>':'';\n" +
+        "   const failure=v.error?'<p class=\"mcs-error\"><strong>\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u043e\u0447\u0438\u0442\u0430\u0442\u044c \u0441\u043e\u0441\u0442\u0430\u0432 \u043f\u0430\u043f\u043a\u0438.</strong> '+esc(v.error)+'</p>':'';\n" +
+        "   const table=list.length?'<table class=\"mcs-table\" aria-label=\"\u041e\u043f\u0435\u0440\u0430\u0446\u0438\u0438 \u0423\u041f '+esc(v.program)+'\"><colgroup><col style=\"width:8%\"><col style=\"width:42%\"><col style=\"width:21%\"><col style=\"width:29%\"></colgroup><thead><tr><th>\u2116</th><th>\u041e\u043f\u0435\u0440\u0430\u0446\u0438\u044f</th><th>MCS</th><th>\u041f\u0440\u043e\u0432\u0435\u0440\u043a\u0430</th></tr></thead><tbody>'+\n" +
+        "    list.map(op=>{\n" +
+        "      const g=op.group,cls=!g?'unknown':g===ref?'ref':'diff';\n" +
+        "      const label=!g?'\u041d\u0435 \u043e\u043f\u0440\u0435\u0434\u0435\u043b\u0435\u043d\u0430':g===ref?'\u0414\u043b\u044f \u0441\u0440\u0430\u0432\u043d\u0435\u043d\u0438\u044f':ref?'\u041e\u0442\u043b\u0438\u0447\u0430\u0435\u0442\u0441\u044f \u043e\u0442 '+ref.label:'\u041f\u0440\u043e\u0432\u0435\u0440\u044c\u0442\u0435 MCS';\n" +
+        "      return '<tr class=\"'+cls+'\"><td>'+op.no+'</td><td>'+esc(op.operation)+\n" +
+        "        (op.reason?'<small>'+esc(op.reason)+'</small>':'')+'</td><td>'+esc(g?.label||'\u2014')+'</td><td><span>'+\n" +
+        "        (g===ref&&g?'':svg(!g?'warn':'info'))+esc(label)+'</span></td></tr>'\n" +
+        "    }).join('')+'</tbody></table>':'';\n" +
+        "   return '<section class=\"mcs-section\">'+title+(chips?'<div class=\"mcs-counts\">'+chips+'</div>':'')+failure+note+split+table+'</section>'\n" +
+        " }\n" +
+        " gate='mcs';\n" +
+        " dialog('gate','\u041f\u0440\u043e\u0432\u0435\u0440\u043a\u0430 MCS','',gateButtons(),true,'warn');\n" +
+        " const d=$('modal'),body=d.querySelector('.inner');\n" +
+        " d.classList.add('mcs-view');\n" +
+        " body.insertAdjacentHTML('beforebegin',controls);\n" +
+        " const filter=$('mcs-filter');\n" +
+        " const draw=()=>{body.innerHTML=issues.map(v=>section(v,!!filter?.checked)).join('');body.scrollTop=0};\n" +
+        " if(filter)filter.onchange=draw;\n" +
+        " draw();\n" +
+        " d.querySelector('[data-do=\"dismiss\"]').focus({preventScroll:true})\n" +
+        "}\n" +
+        "const gateButtons=()=>btn('dismiss','\u0412\u0435\u0440\u043d\u0443\u0442\u044c\u0441\u044f','','btn')+btn('continue','\u0412\u0441\u0451 \u0440\u0430\u0432\u043d\u043e \u043f\u0440\u043e\u0434\u043e\u043b\u0436\u0438\u0442\u044c','','btn danger');\n" +
+        "\n" +
         "function receive(raw){\n" +
         " const pieces=raw.split('|'),cmd=pieces.shift(),a=pieces.map(unpack);\n" +
+        " if(cmd==='wv'){wv.update(Number(a[0]));return}\n" +
+        " if(cmd==='wvResult'){wv.result(a[0]==='0'||a[0]==='1'?Number(a[0]):null);return}\n" +
         " if(cmd==='ping'){send('pong');return}\n" +
         " if(cmd==='projectSaved')return;\n" +
         " if(cmd!=='machines'&&cmd!=='lost')pending=false;\n" +
@@ -3608,9 +4028,10 @@ public sealed class PostWebPanel
         " case 'ok':break;\n" +
         " case 'selected':\n" +
         "   opMode=rows(a,3).map(([path,num,info])=>({path,num:num.slice(1),info}));selectedDialog();break;\n" +
+        " case 'mcs':mcsReport(a);break;\n" +
         " case 'gate':\n" +
-        "   gate=a[0]==='\u041f\u0440\u043e\u0432\u0435\u0440\u043a\u0430 MCS'?'mcs':'diameter';\n" +
-        "   dialog('gate',a[0],'<b>'+esc(a[1])+'</b><div class=\"detail\">'+esc(a[2])+'</div>',btn('dismiss','\u0412\u0435\u0440\u043d\u0443\u0442\u044c\u0441\u044f','','btn')+btn('continue','\u0412\u0441\u0451 \u0440\u0430\u0432\u043d\u043e \u043f\u0440\u043e\u0434\u043e\u043b\u0436\u0438\u0442\u044c','','btn danger'),true,'warn');break;\n" +
+        "   gate='diameter';\n" +
+        "   dialog('gate',a[0],'<b>'+esc(a[1])+'</b><div class=\"detail\">'+esc(a[2])+'</div>',gateButtons(),true,'warn');break;\n" +
         " case 'declined':break;\n" +
         " case 'catalog':dismiss(false);showCatalog(a);break;\n" +
         " case 'back':dismiss(false);showPrograms();break;\n" +
@@ -3728,6 +4149,7 @@ public sealed class PostWebPanel
         " if(t.id==='binMode'){out.mode=t.value;updateBin()}\n" +
         "});\n" +
         "document.addEventListener('keydown',e=>{\n" +
+        " if($('wv-dialog').open)return;\n" +
         " if(e.key==='Escape'&&!$('modal').open&&!$('alert').open){\n" +
         "   e.preventDefault();if($('query').value){$('query').value='';$('query').dispatchEvent(new Event('input'))}else send('cancel')\n" +
         " }\n" +
@@ -4777,7 +5199,7 @@ internal static class SharedFormsAssembly
 
 internal static class ScriptInfo
 {
-    internal const string SCRIPT_VERSION = "V2.01";
+    internal const string SCRIPT_VERSION = "V2.02";
     internal static string Author { get { return WindowStamp; } }
     internal const string SCRIPT_NAME = "\u041F\u043E\u0441\u0442\u043F\u0440\u043E\u0446\u0435\u0441\u0441\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u0435";
     private static readonly string WindowStamp = DecodeWindowStamp();
@@ -5608,10 +6030,11 @@ internal sealed class MachineScan
     private readonly int started;
     private readonly bool prefix;
     private int busy, revision, shown = -1;
-    private bool closed, late;
+    private volatile bool closed;
+    private bool late;
     private readonly Func<string,List<string>> list;
     private readonly Func<string,bool> exists;
-    internal MachineScan(RouterConfig config) : this(config, PostFiles.Machines, Directory.Exists) {}
+    internal MachineScan(RouterConfig config) : this(config, null, Directory.Exists) {}
     internal MachineScan(RouterConfig config, Func<string,List<string>> list, Func<string,bool> exists)
     {
         this.list = list; this.exists = exists;
@@ -5646,13 +6069,65 @@ internal sealed class MachineScan
                 {
                     System.Threading.Thread worker = new System.Threading.Thread(Probe);
                     worker.IsBackground = true;
-                    worker.Start(s);
+                    if (System.Threading.ExecutionContext.IsFlowSuppressed()) worker.Start(s);
+                    else using (System.Threading.ExecutionContext.SuppressFlow()) worker.Start(s);
                 }
                 catch { s.Running--; busy--; throw; }
             }
         }
     }
+    // An active query owns only its directory strings. Never let an SMB wait
+    // keep an NX ExecutionContext or a menu controller alive after dismissal.
+    private readonly HashSet<IntPtr> querying = new HashSet<IntPtr>();
+    [DllImport("kernel32.dll", ExactSpelling=true)] private static extern uint GetCurrentThreadId();
+    [DllImport("kernel32.dll", ExactSpelling=true)] private static extern IntPtr OpenThread(uint rights, bool inherit, uint id);
+    [DllImport("kernel32.dll", ExactSpelling=true)] private static extern bool CancelSynchronousIo(IntPtr thread);
+    [DllImport("kernel32.dll", ExactSpelling=true)] private static extern bool CloseHandle(IntPtr handle);
     private void Probe(object state)
+    {
+        IntPtr thread = IntPtr.Zero;
+        lock (sync)
+        {
+            if (closed) return;
+            if (Environment.OSVersion.Platform == PlatformID.Win32NT)
+            {
+                thread = OpenThread(1, false, GetCurrentThreadId());
+                if (thread != IntPtr.Zero) querying.Add(thread);
+            }
+        }
+        try { ReadSource(state); }
+        finally
+        {
+            lock (sync)
+            {
+                if (thread != IntPtr.Zero)
+                {
+                    querying.Remove(thread);
+                    CloseHandle(thread);
+                }
+                System.Threading.Monitor.PulseAll(sync);
+            }
+        }
+    }
+    internal void Stop()
+    {
+        lock (sync)
+        {
+            closed = true;
+            System.Threading.Monitor.PulseAll(sync);
+            // Only request cancellation on our own live workers. A provider
+            // may take time to unwind, so never wait for the network on exit.
+            int begin = Environment.TickCount;
+            while (querying.Count != 0)
+            {
+                foreach (IntPtr thread in querying) CancelSynchronousIo(thread);
+                if (unchecked(Environment.TickCount - begin) >= 80) break;
+                System.Threading.Monitor.Wait(sync, 10);
+            }
+        }
+    }
+
+    private void ReadSource(object state)
     {
         Source source = (Source)state;
         string[] result = null;
@@ -5663,7 +6138,7 @@ internal sealed class MachineScan
             lock (sync) { if (closed) return; }
             if (source.Root)
             {
-                List<string> numbers = list(source.Path);
+                List<string> numbers = list != null ? list(source.Path) : PostFiles.Machines(source.Path, delegate { return closed; });
                 foreach (string number in numbers)
                 {
                     lock (sync) { if (closed) return; }
@@ -5706,7 +6181,7 @@ internal sealed class MachineScan
             return true;
         }
     }
-    internal void Stop() { lock (sync) { closed = true; System.Threading.Monitor.PulseAll(sync); } }
+
     // One-shot checks for explicit user actions, never on the recurring UI timer.
     internal void Wait()
     {
@@ -5720,7 +6195,7 @@ internal sealed class MachineScan
                 if (busy == 0) break;
                 System.Threading.Monitor.Wait(sync, remaining);
             }
-            closed = true;
+            Stop();
         }
     }
 
@@ -6169,13 +6644,16 @@ public static class PostFiles
             throw new ArgumentException("\u0420\u0430\u0441\u0448\u0438\u0440\u0435\u043D\u0438\u0435 \u0434\u043E\u043B\u0436\u043D\u043E \u0438\u043C\u0435\u0442\u044C \u0432\u0438\u0434 .nc, .mpf, .h \u0438\u043B\u0438 \u0431\u044B\u0442\u044C \u043F\u0443\u0441\u0442\u044B\u043C.");
         return extension;
     }
-    public static List<string> Machines(string root)
+    public static List<string> Machines(string root) { return Machines(root, null); }
+    internal static List<string> Machines(string root, Func<bool> stopped)
     {
         List<string> machines = new List<string>();
         try
         {
-            foreach (string folder in Directory.GetDirectories(root))
+            if (stopped != null && stopped()) return machines;
+            foreach (string folder in Directory.EnumerateDirectories(root))
             {
+                if (stopped != null && stopped()) return machines;
                 string name = IOPath.GetFileName(folder);
                 if (Regex.IsMatch(name, @"^[0-9]+$")) machines.Add(name);
             }

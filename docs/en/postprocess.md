@@ -2,7 +2,7 @@
 
 [Русский](../postprocess.md) | **English**
 
-[POSTPROCESSING_MENU.cs](../../scripts/POSTPROCESSING_MENU.cs) · V2.01 · WebView2
+[POSTPROCESSING_MENU.cs](../../scripts/POSTPROCESSING_MENU.cs) · V2.02 · WebView2
 
 [NX_Postprocess_To_Machine.cs](../../scripts/NX_Postprocess_To_Machine.cs) · V1.50 · Windows Forms
 
@@ -12,13 +12,23 @@ Outputs NC programs to machine folders, removable media or a manually selected f
 
 ## Latest release
 
-**POSTPROCESSING_MENU V2.01 · 2027-01-01**
+**POSTPROCESSING_MENU V2.02 · 2027-01-02**
 
-Choose **POSTPROCESSING_MENU_V2.01** in the updater. You can install `POSTPROCESSING_MENU.cs` alongside V1.50. It requires 64-bit Windows and the Microsoft Edge WebView2 Runtime. It uses the loader in NXBIN or the shared loader from the updater.
+Choose **POSTPROCESSING_MENU_V2.02** in the updater. You can install `POSTPROCESSING_MENU.cs` alongside V1.50. It requires 64-bit Windows and the Microsoft Edge WebView2 Runtime. It uses the loader in NXBIN or the shared loader from the updater.
 
 Both versions read `NX_Postprocess_To_Machine.ini` next to the journal. Installing them in the same folder shares edits to the post and machine paths. To create the INI, select programs, open **«Пути к постам»** and save a post. On the output page, use **«Папки станков»** to add the parent folder.
 
 You can adjust output settings while the connection is pending. After three seconds, unavailable folders from the last known list appear dimmed and cannot be selected. With no saved list, the page displays «Пожалуйста, подождите» (Please wait). The menu keeps retrying while the output page is open and refreshes the list automatically. To write the files, choose a destination and click **«Вывести»**.
+
+**Fast startup**
+
+If you have not saved a preference, the first menu you open displays **Быстрый запуск скриптов**. The **Оставить WebView2 работать в фоне** checkbox is initially checked. Select **Продолжить** to save your choice. Clear the checkbox first to release WebView2 when the script closes. Closing the prompt with × or Esc leaves the choice unsaved and shows the prompt again on the next launch.
+
+To change the setting, select the sliders beside the close button and confirm with **Применить**. The current Windows user’s shared preference is stored in `HKCU\Software\NXOpen-Scripts\WebView2\KeepAlive` (REG_DWORD). With fast startup enabled, WebView2 can stay in memory until NX exits. Journals on the same NX UI thread can reuse the idle controller. The setup card viewer runs in a separate process and shares the preference and browser profile. Closing the postprocessing menu stops machine discovery and releases its project references.
+
+**Checking MCS assignments**
+
+Each program shows its folder and operation counts per MCS. If one MCS covers more than half of the operations with known assignments, **Только расхождения** shows only the exceptions and unresolved operations. Clear the checkbox to review all rows in their original order. Without a majority the full list is shown. The comparison does not change any assignments.
 
 ## Windows Forms release
 
