@@ -1,4 +1,4 @@
-# Setup_card_V3.04
+# Setup_card_V3.05
 
 [Русский](../setup-card-v3.md) | **English**
 
@@ -6,7 +6,15 @@
 
 ## Latest release
 
-**V3.04 · 2027-01-01**
+**V3.05 · 2027-01-01**
+
+- Reading vertices and normals from triangular NX meshes is faster on Windows. The journal determines the buffer size once per model and falls back to the standard NXOpen reader when the fast path is unavailable. The selected precision is preserved.
+- Enable **3D-модель на первом листе** and move the **Точность сетки** slider. Move left for speed or right for finer detail. The label shows the linear and angular tolerances. At 100% these are 0.01 mm and 3°, at 50% they are 0.02 mm and 6°. At 1–3% the angular tolerance is capped at 75° so NX accepts the setting. These settings affect the card preview only. Part geometry and machining tolerances stay unchanged.
+- The slider remembers its last position even after **×**, **Отмена** (Cancel) or Esc. Other first-menu changes are saved only on confirmation. Legacy numeric precision values remain unrounded until the slider moves. The separate triangle limit still defaults to 500,000.
+- Stopping mesh generation in **Work in Progress** acknowledges the abort and rolls back the temporary mesh. The journal skips per-face retries and leaves the existing card intact. If NX returns error 66 while reading the work part on the next launch, the journal clears the stop request and retries that read once.
+- Tab focus is indicated by a purple ring with no underline. Press Enter to activate the focused button.
+
+### Previous release V3.04 · 2027-01-01
 
 - Closing the first menu with **×** cancels the run. Folder selections and option changes are discarded. The journal does not process operations or create HTML.
 - The WebView2 window and browser autosave service run in separate processes. The journal communicates with them without background threads and closes its channels before returning to NX. Subsequent launches reuse the window. Browser autosave remains available until NX exits.
@@ -41,7 +49,7 @@ This standalone SmartBook edition shows individual setup times and the card tota
 
 ## Installation and launch
 
-1. Select **Setup_card_V3.04** in the updater and apply the update. Keep the NX button pointing at `Setup_card.py`. The original `NX_Setup_Prototype.py` stays in place.
+1. Select **Setup_card_V3.05** in the updater and apply the update. Keep the NX button pointing at `Setup_card.py`. The original `NX_Setup_Prototype.py` stays in place.
 2. Open the CAM project on Windows x64 and use **Journal → Play**. The new panel requires Microsoft Edge WebView2 Runtime and a compatible Designcenter 2606 or NX updater loader. The journal uses the existing loader and the shared NX scripts WebView2 profile.
 3. Both editions share the project HTML, user options and component selections. The next export applies the selected edition’s styling. Save manual changes before exporting again.
 

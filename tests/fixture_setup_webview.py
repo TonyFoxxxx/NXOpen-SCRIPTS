@@ -82,6 +82,16 @@ def _run_panel(directory, loader):
           else $('back').click();
         }else{
           if($('query').value||$('number_operations').checked){$('back').click();return;}
+          if(item.rows[0].name==='Cancel after edits'){
+            $('create_project_model').click();
+            const slider=$('project_model_accuracy');
+            if(slider.type!=='range'||slider.value!=='1'){$('back').click();return;}
+            slider.value='0.37';
+            slider.dispatchEvent(new Event('input',{bubbles:true}));
+            if($('accuracyValue').textContent!=='37 %'||!$('accuracyTolerance').textContent.includes('0,027')){
+              $('back').click();return;
+            }
+          }
           $('number_operations').click();
           $('update_descriptions').click();
           $('include_tool_numbers').click();
@@ -140,8 +150,8 @@ def _run_panel(directory, loader):
             assert first.handle is None
             assert first.process.poll() is None and not card._Windows().IsWindowVisible(hwnd)
             _check_editor(card, directory)
-            # Editing controls, selecting a folder and then clicking X must cancel
-            # without a settings write or a thread surviving in the NX interpreter.
+            # Only the slider survives X. Do not accept the other switches,
+            # run the export or leave a thread in the NX interpreter.
             rows[0]['name'] = 'Cancel after edits'
             for _ in range(3):
                 draft = card.preparation_options()
@@ -160,7 +170,8 @@ def _run_panel(directory, loader):
                     assert host.reused and host.process.pid == first.process.pid
                     card.close_panel()
                 assert {'draft', 'toggle', 'close'} <= set(commands)
-                assert card._PANEL is None and host.handle is None and draft == original
+                assert card._PANEL is None and host.handle is None
+                assert draft == dict(original, project_model_accuracy=.37)
                 assert set(threading.enumerate()) == initial_threads
                 assert ('_multiprocessing' in sys.modules) == initial_mp
                 assert not card._Windows().IsWindowVisible(hwnd)

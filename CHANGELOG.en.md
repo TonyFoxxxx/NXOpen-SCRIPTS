@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2027-01-01 — Setup_card_V3.05
+
+3D mesh reading is faster with the same tolerances. The slider remembers the selected precision. The journal can run again after an NX stop. A focus ring identifies the active button. [Details](docs/en/setup-card-v3.md#latest-release).
+
 ## 2027-01-01 — Setup_card_V3.04
 
 The menu and autosave service no longer leave background threads in the NX journal. The menu stays closed during NX shutdown. [Details](docs/en/setup-card-v3.md#latest-release).

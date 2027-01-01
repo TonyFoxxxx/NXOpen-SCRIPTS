@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-# Setup_card_V3.04 — Карта наладки (WebView2)
-# SCRIPT_VERSION: V3.04
+# Setup_card_V3.05 — Карта наладки (WebView2)
+# SCRIPT_VERSION: V3.05
 # Рабочее имя файла: Setup_card.py
-"""Setup_card_V3.04 — карта наладки с интерфейсом WebView2 и временем по установам.
+"""Setup_card_V3.05 — карта наладки с интерфейсом WebView2 и временем по установам.
 Открывает те же HTML и настройки, что обычная карта. Повторный запуск использует уже загруженное окно WebView2.
 Стандартные окна NX используются только при недоступности WebView2 на старте.
 
@@ -67,7 +67,7 @@ HTML лежит в Карты Наладки / имя текущего .prt бе
 На экране свёрнутый Carrier остаётся заголовком, на печати скрывается целиком.
 Если у номера T во всех операциях проекта два и более D, каждая его операция показывает свой D.
 Фасетная 3D-модель первого листа включается галочкой в стартовом меню.
-При первом запуске галочка снята; после включения доступны коэффициент 0 < k ≤ 1 и лимит треугольников.
+При первом запуске галочка снята. После включения доступны ползунок точности и лимит треугольников.
 Без галочки текущий ракурс вписывается в окно NX и снимается для первого листа.
 При повторном выводе снимок заменяет прежнюю модель, а модель — прежний снимок.
 Мышь вращает модель; Shift + мышь сдвигает; колесо меняет масштаб на 5 процентных пунктов.
@@ -121,7 +121,7 @@ import uuid
 import zlib
 
 
-SCRIPT_VERSION = "V3.04"
+SCRIPT_VERSION = "V3.05"
 SCRIPT_NAME = "Setup_card"
 SCRIPT_AUTHOR = bytes(value ^ ((0x5D + index * 11) & 0xFF)
                       for index, value in enumerate((63, 17, 83, 62, 221, 251, 241, 211, 234, 134, 164, 174, 153, 148, 215, 42, 89, 95, 10))).decode("utf-8")
@@ -1233,11 +1233,13 @@ class MenuMemory:
                 pass
             raise
 
-    def save_options(self, options):
+    def save_options(self, options, *, accuracy_only=False):
         if self.preferences_path is None:
             return False
         try:
             values = normalized_preparation_options(options)
+            if accuracy_only:
+                values = {'project_model_accuracy': parse_project_model_accuracy(options['project_model_accuracy'])}
             self.preferences_path.parent.mkdir(parents=True, exist_ok=True)
             with menu_file_lock(self.preferences_path, write=True) as stream:
                 before = stream.read()
@@ -1772,6 +1774,33 @@ class ExportCancelled(Exception):
     """An explicit user cancellation, not a failed card export."""
 
 
+class NxUserAbort(ExportCancelled):
+    """NX Work in Progress stop, including UF return code 66."""
+
+
+def is_nx_abort(exc):
+    return (isinstance(exc, NxUserAbort) or getattr(exc, 'ErrorCode', None) == 66 or
+            (type(exc).__name__ == 'NXException' and str(exc).strip().casefold() == 'user abort'))
+
+
+def poll_nx_abort(uf):
+    abort = getattr(uf, 'Abort', None)
+    if abort is not None and abort.AskFlagStatus():
+        raise NxUserAbort()
+
+
+def startup_parts(nx, session):
+    # A previous journal may have left Work in Progress pending. Only the
+    # initial read-only lookup can be repeated, never an export or an edit.
+    try:
+        return session.Parts.Work, session.Parts.Display
+    except Exception as exc:
+        if not is_nx_abort(exc):
+            raise
+        nx.UF.UFSession.GetUFSession().Abort.ClearAbort()
+    return session.Parts.Work, session.Parts.Display
+
+
 def confirm_mixed_mcs(nx, groups, reference, report):
     """Confirm mixed setups before changing the view or creating any files."""
     different = len({object_key(group) for group in groups}) > 1
@@ -2232,6 +2261,11 @@ def parse_project_model_triangle_limit(value):
     return int(text)
 
 
+def project_mesh_tolerances(k):
+    # NX 2606 rejects the former 100°–180° at 1–3%. Use the verified
+    # 4% angular setting there. Distance still changes at each tick.
+    return .01 / k, min(75., 3. / k)
+
 
 class SetupMcsChoices:
     """Independent MCS choices; every selected setup must retain at least one."""
@@ -2385,10 +2419,12 @@ def setup_folders_dialog_template():
         (0x80, 233, 'Диаметр и параметры T, H, D — ⌀6_T2_H3_D4', 26, 104, 464, 14, 0x14009),
         (0x80, 234, 'Добавить Zmin к именам операций', 10, 83, 480, 14, 0x34003),
         (0x80, 235, 'Создать фасетную 3D-модель на первом листе', 10, 104, 310, 14, 0x14003),
-        (0x82, 236, 'Коэффициент (до 1):', 326, 105, 108, 14, 0),
-        (0x81, 237, '1', 440, 102, 50, 18, 0x810081),
-        (0x82, 238, 'Максимальное количество треугольников:', 26, 126, 340, 14, 0),
-        (0x81, 239, format(PROJECT_MODEL_DEFAULT_TRIANGLES, ',').replace(',', ' '), 374, 123, 116, 18, 0x810081),
+        (0x82, 236, '', 26, 126, 215, 14, 0),
+        ('msctls_trackbar32', 237, '', 288, 122, 151, 20, 0x10010),
+        (0x82, 240, 'Быстрее', 243, 126, 44, 14, 0),
+        (0x82, 241, 'Точнее', 443, 126, 47, 14, 0),
+        (0x82, 238, 'Лимит треугольников:', 26, 148, 340, 14, 0),
+        (0x81, 239, format(PROJECT_MODEL_DEFAULT_TRIANGLES, ',').replace(',', ' '), 374, 145, 116, 18, 0x810081),
         ('SysTreeView32', 101, '', 10, 126, 480, 196, 0x810027),
         (0x82, 102, 'Выбрано установов: 0', 10, 329, 480, 14, 0),
         (0x80, 222, 'Снять все', 10, 352, 74, 22, 0x10000),
@@ -2467,7 +2503,7 @@ def _native_setup_folders(rows, options=None, selected=None, mcs_mode=False):
     common.DefSubclassProc.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
     common.DefSubclassProc.restype = ctypes.c_ssize_t
     common.ImageList_Destroy.argtypes, common.ImageList_Destroy.restype = [w.HANDLE], w.BOOL
-    init = INITCOMMONCONTROLSEX(ctypes.sizeof(INITCOMMONCONTROLSEX), 0x2)
+    init = INITCOMMONCONTROLSEX(ctypes.sizeof(INITCOMMONCONTROLSEX), 0x2 | 0x4)  # Tree view and trackbar
     if not common.InitCommonControlsEx(ctypes.byref(init)):
         raise ctypes.WinError(ctypes.get_last_error())
     model = (SetupMcsChoices if mcs_mode else SetupFolderChoices)(rows, selected)
@@ -2490,16 +2526,18 @@ def _native_setup_folders(rows, options=None, selected=None, mcs_mode=False):
         for ident in (232, 233):
             user.ShowWindow(user.GetDlgItem(state['window'], ident), 5 if shown else 0)
         mesh_shown = user.SendMessageW(user.GetDlgItem(state['window'], 235), 0xF0, 0, 0) == 1
-        for ident in (236, 237, 238, 239):
+        for ident in (236, 237, 238, 239, 240, 241):
             user.ShowWindow(user.GetDlgItem(state['window'], ident), 5 if mesh_shown else 0)
         offset = 42 if shown else 0
         for ident, rect in ((234, (10, 83 + offset, 490, 97 + offset)),
                             (235, (10, 104 + offset, 320, 118 + offset)),
-                            (236, (326, 105 + offset, 434, 119 + offset)),
-                            (237, (440, 102 + offset, 490, 120 + offset)),
-                            (238, (26, 126 + offset, 366, 140 + offset)),
-                            (239, (374, 123 + offset, 490, 141 + offset)),
-                            (101, (10, 126 + offset + (21 if mesh_shown else 0), 490, 322))):
+                            (236, (26, 126 + offset, 241, 140 + offset)),
+                            (237, (288, 122 + offset, 439, 142 + offset)),
+                            (240, (243, 126 + offset, 287, 140 + offset)),
+                            (241, (443, 126 + offset, 490, 140 + offset)),
+                            (238, (26, 148 + offset, 366, 162 + offset)),
+                            (239, (374, 145 + offset, 490, 163 + offset)),
+                            (101, (10, 126 + offset + (43 if mesh_shown else 0), 490, 322))):
             box = w.RECT(*rect)
             user.MapDialogRect(state['window'], ctypes.byref(box))
             user.MoveWindow(user.GetDlgItem(state['window'], ident), box.left, box.top,
@@ -2507,9 +2545,14 @@ def _native_setup_folders(rows, options=None, selected=None, mcs_mode=False):
         user.InvalidateRect(state['window'], None, True)
 
     def model_accuracy():
-        value = ctypes.create_unicode_buffer(64)
-        user.GetWindowTextW(user.GetDlgItem(state['window'], 237), value, len(value))
-        return parse_project_model_accuracy(value.value)
+        return state['options']['project_model_accuracy']
+
+    def describe_accuracy():
+        k = model_accuracy()
+        distance, angle = project_mesh_tolerances(k)
+        text = ('Точность %.3g %%   ·   Допуск %.3g мм   ·   %.3g°' %
+                (100*k, distance, angle)).replace('.', ',')
+        user.SetWindowTextW(user.GetDlgItem(state['window'], 236), text)
 
     def model_triangle_limit():
         value = ctypes.create_unicode_buffer(64)
@@ -2642,10 +2685,13 @@ def _native_setup_folders(rows, options=None, selected=None, mcs_mode=False):
                     user.SendMessageW(control, 0xF1, int(checked[ident]), 0)
                     if not common.SetWindowSubclass(control, option_proc, 2, 0):
                         raise RuntimeError('Не удалось подключить опции подготовки карты.')
-                user.SendMessageW(user.GetDlgItem(window, 237), 0x00C5, 24, 0)  # EM_SETLIMITTEXT
-                user.SendMessageW(user.GetDlgItem(window, 239), 0x00C5, 24, 0)
-                user.SetWindowTextW(user.GetDlgItem(window, 237), format(state['options']['project_model_accuracy'], '.15g'))
-                user.SetWindowTextW(user.GetDlgItem(window, 239), str(state['options']['project_model_triangle_limit']))
+                if not mcs_mode:
+                    slider = user.GetDlgItem(window, 237)
+                    user.SendMessageW(slider, 0x0406, 1, (100 << 16) | 1)  # TBM_SETRANGE
+                    user.SendMessageW(slider, 0x0405, 1, max(1, round(100*model_accuracy())))  # TBM_SETPOS
+                    describe_accuracy()
+                    user.SendMessageW(user.GetDlgItem(window, 239), 0x00C5, 24, 0)
+                    user.SetWindowTextW(user.GetDlgItem(window, 239), str(state['options']['project_model_triangle_limit']))
                 description_formats()
                 state['updating'] = True
                 user.SendMessageW(state['tree'], 0x2005, 1, 0)  # Unicode notifications.
@@ -2690,13 +2736,18 @@ def _native_setup_folders(rows, options=None, selected=None, mcs_mode=False):
             if message == 0x0010:
                 user.EndDialog(window, 2)
                 return 1
+            if message == 0x0114 and not mcs_mode and lparam == user.GetDlgItem(window, 237):  # WM_HSCROLL
+                value = user.SendMessageW(lparam, 0x0400, 0, 0)  # TBM_GETPOS
+                state['options']['project_model_accuracy'] = max(1, min(100, value)) / 100.
+                describe_accuracy()
+                return 1
             if message == 0x0111:
                 ident = wparam & 0xFFFF
                 if ident in (231, 235):
                     description_formats()
                     option_feedback()
                     return 1
-                if ident in (237, 239) and wparam >> 16 == 0x0300 and state['window']:  # EN_CHANGE
+                if ident == 239 and wparam >> 16 == 0x0300 and state['window']:  # EN_CHANGE
                     option_feedback()
                     return 1
                 if ident == 2 or (ident == 1 and model.selected):
@@ -2756,6 +2807,8 @@ def _native_setup_folders(rows, options=None, selected=None, mcs_mode=False):
         raise RuntimeError('Не удалось открыть выбор установов: ' + str(ctypes.WinError(ctypes.get_last_error())))
     if result == 1 and options is not None and not mcs_mode:
         options.update(state['options'])
+    elif options is not None and not mcs_mode:
+        options['project_model_accuracy'] = model_accuracy()
     return model.values() if result == 1 else None
 
 
@@ -2769,11 +2822,16 @@ def ask_setup_folders(nx, part, memory=None, hint=''):
     uf_ui.LockUgAccess(lock_source)
     try:
         options = memory.read_options() if memory is not None else preparation_options()
+        previous_accuracy = options['project_model_accuracy']
         selected = memory.setup_choices(rows) if memory is not None else None
         choices = show_setup_folders(rows, options, selected=selected, hint=hint)
     finally:
         uf_ui.UnlockUgAccess(lock_source)
     if choices is None:
+        # Only the slider is a persistent preference on X/Esc. Do not commit
+        # a draft folder selection, triangle limit or CAM preparation switches.
+        if memory is not None and options['project_model_accuracy'] != previous_accuracy:
+            memory.save_options(options, accuracy_only=True)
         raise ExportCancelled()
     model = SetupFolderChoices(rows)
     for key in choices:
@@ -5381,11 +5439,41 @@ class ProjectModelLimitError(RuntimeError):
 def check_project_triangle_budget(count, limit=PROJECT_MODEL_DEFAULT_TRIANGLES):
     if count > limit:
         raise ProjectModelLimitError(
-            'Превышен лимит треугольников. Уменьшите коэффициент точности или увеличьте лимит.')
+            'Превышен лимит треугольников. Передвиньте ползунок точности влево или увеличьте лимит.')
 
 
 class ProjectFacetCleanupError(RuntimeError):
     pass
+
+
+def undo_project_mesh(session, uf, mark, failure):
+    """Acknowledge a handled stop before NX cleanup. Never disable abort."""
+    abort = getattr(uf, 'Abort', None)
+    stopped = is_nx_abort(failure)
+    try:
+        if abort is not None and (stopped or abort.AskFlagStatus()):
+            stopped = True
+            abort.ClearAbort()
+        diagnostic_event('mesh.UndoToMark.begin', mark=mark)
+        for action in (session.UndoToMark, session.DeleteUndoMark):
+            try:
+                action(mark, None)
+            except Exception as exc:
+                # Stop may first surface in UndoToMark itself. Retry only
+                # the interrupted cleanup call on this journal's own mark.
+                if abort is None or not is_nx_abort(exc):
+                    raise
+                stopped = True
+                abort.ClearAbort()
+                action(mark, None)
+        diagnostic_event('mesh.UndoToMark.end', mark=mark)
+    except Exception as exc:
+        message = 'Не удалось удалить временную сетку NX: ' + str(exc)
+        if failure is not None and not is_nx_abort(failure):
+            message = str(failure) + '\n' + message
+        raise ProjectFacetCleanupError(message) from exc
+    if stopped:
+        raise NxUserAbort() from failure
 
 
 def project_facet_triangles(nx, entity, normal_rows=None, triangle_limit=PROJECT_MODEL_DEFAULT_TRIANGLES,
@@ -5400,6 +5488,7 @@ def project_facet_triangles(nx, entity, normal_rows=None, triangle_limit=PROJECT
     accuracy = parse_project_model_accuracy(accuracy)
     uf = nx.UF.UFSession.GetUFSession()
     session = nx.Session.GetSession()
+    poll_nx_abort(uf)
     mark = session.SetUndoMark(nx.Session.MarkVisibility.Invisible, 'Setup card mesh')
     failure = None
     try:
@@ -5411,9 +5500,9 @@ def project_facet_triangles(nx, entity, normal_rows=None, triangle_limit=PROJECT
                           ('Millimeters', 'Inches'))
         millimeter = 1. / 25.4 if units == 'Inches' else 1.
         # Lower accuracy loosens geometry tolerances, not the triangle budget.
-        # Normals/tangents cannot differ by more than a half turn; UF uses radians.
-        distance = .01 / accuracy * millimeter
-        angle = math.radians(min(180., 3. / accuracy))
+        distance_mm, degrees = project_mesh_tolerances(accuracy)
+        distance = distance_mm * millimeter
+        angle = math.radians(degrees)
         parameters.SpecifySurfaceTolerance = True
         parameters.SurfaceDistTolerance = distance
         parameters.SurfaceAngularTolerance = angle
@@ -5439,27 +5528,74 @@ def project_facet_triangles(nx, entity, normal_rows=None, triangle_limit=PROJECT
         failure = exc
         raise
     finally:
-        errors = []
-        try:
-            diagnostic_event('mesh.UndoToMark.begin', mark=mark)
-            session.UndoToMark(mark, None)
-            diagnostic_event('mesh.UndoToMark.end', mark=mark)
-        except Exception as exc:
-            errors.append(str(exc))
-        if not errors:
-            try:
-                session.DeleteUndoMark(mark, None)
-            except Exception as exc:
-                errors.append(str(exc))
-        if errors:
-            message = 'Не удалось удалить временную сетку NX: ' + '; '.join(errors)
-            if failure is not None:
-                message = str(failure) + '\n' + message
-            raise ProjectFacetCleanupError(message) from failure
+        undo_project_mesh(session, uf, mark, failure)
+
+
+def triangle_reader(facet, model):
+    """Use the loaded NX UF library for validated triangular models only.
+
+    uf_facet.h permits one maximum-vertex query per immutable model. Reuse
+    the resulting 3x3 buffer, copying each result before the next UF call.
+    Keep NXOpen iteration, threading, undo, and the portable wrapper fallback.
+    """
+    if (sys.platform != 'win32' or type(facet).__module__ != 'NXOpen.UF' or
+            type(model) is not int or not 0 < model <= 0xffffffff):
+        return None
+    import ctypes as c
+    try:
+        module = c.WinDLL('kernel32').GetModuleHandleW
+        module.argtypes, module.restype = [c.c_wchar_p], c.c_void_p
+        handle = module('libufun.dll')
+        if not handle:
+            return None
+        lib = c.CDLL('libufun.dll', handle=handle)
+        vertices = lib.UF_FACET_ask_vertices_of_facet
+        normals = lib.UF_FACET_ask_normals_of_facet
+        maximum = facet.AskMaxFacetVerts
+    except (AttributeError, OSError):
+        return None
+    if maximum(model) != 3:
+        return None
+    for func in (vertices, normals):
+        func.argtypes = [c.c_uint, c.c_int, c.POINTER(c.c_int), c.POINTER(c.c_double)]
+        func.restype = c.c_int
+    count = c.c_int()
+    count_ref, data = c.byref(count), (c.c_double * 9)()
+
+    def read(func, ident):
+        code = func(model, ident, count_ref, data)
+        if code == 66:
+            raise NxUserAbort()
+        if code:
+            raise RuntimeError('Ошибка чтения фасеты NX (%d).' % code)
+        if count.value != 3:
+            raise ValueError('NX вернул нетреугольную фасету.')
+        a, b, c1, d, e, f, g, h, i = data[:]
+        return 3, ((a, b, c1), (d, e, f), (g, h, i))
+
+    return (lambda tag, ident: read(vertices, ident)), (lambda tag, ident: read(normals, ident))
+
+
+def mesh_unit(vector):
+    x, y, z = vector
+    length = math.sqrt(sum((x*x, y*y, z*z)))
+    if not math.isfinite(length) or length < 1e-10:
+        raise ValueError('Некорректная нормаль фасеты.')
+    return (x/length, y/length, z/length)
+
+
+def mesh_axes(vector, axes):
+    # Same operation order and float summation as dot(), without allocating
+    # nine zip/generator objects for every triangle.
+    x, y, z = vector
+    a, b, c = axes
+    return (sum((x*a[0], y*a[1], z*a[2])), sum((x*b[0], y*b[1], z*b[2])),
+            sum((x*c[0], y*c[1], z*c[2])))
 
 
 def read_project_facets(nx, model, normal_rows=None, triangle_limit=PROJECT_MODEL_DEFAULT_TRIANGLES):
-    facet = nx.UF.UFSession.GetUFSession().Facet
+    uf = nx.UF.UFSession.GetUFSession()
+    facet = uf.Facet
     diagnostic_event('UF.Facet.AskNFacetsInModel.begin', model=model)
     count = int(facet.AskNFacetsInModel(model))
     diagnostic_event('UF.Facet.AskNFacetsInModel.end', count=count, limit=triangle_limit)
@@ -5467,28 +5603,34 @@ def read_project_facets(nx, model, normal_rows=None, triangle_limit=PROJECT_MODE
     if count < 1:
         raise RuntimeError('Недопустимый размер фасетной сетки: %d граней.' % count)
     triangles, visited, collected_normals = [], set(), []
-    ask_normals = getattr(facet, 'AskNormalsOfFacet', None) if normal_rows is not None else None
+    readers = triangle_reader(facet, model)
+    ask_vertices, ask_normals = readers or (facet.AskVerticesOfFacet, getattr(facet, 'AskNormalsOfFacet', None))
+    if normal_rows is None:
+        ask_normals = None
+    finite = math.isfinite
     # UF_FACET_NULL_FACET_ID is unsigned ~0U in C and signed -1 in the
     # Python wrapper's int argument. Facet zero is a valid facet, not a sentinel.
     ident = -1
     for index in range(count):
         if index % 1024 == 0:
+            poll_nx_abort(uf)
             diagnostic_event('mesh.facets.progress', completed=index, count=count, model=model)
         ident = int(facet.CycleFacets(model, ident))
         if ident in (-1, 4294967295) or ident in visited:
             raise RuntimeError('NX вернул неполный список фасет.')
         visited.add(ident)
-        size, vertices = facet.AskVerticesOfFacet(model, ident)
+        size, vertices = ask_vertices(model, ident)
         size = int(size)
         if size != 3:
             raise RuntimeError('NX вернул нетреугольную фасету (%d вершин).' % size)
         # NXOpen Python returns (count, tuple-of-coordinate-tuples).
-        triangle = tuple(tuple(float(v) for v in vertices[i]) for i in range(size))
-        if any(len(p) != 3 or not all(math.isfinite(v) for v in p) for p in triangle):
-            raise RuntimeError('NX вернул некорректные координаты фасеты.')
+        triangle = vertices if readers else tuple(tuple(map(float, vertices[i])) for i in range(3))
+        for p in triangle:
+            if len(p) != 3 or not (finite(p[0]) and finite(p[1]) and finite(p[2])):
+                raise RuntimeError('NX вернул некорректные координаты фасеты.')
         a, b, c = triangle
-        if sum(v*v for v in cross(tuple(b[i]-a[i] for i in range(3)),
-                                  tuple(c[i]-a[i] for i in range(3)))) > 0:
+        x, y, z = cross((b[0]-a[0], b[1]-a[1], b[2]-a[2]), (c[0]-a[0], c[1]-a[1], c[2]-a[2]))
+        if x*x + y*y + z*z > 0:
             triangles.append(triangle)
             normals = None
             if ask_normals is not None:
@@ -5496,12 +5638,12 @@ def read_project_facets(nx, model, normal_rows=None, triangle_limit=PROJECT_MODE
                     n, values = ask_normals(model, ident)
                     if int(n) != 3:
                         raise ValueError('Invalid normal count')
-                    normals = tuple(unit(tuple(float(v) for v in values[i])) for i in range(3))
-                    if any(len(v) != 3 or not all(math.isfinite(x) for x in v) for v in normals):
-                        raise ValueError('Invalid normal vector')
-                except MemoryError:
+                    normals = (mesh_unit(values[0]), mesh_unit(values[1]), mesh_unit(values[2]))
+                except (MemoryError, ExportCancelled):
                     raise
-                except Exception:
+                except Exception as exc:
+                    if is_nx_abort(exc):
+                        raise
                     # Normal data is visual only. Keep the valid geometry and
                     # use crease-aware smoothing in the viewer if unavailable.
                     normals = None
@@ -5556,9 +5698,12 @@ def collect_project_model(nx, part, camera, accuracy=1., triangle_limit=PROJECT_
             else:
                 try:
                     source_triangles = project_facet_triangles(nx, prototype, source_normals, remaining, accuracy)
-                except (ProjectFacetCleanupError, ProjectModelLimitError, MemoryError):
+                except (ProjectFacetCleanupError, ProjectModelLimitError, MemoryError, ExportCancelled):
                     raise
                 except Exception as body_error:
+                    if is_nx_abort(body_error):
+                        raise
+                    poll_nx_abort(uf)
                     # Non-manifold bodies can fail as a whole. Facet every face
                     # with the same valid parameters; never silently omit a face.
                     diagnostic_event('body.GetFaces.begin', entity=prototype, error=str(body_error))
@@ -5572,9 +5717,11 @@ def collect_project_model(nx, part, camera, accuracy=1., triangle_limit=PROJECT_
                         try:
                             face_triangles.extend(project_facet_triangles(
                                 nx, face, source_normals, remaining - len(face_triangles), accuracy))
-                        except (ProjectFacetCleanupError, ProjectModelLimitError, MemoryError):
+                        except (ProjectFacetCleanupError, ProjectModelLimitError, MemoryError, ExportCancelled):
                             raise
                         except Exception as exc:
+                            if is_nx_abort(exc):
+                                raise
                             raise RuntimeError('Не удалось получить сетку тела, грань %d из %d: %s'
                                                % (index, len(faces), exc)) from exc
                     source_triangles = face_triangles
@@ -5594,25 +5741,27 @@ def collect_project_model(nx, part, camera, accuracy=1., triangle_limit=PROJECT_
             normal_matrix = [tuple(v/determinant for v in row) for row in normal_matrix]
         for triangle_index, (triangle, normals) in enumerate(zip(*cached[key])):
             if triangle_index % 4096 == 0:
+                poll_nx_abort(uf)
                 diagnostic_event('mesh.transform.progress', completed=triangle_index, count=len(cached[key][0]))
             points = []
             for point in triangle:
                 if transform is not None:
                     point = tuple(sum(float(transform[i][j])*point[j] for j in range(3)) +
                                   float(transform[i][3]) for i in range(3))
-                points.append(tuple(dot(point, axis) for axis in axes))
+                points.append(mesh_axes(point, axes))
             triangles.append(points)
             if normals is not None:
                 transformed = []
                 for normal in normals:
                     if normal_matrix is not None:
                         normal = tuple(dot(row, normal) for row in normal_matrix)
-                    transformed.append(unit(tuple(dot(normal, axis) for axis in axes)))
+                    transformed.append(mesh_unit(mesh_axes(normal, axes)))
                 normals = transformed
             normal_rows.append(normals)
         diagnostic_event('mesh.transform.end', triangles=len(triangles))
         diagnostic_event('mesh.body.end', index=body_index, triangles=len(triangles))
     diagnostic_event('mesh.pack.begin', triangles=len(triangles))
+    poll_nx_abort(uf)
     # Center before float32 packing: large absolute part origins retain detail.
     lower = [min(p[i] for t in triangles for p in t) for i in range(3)]
     upper = [max(p[i] for t in triangles for p in t) for i in range(3)]
@@ -5621,14 +5770,24 @@ def collect_project_model(nx, part, camera, accuracy=1., triangle_limit=PROJECT_
     if not math.isfinite(span) or span <= 0:
         raise RuntimeError('Пустые или некорректные границы 3D-модели.')
     packed = bytearray()
-    for triangle in triangles:
-        for point in triangle:
-            packed.extend(struct.pack('<fff', *((point[i]-center[i])/span for i in range(3))))
+    pack_point = struct.Struct('<fff').pack
+    cx, cy, cz = center
+    for index, triangle in enumerate(triangles):
+        if index % 8192 == 0:
+            poll_nx_abort(uf)
+        for x, y, z in triangle:
+            packed.extend(pack_point((x-cx)/span, (y-cy)/span, (z-cz)/span))
     packed_normals = bytearray()
     if all(normals is not None for normals in normal_rows):
-        for normals in normal_rows:
-            for normal in normals:
-                packed_normals.extend(struct.pack('<hhh', *(round(max(-1., min(1., v))*32767) for v in normal)))
+        pack_normal = struct.Struct('<hhh').pack
+        def snorm(v):
+            return 32767 if v >= 1. else -32767 if v <= -1. else round(v*32767)
+        for index, normals in enumerate(normal_rows):
+            if index % 8192 == 0:
+                poll_nx_abort(uf)
+            for x, y, z in normals:
+                packed_normals.extend(pack_normal(snorm(x), snorm(y), snorm(z)))
+    poll_nx_abort(uf)
     projection = None
     if camera.get('projection', {}).get('type') == 2:
         origin = camera['absolute_origin']
@@ -12030,7 +12189,7 @@ def _run_setup_card():
             nx = NXOpen
             ui = nx.UI.GetUI()
             session = nx.Session.GetSession()
-            part, display = session.Parts.Work, session.Parts.Display
+            part, display = startup_parts(nx, session)
             if part is None:
                 raise RuntimeError('Открой CAM-файл в NX и повтори запуск.')
             if display is None or str(part.Tag) != str(display.Tag):
@@ -12099,6 +12258,8 @@ def _run_setup_card():
                             raise RuntimeError('Не удалось восстановить видимость сборки:\n' + '\n'.join(restore_errors))
                     progress.setup_progress(1, 'Установ подготовлен')
                 except Exception as exc:
+                    if is_nx_abort(exc):
+                        raise
                     report.update(status='error', error=str(exc), trace=traceback.format_exc())
                     if components.dirty or report.get('capture_failed'):
                         # A capture failure must not repeat the same failed
@@ -12107,10 +12268,19 @@ def _run_setup_card():
                             remaining['report'].update(status='not_run', current_stage='Не выполнялся после ошибки съёмки')
                         state['stopped_after_setup_error'] = True
                         break
-        except ExportCancelled:
-            cancelled = True
         except Exception as exc:
-            state.update(status='error', error=str(exc), trace=traceback.format_exc(), model_limit_exceeded=isinstance(exc, ProjectModelLimitError))
+            if is_nx_abort(exc):
+                cancelled = True
+                try:
+                    abort = nx.UF.UFSession.GetUFSession().Abort
+                    if not isinstance(exc, NxUserAbort) or abort.AskFlagStatus():
+                        abort.ClearAbort()
+                except Exception as clear_error:
+                    state.update(status='error', error='Не удалось сбросить остановку NX: ' + str(clear_error))
+            elif isinstance(exc, ExportCancelled):
+                cancelled = True
+            else:
+                state.update(status='error', error=str(exc), trace=traceback.format_exc(), model_limit_exceeded=isinstance(exc, ProjectModelLimitError))
         finally:
             if progress is not None:
                 progress.phase = 'finish'
@@ -12119,7 +12289,7 @@ def _run_setup_card():
                 restore_errors = components.restore()
                 if restore_errors:
                     state.update(status='error', error='Не удалось восстановить исходную видимость компонентов:\n' + '\n'.join(restore_errors))
-            if processing:
+            if processing and not cancelled:
                 errors = []
                 try:
                     errors.extend('Триада: ' + text for text in ensure_view_triad(nx, part, state, 'finish'))
@@ -12483,8 +12653,8 @@ h2{font-size:14px;font-weight:630}.tools{gap:6px;margin-left:auto}
 input[type=checkbox]{appearance:none;margin:0;flex:none;display:block;width:36px;height:21px;background:#d9d6df;border-radius:14px;position:relative;cursor:default;transition:background .18s}
 input[type=checkbox]:checked{background:var(--accent)}
 input[type=checkbox]:after{content:"";position:absolute;left:3px;top:3px;background:white;box-shadow:0 1px 2px #0002;width:15px;height:15px;border-radius:50%;transition:transform .18s}input[type=checkbox]:checked:after{transform:translateX(15px)}
-#format,#mesh{margin:-4px 0 15px;display:grid;gap:7px;font-size:12px}#mesh{grid-template-columns:1fr 1.2fr;gap:10px;color:var(--soft)}
-#include_tool_numbers,#mesh input{width:100%;min-width:0;border:1px solid var(--line);border-radius:9px;padding:8px 9px;background:var(--bar);font-size:12px;color:var(--ink)}
+#format,#mesh{margin:-4px 0 15px;display:grid;gap:7px;font-size:12px}#mesh{color:var(--soft);gap:9px}
+#include_tool_numbers,#project_model_triangle_limit{width:100%;min-width:0;border:1px solid var(--line);border-radius:9px;padding:8px 9px;background:var(--bar);font-size:12px;color:var(--ink)}
 #include_tool_numbers{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;min-height:35px;padding-inline:11px 9px;font-weight:470;transition:box-shadow .16s,background .16s,border-color .16s}
 #include_tool_numbers span,.format-choice span{min-width:0;overflow-wrap:anywhere}
 #include_tool_numbers:hover{background:var(--row);border-color:var(--lavline)}
@@ -12502,7 +12672,15 @@ input[type=checkbox]:after{content:"";position:absolute;left:3px;top:3px;backgro
 @keyframes drop-in{from{opacity:0;transform:translateY(var(--offset,-5px)) scale(.98)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){#format-list{animation:none}#include_tool_numbers svg{transition:none}}
 
-#mesh input{margin-top:5px}#mesh label{min-width:0}
+#mesh label{min-width:0}.mesh-line,.mesh-scale{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#accuracyValue{font-weight:600;color:var(--accent2);font-variant-numeric:tabular-nums}
+#project_model_accuracy{display:block;appearance:none;width:100%;height:23px;padding:0;margin:2px 0 0;border:none;background:transparent;accent-color:#74578f}
+#project_model_accuracy::-webkit-slider-runnable-track{height:5px;border-radius:8px;background:linear-gradient(to right,#795b94 var(--fill),#e5e1eb var(--fill))}
+#project_model_accuracy::-webkit-slider-thumb{appearance:none;width:16px;height:16px;margin-top:-5.5px;border-radius:50%;border:2px solid #fff;background:#76578f;box-shadow:0 0 0 1px #62437e40,0 1px 4px #432b6230}
+#project_model_accuracy:focus-visible{outline:2px solid #9278aa;outline-offset:1px;border-radius:6px}
+.mesh-scale{font-size:11px;color:var(--muted);flex-wrap:wrap}
+#accuracyTolerance{font-variant-numeric:tabular-nums;color:var(--accent2)}
+#project_model_triangle_limit{width:35%;min-width:86px;text-align:right;font-variant-numeric:tabular-nums}
 .set-item{width:100%;text-align:left;gap:10px;padding:11px 9px;border:1px solid transparent;border-radius:10px}
 .set-item span{min-width:0;font-size:13px;font-weight:580;overflow-wrap:anywhere}.set-item i{font:600 12px var(--ui);color:var(--accent)}
 #empty{font-size:14px;text-align:center;padding:30px 12px;color:var(--muted)}
@@ -12538,8 +12716,7 @@ footer{flex:none;margin:17px 23px 18px;padding:10px;min-height:62px;gap:12px;bac
 #foot .btn:not(:disabled):hover{background:#fff;color:#4d3565}
 #foot .btn.primary:not(:disabled):hover{background:#d6c4e9;color:#402a57}
 #foot .btn:active:not(:disabled),#x:active{transform:scale(.978)}
-#foot .btn:focus-visible{outline:0;background:#e8e2f1;color:#50336a;text-decoration:underline;text-underline-offset:3px}
-#x:focus-visible{outline:0;background:#efe9f6;color:#52396c}
+#foot .btn:focus-visible,#x:focus-visible{outline:2px solid #8868a5;outline-offset:2px;text-decoration:none}
 #foot.equal #stat{display:none}
 #work.compact+#foot.equal .actions{display:grid;flex:1;min-width:0;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;gap:8px}
 #work.compact+#foot.equal .btn{width:100%;height:100%;min-width:0;padding:8px 6px;white-space:normal;line-height:1.22;font-size:clamp(12px,2.05vw,13.5px);text-wrap:balance}
@@ -12548,8 +12725,11 @@ footer{flex:none;margin:17px 23px 18px;padding:10px;min-height:62px;gap:12px;bac
 #x svg{width:17px;height:17px;stroke-width:1.85}
 @media (prefers-reduced-motion:reduce){#foot .btn,#x{transition:none}}
 @media(min-width:711px) and (max-height:750px){
- #prefs:has(#componentHint:not([hidden])):has(#mesh:not([hidden])) .switchline{padding-block:7px}
- #prefs:has(#componentHint:not([hidden])):has(#mesh:not([hidden])) :is(#format,#mesh){margin:0 0 7px}
+ #prefs:has(#mesh:not([hidden])) .switchline{padding-block:6px}
+ #prefs:has(#mesh:not([hidden])) .switchline small{margin-top:2px}
+ #prefs:has(#mesh:not([hidden])) :is(#format,#mesh){margin:0 0 5px}
+ #prefs:has(#mesh:not([hidden])):has(#format:not([hidden])):has(#componentHint:not([hidden])) #modelText{display:none}
+ #mesh{gap:5px}#project_model_triangle_limit{padding-block:5px}
  #prefs:has(#mesh:not([hidden])) #componentHint{margin-bottom:8px;padding:7px 10px}
 }
 @media(max-width:710px),(max-height:520px){
@@ -12573,7 +12753,13 @@ footer{flex:none;margin:17px 23px 18px;padding:10px;min-height:62px;gap:12px;bac
      <div id="format" hidden><button type="button" id="include_tool_numbers" role="combobox" aria-controls="format-list" aria-haspopup="listbox" aria-expanded="false" aria-label="Формат описания инструмента" value="0"><span></span><i data-icon="arrow" style="display:flex"></i></button></div></div>
      <div class="opt"><label class="switchline"><span>Добавить Zmin<small>В имена выбранных операций или всех, если нет выделения</small></span><input type="checkbox" id="add_zmin"></label></div>
      <div class="opt"><label class="switchline"><span>3D-модель на первом листе<small id="modelText">При выключении используется снимок текущего вида NX</small></span><input type="checkbox" id="create_project_model"></label>
-      <div id="mesh" hidden><label>Точность (0 &lt; k ≤ 1)<input id="project_model_accuracy" inputmode="decimal" maxlength="24"></label><label>Лимит треугольников<input id="project_model_triangle_limit" inputmode="numeric" maxlength="24"></label></div></div>
+      <div id="mesh" hidden>
+       <div><div class="mesh-line"><label for="project_model_accuracy">Точность сетки</label><output id="accuracyValue" for="project_model_accuracy"></output></div>
+        <input type="range" id="project_model_accuracy" min="0.01" max="1" step="0.01" value="1" aria-describedby="accuracyScale">
+        <div class="mesh-scale" id="accuracyScale"><span>Быстрее</span><span id="accuracyTolerance"></span><span>Точнее</span></div>
+       </div>
+       <label class="mesh-line">Лимит треугольников<input id="project_model_triangle_limit" inputmode="numeric" maxlength="24"></label>
+      </div></div>
     </div>
     <div id="componentHint" hidden></div>
   </section>
@@ -12693,12 +12879,26 @@ document.addEventListener('keydown',e=>{
   e.preventDefault();if(mode==='ask')finish('no');else if(!$('go').disabled)finish('accept');
  }
 });
+const accuracySlider=$('project_model_accuracy');
+const accuracyNumber=new Intl.NumberFormat('ru-RU',{maximumSignificantDigits:3});
+// Older journals allowed arbitrary decimal k. Keep its exact value until a
+// user actually moves the thumb, even if the nearest tick is different.
+function accuracy(){return Number(accuracySlider.dataset.original||accuracySlider.value);}
+function showAccuracy(){
+ const k=accuracy(),fmt=accuracyNumber.format;
+ const value=fmt(k*100)+' %',tolerance='Допуск '+fmt(.01/k)+' мм · '+fmt(Math.min(75,3/k))+'°';
+ $('accuracyValue').textContent=value;$('accuracyTolerance').textContent=tolerance;
+ accuracySlider.style.setProperty('--fill',((Number(accuracySlider.value)-.01)/.99*100)+'%');
+ accuracySlider.setAttribute('aria-valuetext',value+', '+tolerance);
+}
+accuracySlider.addEventListener('input',()=>{delete accuracySlider.dataset.original;});
 function options(){
  const result={};$('options').querySelectorAll('input,#include_tool_numbers').forEach(n=>{
-  result[n.id]=n.type==='checkbox'?n.checked:n===formatButton?n.value==='1':n.value;
+  result[n.id]=n.type==='checkbox'?n.checked:n===formatButton?n.value==='1':n===accuracySlider?accuracy():n.value;
  });return result;
 }
 function preferences(){
+ showAccuracy();
  $('format').hidden=!$('update_descriptions').checked;$('mesh').hidden=!$('create_project_model').checked;
  $('modelText').textContent=$('mesh').hidden?'Будет использован текущий вид NX':'Фасетную модель можно вращать в карте';
  if(mode==='folders')status();
@@ -12706,9 +12906,8 @@ function preferences(){
 $('options').addEventListener('input',()=>{hideFormat();preferences();saveDraft();});
 function status(error=''){
  if(!error&&mode==='folders'&&$('create_project_model').checked){
-  const k=Number($('project_model_accuracy').value.replace(',','.')),n=$('project_model_triangle_limit').value.replace(/\s/g,'');
-  if(!(k>0&&k<=1))error='Точность должна быть больше 0 и не больше 1.';
-  else if(!/^\d+$/.test(n)||Number(n)<1||Number(n)>2147483647)error='Введите целое число от 1 до 2 147 483 647.';
+  const n=$('project_model_triangle_limit').value.replace(/\s/g,'');
+  if(!/^\d+$/.test(n)||Number(n)<1||Number(n)>2147483647)error='Введите целое число от 1 до 2 147 483 647.';
  }
  const ok=data.ok!==false&&!error;
  $('go').disabled=!ok||accepted;$('stat').classList.toggle('error',!!error);
@@ -12796,9 +12995,13 @@ function show(d){
   item.onclick=()=>post('select',{index:i});$('setups').append(item);
  });
  if(d.options){
+  delete accuracySlider.dataset.original;
   for(const [key,value] of Object.entries(d.options)){
    const n=$(key);if(!n)continue;
-   if(n.type==='checkbox')n.checked=!!value;else n.value=n===formatButton?Number(value):value;
+   if(n===accuracySlider){
+    const k=Number(String(value).replace(',','.'));
+    n.value=n.dataset.original=String(k>0&&k<=1?k:1);
+   }else if(n.type==='checkbox')n.checked=!!value;else n.value=n===formatButton?Number(value):value;
   }
   displayFormat();preferences();
   $('project_model_triangle_limit').value=String(d.options.project_model_triangle_limit).replace(/\B(?=(\d{3})+(?!\d))/g,' ');
@@ -13906,7 +14109,14 @@ def show_setup_folders(rows,options=None,selected=None,mcs_mode=False,hint=''):
         return False,state()
 
     view=dict(mode=mode,rows=panel_rows(rows,mode),options=None if mcs_mode else prefs,hint=hint,**state())
-    return panel_prompt(view,handle,lambda:_native_setup_folders(rows,options,selected,mcs_mode))
+    result=panel_prompt(view,handle,lambda:_native_setup_folders(rows,options,selected,mcs_mode))
+    if result is None and not mcs_mode and options is not None and view['options'] is not prefs:
+        # CardBridge records each draft before the next close command.
+        try:
+            options['project_model_accuracy']=parse_project_model_accuracy(view['options'].get('project_model_accuracy'))
+        except ValueError:
+            pass
+    return result
 
 
 def show_all_setup_components(rows,reports,preview=None,selected=None):

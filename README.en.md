@@ -15,7 +15,7 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 | File | Version | Purpose | Guide |
 | --- | --- | --- | --- |
 | [NX_Setup_Prototype.py](scripts/NX_Setup_Prototype.py) | V2.73 | Editable sheets with views, tools, operations and per-setup times on the first sheet. | [All features](docs/en/setup-card.md) |
-| [Setup_card.py](scripts/Setup_card.py) | V3.04 | Setup_card_V3.04 with WebView2, search, per-setup times and SmartBook styling. | [All features](docs/en/setup-card-v3.md) |
+| [Setup_card.py](scripts/Setup_card.py) | V3.05 | Setup_card_V3.05 with WebView2, search, per-setup times and SmartBook styling. | [All features](docs/en/setup-card-v3.md) |
 | [NX_Postprocess_To_Machine.cs](scripts/NX_Postprocess_To_Machine.cs) | V1.50 | NC programs and FANUC BIN output to machine folders or removable media. | [All features](docs/en/postprocess.md) |
 | [NX_Operation_Zmin.py](scripts/NX_Operation_Zmin.py) | V1.09 | Add minimum Z to operation names, including supported spot-drilling and through-hole drilling cycles. | [All features](docs/en/zmin.md) |
 | [NX_Rename_Operations_In_Selected_Folder.cs](scripts/NX_Rename_Operations_In_Selected_Folder.cs) | V1.04 | Rename operations in CAM tree order. | [All features](docs/en/rename-operations.md) |
@@ -43,7 +43,11 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 
 Each guide covers features, use, settings, output files and limitations. See the [changelog](CHANGELOG.en.md) for release history.
 
-### Latest update — Setup_card_V3.04 · 2027-01-01
+### Latest update — Setup_card_V3.05 · 2027-01-01
+
+3D mesh reading is faster with the same tolerances. The slider remembers the selected precision. The journal can run again after an NX stop. A focus ring identifies the active button. [Details](docs/en/setup-card-v3.md#latest-release).
+
+### Also released — Setup_card_V3.04 · 2027-01-01
 
 The menu and autosave service no longer leave background threads in the NX journal. The menu stays closed during NX shutdown. [Details](docs/en/setup-card-v3.md#latest-release).
 
