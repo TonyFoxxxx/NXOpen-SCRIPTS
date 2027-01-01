@@ -32,7 +32,19 @@ function countLine(c){return 'Обновить: '+c.up+' · Установить
 function ensureFocus(s,list=visible(s)){if(!list.some(r=>r.id===s.focus))s.focus=list[0]?.id||'';return list}
 function setFilter(s,f){s.filter=s.filter===f?'all':f;ensureFocus(s);s.last=null}
 function setSort(s,k){s.dir=s.sort===k?-s.dir:(k==='release_date'?-1:1);s.sort=k;ensureFocus(s)}
-function toggle(s,id,want){const r=s.rows.find(r=>r.id===id);if(!r||!op(r))return false;const on=want==null?!s.chosen.has(id):!!want;if(on)s.chosen.add(id);else s.chosen.delete(id);s.last=null;return true}
+function toggle(s,id,want,highlighted){
+ const target=s.rows.find(r=>r.id===id);
+ if(!target||!op(target))return false;
+ const on=want==null?!s.chosen.has(id):want;
+ // Apply the clicked checkbox state, not a separate inversion for each row.
+ const group=op(target)==='update'&&highlighted.has(id);
+ for(const r of s.rows){
+  if(r.id!==id&&!(group&&op(r)==='update'&&highlighted.has(r.id)))continue;
+  if(on)s.chosen.add(r.id);else s.chosen.delete(r.id);
+ }
+ s.last=null;
+ return true;
+}
 function status(r){const k=kind(r);return '<span class="status" data-kind="'+k+'">'+ico(KIND[k][1])+esc(KIND[k][0])+'</span>'}
 function cells(s,r){const active=r.id===s.focus,updated=newer(r);const loc=r.installed?esc(r.installed):'<span class="notver">'+(r.exists?'Без версии':'—')+'</span>';return '<tr data-id="'+esc(r.id)+'"'+(active?' class="current" aria-current="true" tabindex="0"':' tabindex="-1"')+'><td class="checkcell"><span class="checkwrap"><input type="checkbox" aria-label="'+esc((op(r)?labelOp(r):'Выбор недоступен')+': '+r.name)+'"'+(s.chosen.has(r.id)?' checked':'')+(op(r)?'':' disabled')+'><span class="box">'+ico('check')+'</span></span></td><td><span class="rowname" title="'+esc(r.name)+'">'+esc(r.name)+'</span><span class="filename" title="'+esc(r.file)+'">'+esc(r.file)+'</span><span class="mobile-status">'+status(r)+'</span></td><td class="vercell" title="'+esc(local(r))+'">'+loc+'</td><td class="vercell"'+(updated?' aria-label="Доступна новая версия: '+esc(r.available)+'"':'')+'>'+esc(r.available)+'</td><td class="datecell">'+dateCell(r.release_date)+'</td><td class="statecol">'+status(r)+'</td></tr>'}
 function details(r,opened=false){if(!r)return '<p class="blank-detail">В этом списке нет скриптов.</p>';const k=kind(r);const statusText={update:'Доступно обновление',manual:'Требуется ручной выбор',install:'Доступен к установке',current:'Установлена эта версия',ahead:'Установлена более новая версия',blocked:'Недоступно'}[k];const val=local(r),warn=(r.reason||'')+(r.self&&op(r)?' Апдейтер заменится после закрытия окна.':'');return '<div class="detailhead"><div class="eyebrow">О скрипте <span class="format">'+esc(r.file.split('.').pop().toUpperCase())+'</span></div><h2>'+esc(r.name)+'</h2><p>'+esc(r.description)+'</p></div><div class="versions"><div class="vnode"><small>На ПК</small><b'+(r.installed?'':' class="word"')+'>'+esc(val)+'</b></div>'+ico('arrow')+'<div class="vnode target"><small>В каталоге</small><b>'+esc(r.available)+'</b></div></div><div class="infoblock"><div class="status" data-kind="'+k+'">'+ico(KIND[k][1])+esc(statusText)+'</div>'+(warn?'<p class="note">'+esc(warn.trim())+'</p>':'')+'<details class="location"'+(opened?' open':'')+'><summary>'+ico('folder')+'Расположение файлов'+ico('down','ic twist')+'</summary><dl class="filedata"><dt>'+(r.exists?'Рабочий файл':'Путь установки')+'</dt><dd><code>'+esc(r.target)+'</code></dd><dt>Источник</dt><dd><code>'+esc(r.source)+'</code></dd></dl></details></div>'}
@@ -52,7 +64,7 @@ function mount(){
  function selectedRow(){return s.rows.find(r=>r.id===s.focus)}
  function foot(){const c=counts(s);$('apply').disabled=locked()||!c.n;$('summary').textContent=({loading:'Проверка каталога…',applying:'Установка и обновление…',error:'Проверка не завершена',pending:'Апдейтер готов к замене'})[phase]||'Выбрано: '+c.n;$('breakdown').textContent=phase==='ready'?(c.n?countLine(c):lastResult||countLine(c)):phase==='pending'?'Закройте окно для замены апдейтера.':'';$('breakdown').title=c.hidden?'Скрыто фильтром: '+c.hidden:''}
  function detail(){const r=selectedRow();const old=$('detailBody').querySelector('.location');const wasOpen=old?.open||false;$('detailBody').innerHTML=details(r,wasOpen);$('compactName').textContent=r?'О скрипте · '+r.name:'О скрипте';$('compactInspector').disabled=!r;$('inspector').classList.toggle('expanded',compactOpen&&!!r);$('compactInspector').setAttribute('aria-expanded',String(compactOpen&&!!r))}
- // The inspection range is independent of s.chosen (files approved for installation).
+ // Highlighting alone never changes the files selected for installation.
  const view=$('tableScroll'),header=view.querySelector('th');
  let anchor='',highlighted=new Set(),drag=null,frame=0,dragged=false;
  function paintRows(ids){
@@ -72,6 +84,11 @@ function mount(){
  function focusRow(tr){
   anchor=tr.dataset.id;
   inspect(tr,new Set([anchor]));
+ }
+ function focusCheckbox(tr){
+  // Native checkbox focus precedes change. Keep the range and its Shift anchor.
+  if(highlighted.has(tr.dataset.id))inspect(tr,highlighted);
+  else focusRow(tr);
  }
  function inspectRange(tr,from,base,remove=false){
   const a=from.sectionRowIndex,b=tr.sectionRowIndex,ids=new Set(base);
@@ -171,12 +188,15 @@ function mount(){
  tbody.addEventListener('change',e=>{
   const tr=e.target.closest('tr[data-id]');
   if(locked()||!tr||!e.target.matches('input'))return;
-  focusRow(tr);toggle(s,tr.dataset.id,e.target.checked);lastResult='';foot();
+  focusCheckbox(tr);toggleRow(tr,e.target.checked);
  });
- function toggleRow(tr){
-  const id=tr.dataset.id;
+ function toggleRow(tr,want){
+  if(!toggle(s,tr.dataset.id,want,highlighted))return;
+  for(const row of tbody.rows){
+   const input=row.querySelector('input'),checked=s.chosen.has(row.dataset.id);
+   if(input.checked!==checked)input.checked=checked;
+  }
   lastResult='';
-  if(toggle(s,id))tr.querySelector('input').checked=s.chosen.has(id);
   foot();
  }
  tbody.addEventListener('dblclick',e=>{
@@ -187,7 +207,8 @@ function mount(){
  });
  tbody.addEventListener('focusin',e=>{
   const tr=e.target.closest('tr[data-id]');
-  if(!locked()&&tr&&tr.dataset.id!==s.focus)focusRow(tr);
+  if(locked()||!tr||tr.dataset.id===s.focus)return;
+  if(e.target.matches('input'))focusCheckbox(tr);else focusRow(tr);
  });
  tbody.addEventListener('keydown',e=>{
   const tr=e.target.closest('tr[data-id]');

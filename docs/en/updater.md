@@ -1,10 +1,16 @@
-# Script updater V1.25
+# Script updater V1.26
 
 [Русский](../updater.md) | **English** · [Script](../../scripts/NX_Update_Scripts.py) · [Installation and buttons](installation.md)
 
 ## Latest release
 
-**V1.25 · 2027-01-01.** One or more catalog rows can now be highlighted across their full width without a stripe on the left. In all four color schemes, highlighting rows for inspection is independent of installation checkboxes.
+**V1.26 · 2027-01-01.** A single checkbox now checks or clears all highlighted updates. The rows stay highlighted.
+
+## How to check several updates
+
+Highlight the rows and click the checkbox next to any highlighted update. An empty box checks the group, and a checked box clears it. This also works when only some boxes were checked initially.
+
+The group includes only highlighted rows that qualify for **Show updates**, including manual updates and the updater itself when eligible. Review any warnings before confirming. Check new installations individually. Unavailable rows and checkmarks outside the group are unaffected.
 
 - **Click** a row to highlight it. Hold the left mouse button and drag up or down to extend the range. Drag back to shrink it. The list scrolls automatically at either edge.
 - **Shift + click** or **Shift + ↑/↓** extends or shrinks a range. **Ctrl + click** adds or removes an individual row.
@@ -54,7 +60,7 @@ Numbering journal code and its INI/workbook are handled separately. You can conn
 
 ## Upgrading to V1.20
 
-V1.20 introduced extended versions such as V1.30.10. From V1.13–V1.19, select only the updater in the old window and install the current V1.25. Close and reopen it to load the full catalog. V1.12 and older require [one manual migration](installation.md).
+V1.20 introduced extended versions such as V1.30.10. From V1.13–V1.19, select only the updater in the old window and install the current V1.26. Close and reopen it to load the full catalog. V1.12 and older require [one manual migration](installation.md).
 
 ## Runtime and catalog
 

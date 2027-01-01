@@ -64,6 +64,39 @@ class Browser(unittest.TestCase):
         self.assertEqual(page.locator('#rows input:checked').count(), 1)
         self.assertTrue(row('First').locator('input').is_checked())
 
+    def assert_group_checks(self, page, row):
+        def checked():
+            return page.locator('#rows tr:has(input:checked)').evaluate_all('rs => rs.map(r => r.dataset.id)')
+
+        def highlighted():
+            return page.locator('#rows tr.current').evaluate_all('rs => rs.map(r => r.dataset.id)')
+
+        # The range survived sorting. It contains a checked update, an unchecked
+        # manual update and a new installation. Click away from the focused row.
+        group = ['First', 'New', 'OldManual']
+        row('OldManual').locator('input').click()
+        self.assertEqual(checked(), ['First', 'OldManual'])
+        self.assertEqual(highlighted(), group)
+        self.assertEqual(page.locator('#breakdown').inner_text(), 'Обновить: 2 · Установить: 0')
+        page.locator('#apply').click()
+        self.assertEqual(page.locator('#review li').count(), 2)
+        self.assertIn('OldManual', page.locator('#review').inner_text())
+        page.locator('#confirm [data-dismiss]').click()
+
+        row('First').locator('input').click()
+        self.assertEqual(checked(), [])
+        self.assertTrue(page.locator('#apply').is_disabled())
+        self.assertEqual(highlighted(), group)
+        row('First').locator('input').click()
+        self.assertEqual(checked(), ['First', 'OldManual'])
+        self.assertEqual(highlighted(), group)
+
+        # Removing a row with Ctrl must exclude it from the next checkbox change.
+        row('First').locator('.rowname').click(modifiers=['Control'])
+        row('OldManual').locator('input').click()
+        self.assertEqual(checked(), ['First'])
+        self.assertEqual(highlighted(), ['New', 'OldManual'])
+
     def test_r10_selection_dates_resize_retry_confirm_and_disk_install(self):
         fx=base.UpdaterTests();fx.setUp();self.addCleanup(fx.doCleanups);u=base.u
         ini=fx.root/'NX_Update_Scripts.ini';ini.write_text('[Paths]\nworking_folder='+str(fx.root))
@@ -103,6 +136,7 @@ class Browser(unittest.TestCase):
             page.locator('[data-sort="release_date"]').click();self.assertEqual(rows.last.get_attribute('data-id'),'Current')
             self.assertEqual(page.locator('#rows tr.current').evaluate_all('rs => rs.map(r => r.dataset.id)'),
                              ['First', 'New', 'OldManual'])
+            self.assert_group_checks(page, row)
             self.assertEqual(rows.first.get_attribute('data-id'),'First');page.locator('[data-sort="release_date"]').click()
             self.assertEqual(rows.first.get_attribute('data-id'),'OldManual')
             page.locator('#filterUpdate').click();self.assertEqual(rows.count(),2)

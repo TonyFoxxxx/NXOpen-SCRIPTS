@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2027-01-01 — Script updater V1.26
+
+One checkbox controls all highlighted updates. Click an empty box to check the group or a checked box to clear it. The rows stay highlighted. New installations and checkmarks outside the group are unaffected. [Details](docs/en/updater.md#latest-release).
+
 ## 2027-01-01 — Script updater V1.25
 
 Catalog rows now have a full-width highlight without a stripe on the left in all four color schemes. Drag or use Shift to highlight a range and Ctrl to toggle individual rows. The list scrolls at its edges. Dragging neither selects text nor changes installation checkboxes. [Details](docs/en/updater.md#latest-release).
