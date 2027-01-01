@@ -77,7 +77,8 @@ def _run_panel(directory, loader):
       if(item.mode==='folders'){
         if(item.selected.length){
           if($('number_operations').checked && $('include_tool_numbers').value==='1'
-             && $('query').value==='F1' && document.querySelectorAll('.row.on').length===1)
+             && $('query').value==='F1' && document.querySelectorAll('.row.on').length===1
+             && document.querySelector('.row.on .setup-order')?.textContent==='Установ 1')
             $('go').click();
           else $('back').click();
         }else{
@@ -111,6 +112,9 @@ def _run_panel(directory, loader):
       else if(item.mode==='mcs') $('all').click();
       else if(item.mode==='report') $('go').click();
      }else if(item.type==='state'){
+        if(mode==='folders' && (document.querySelector('.row.on .setup-order')?.textContent!=='Установ 1'
+           ||document.querySelector('.row.on .number')?.textContent!=='1 оп.'
+           ||document.querySelector('.row:not(.on) .setup-order:not([hidden])'))){$('back').click();return;}
         if(mode==='folders' && data.rows[0].name==='Cancel after edits')$('x').click();
         else if(mode==='folders' && data.rows[0].name==='Recover')post('fixtureExit');
         else $('go').click();

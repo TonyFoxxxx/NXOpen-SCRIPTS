@@ -20,12 +20,12 @@
     },
     {
       "id": "Setup_card",
-      "name": "Setup_card_V3.07",
+      "name": "Setup_card_V3.08",
       "file": "Setup_card.py",
-      "version": "V3.07",
+      "version": "V3.08",
       "path": "scripts/Setup_card.py",
-      "sha256": "80a18d828527bbe43ec875f966334ec4003a6669a2ff099e000d27d483c480ee",
-      "description": "Карта наладки A4 с выбором установов и точности 3D-сетки. Общая настройка фоновой работы WebView2.",
+      "sha256": "dedb2a820f51d7bee56bae39e1bf1eddb0312b03a79383de4672598e1b6beb80",
+      "description": "Карта наладки A4 с номерами установов рядом с выбранными программами, настройкой точности 3D-сетки и общим фоновым режимом WebView2.",
       "release_date": "2027-01-02"
     },
     {

@@ -15,7 +15,7 @@
 | Файл | Версия | Назначение | Руководство |
 | --- | --- | --- | --- |
 | [NX_Setup_Prototype.py](scripts/NX_Setup_Prototype.py) | V2.73 | Карта наладки с видами, инструментами, операциями и временем по установам на первом листе. | [Все функции](docs/setup-card.md) |
-| [Setup_card.py](scripts/Setup_card.py) | V3.07 | Setup_card_V3.07 с меню WebView2, поиском, сводкой времени и оформлением SmartBook. | [Все функции](docs/setup-card-v3.md) |
+| [Setup_card.py](scripts/Setup_card.py) | V3.08 | Setup_card_V3.08 с меню WebView2, поиском, номерами установов, сводкой времени и оформлением SmartBook. | [Все функции](docs/setup-card-v3.md) |
 | [NX_Postprocess_To_Machine.cs](scripts/NX_Postprocess_To_Machine.cs) | V1.50 | Вывод управляющих программ и FANUC BIN в папку станка или на носитель. | [Все функции](docs/postprocess.md) |
 | [POSTPROCESSING_MENU.cs](scripts/POSTPROCESSING_MENU.cs) | V2.02 | Отдельное меню на WebView2 с фоновым подключением к папкам станков. | [Все функции](docs/postprocess.md) |
 | [NX_Operation_Zmin.py](scripts/NX_Operation_Zmin.py) | V1.09 | Добавление минимального Z к именам операций, включая поддерживаемые циклы центрования и сквозного сверления. | [Все функции](docs/zmin.md) |
@@ -44,7 +44,11 @@
 
 По ссылке **«Все функции»** доступны возможности скрипта, порядок запуска, настройки, создаваемые файлы и ограничения. Изменения между версиями перечислены в [CHANGELOG.md](CHANGELOG.md).
 
-### Последнее обновление — POSTPROCESSING_MENU V2.02 · 02.01.2027
+### Последнее обновление — Setup_card_V3.08 · 02.01.2027
+
+Рядом с числом операций у каждой отмеченной программы виден номер **«Установ 1»**, **«Установ 2»** и так далее. При изменении выбора номера пересчитываются по дереву Program Order. [Подробнее](docs/setup-card-v3.md#изменения-последней-версии).
+
+### Также опубликовано — POSTPROCESSING_MENU V2.02 · 02.01.2027
 
 [POSTPROCESSING_MENU](docs/postprocess.md) подключён к общему быстрому запуску WebView2. В окне проверки MCS видны количество операций по каждой привязке и строки, которые стоит проверить. То же предупреждение о быстром запуске показывают NX_Update_Scripts V1.28, Setup_card V3.07, PATTERN_CURVE V1.17 и DXF V1.24.
 

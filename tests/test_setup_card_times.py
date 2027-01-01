@@ -102,7 +102,7 @@ class TimeSummary(unittest.TestCase):
         entry['report']['operation_rows'] = [dict(kind='group', depth=1, seconds=28)]
         self.assertEqual(NEW.setup_time(entry), (None, False))
         self.assertEqual(CARD.SCRIPT_AUTHOR, NEW.SCRIPT_AUTHOR)
-        self.assertEqual(NEW.DISPLAY_NAME, 'Setup_card_V3.07')
+        self.assertEqual(NEW.DISPLAY_NAME, 'Setup_card_V3.08')
         self.assertIn('type="range" id="project_model_accuracy"', NEW.PANEL_HTML)
         self.assertIn('#foot .btn:focus-visible', NEW.PANEL_HTML)
         self.assertNotIn('text-decoration:underline', NEW.PANEL_HTML)
@@ -199,6 +199,19 @@ class MenuTests(unittest.TestCase):
         self.assertIn('error',self.states[-1])
         self.assertEqual(options['project_model_triangle_limit'],320000)
         self.assertAlmostEqual(options['project_model_accuracy'],.4)
+
+    def test_setup_sequence_tracks_program_order_and_survives_restore(self):
+        rows = [dict(key=key, name=key, ancestors=(), parent=None, operation_count=ops)
+                for key, ops in [('O1880', 18), ('O32', 0), ('O1881', 32)]]
+        options = NEW.preparation_options()
+        commands = [dict(cmd='toggle', index=i) for i in (0, 0, 0)]
+        commands.append(dict(cmd='accept', options=options.copy()))
+        result = self.play(lambda: NEW.show_setup_folders(rows, options, selected=['O1881']), commands)
+        self.assertEqual(self.view['selected'], [2])
+        self.assertEqual(self.view['disabled'], [1])
+        self.assertEqual([s['selected'] for s in self.states], [[0, 2], [2], [0, 2]])
+        self.assertEqual(result, ['O1880', 'O1881'])
+        self.assertEqual([row['note'] for row in self.view['rows']], ['18 оп.', 'Нет операций', '32 оп.'])
 
     def test_component_availability_before_setup_selection(self):
         suppressed = [dict(suppressed=True)]

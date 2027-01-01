@@ -15,7 +15,7 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 | File | Version | Purpose | Guide |
 | --- | --- | --- | --- |
 | [NX_Setup_Prototype.py](scripts/NX_Setup_Prototype.py) | V2.73 | Editable sheets with views, tools, operations and per-setup times on the first sheet. | [All features](docs/en/setup-card.md) |
-| [Setup_card.py](scripts/Setup_card.py) | V3.07 | Setup_card_V3.07 with WebView2, search, per-setup times and SmartBook styling. | [All features](docs/en/setup-card-v3.md) |
+| [Setup_card.py](scripts/Setup_card.py) | V3.08 | Setup_card_V3.08 with WebView2, search, setup numbers, per-setup times and SmartBook styling. | [All features](docs/en/setup-card-v3.md) |
 | [NX_Postprocess_To_Machine.cs](scripts/NX_Postprocess_To_Machine.cs) | V1.50 | NC programs and FANUC BIN output to machine folders or removable media. | [All features](docs/en/postprocess.md) |
 | [POSTPROCESSING_MENU.cs](scripts/POSTPROCESSING_MENU.cs) | V2.02 | Separate WebView2 menu with background retries for machine folders. | [All features](docs/en/postprocess.md) |
 | [NX_Operation_Zmin.py](scripts/NX_Operation_Zmin.py) | V1.09 | Add minimum Z to operation names, including supported spot-drilling and through-hole drilling cycles. | [All features](docs/en/zmin.md) |
@@ -44,7 +44,11 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 
 Each guide covers features, use, settings, output files and limitations. See the [changelog](CHANGELOG.en.md) for release history.
 
-### Latest update — POSTPROCESSING_MENU V2.02 · 2027-01-02
+### Latest update — Setup_card_V3.08 · 2027-01-02
+
+Checked programs now show **Установ 1**, **Установ 2** and so on beside the operation count. The numbers follow Program Order and update as you change the selection. [Details](docs/en/setup-card-v3.md#latest-release).
+
+### Also released — POSTPROCESSING_MENU V2.02 · 2027-01-02
 
 [POSTPROCESSING_MENU](docs/en/postprocess.md) now shares the WebView2 startup preference. The MCS check shows counts per program and highlights operations to review. The prompt uses the same wording in NX_Update_Scripts V1.28, Setup_card V3.07, PATTERN_CURVE V1.17, DXF V1.24.
 

@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2027-01-02 — Setup_card_V3.08
+
+Checked programs now show **Установ 1**, **Установ 2** and so on beside the operation count. The numbers follow Program Order and update as you change the selection. Search and collapsed folders preserve the numbering. [Details](docs/en/setup-card-v3.md#latest-release).
+
 ## 2027-01-02 — POSTPROCESSING_MENU V2.02
 
 - The menu now shares the WebView2 preference and reuses an idle controller on the same NX UI thread. Closing the menu stops machine discovery and releases project data and handlers. Use the sliders beside the close button to change the preference.

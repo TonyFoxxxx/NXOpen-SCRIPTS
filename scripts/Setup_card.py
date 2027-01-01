@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
-# Setup_card_V3.07 — Карта наладки (WebView2)
-# SCRIPT_VERSION: V3.07
+# Setup_card_V3.08 — Карта наладки (WebView2)
+# SCRIPT_VERSION: V3.08
 # Рабочее имя файла: Setup_card.py
-"""Setup_card_V3.07 — карта наладки с интерфейсом WebView2 и временем по установам.
+"""Setup_card_V3.08 — карта наладки с интерфейсом WebView2 и временем по установам.
 Открывает те же HTML и настройки, что обычная карта. По выбору пользователя окно WebView2 остаётся загруженным до выхода из NX.
 Стандартные окна NX используются только при недоступности WebView2 на старте.
 
 Запускать внутри NX: Журнал / Воспроизвести (Journal / Play).
 После запуска отметьте папки установов в дереве Program Order.
+Метки «Установ 1», «Установ 2» показывают порядок отмеченных папок в текущем запуске.
 Для выбора установов выделение в NX не используется. Родитель и потомок взаимоисключаются.
 В стартовом меню можно включить нумерацию операций, Description инструментов и Zmin в именах.
 При первом запуске опции выключены; далее меню восстанавливает подтверждённые настройки пользователя.
@@ -121,7 +122,7 @@ import uuid
 import zlib
 
 
-SCRIPT_VERSION = "V3.07"
+SCRIPT_VERSION = "V3.08"
 SCRIPT_NAME = "Setup_card"
 SCRIPT_AUTHOR = bytes(value ^ ((0x5D + index * 11) & 0xFF)
                       for index, value in enumerate((63, 17, 83, 62, 221, 251, 241, 211, 234, 134, 164, 174, 153, 148, 215, 42, 89, 95, 10))).decode("utf-8")
@@ -2509,7 +2510,8 @@ def _native_setup_folders(rows, options=None, selected=None, mcs_mode=False):
     model = (SetupMcsChoices if mcs_mode else SetupFolderChoices)(rows, selected)
     state = {'window': None, 'tree': None, 'updating': False, 'error': None,
              'handles': {}, 'keys': {}, 'images': None, 'options': normalized_preparation_options(options), 'double_click': set()}
-    labels = {row['key']: row['name'] + (' — нет операций' if not row['operation_count'] else '') for row in rows}
+    base_labels = {row['key']: row['name'] + (' — нет операций' if not row['operation_count'] else '') for row in rows}
+    labels = base_labels.copy()
 
     def item_info(handle):
         key = state['keys'].get(handle)
@@ -2599,11 +2601,19 @@ def _native_setup_folders(rows, options=None, selected=None, mcs_mode=False):
     def sync():
         state['updating'] = True
         try:
+            numbers = {} if mcs_mode else {key: i for i, key in enumerate(model.values(), 1)}
             for row in rows:
                 key = row['key']
                 item = TVITEMW()
                 item.mask, item.hItem, item.stateMask = 0x8, state['handles'][key], 0xF014
                 item.state = (0x2000 if key in model.selected else 0x1000) | (4 if model.disabled(key) else 0)
+                label = base_labels[key] + (' — Установ %d' % numbers[key] if key in numbers else '')
+                if labels[key] != label:
+                    # Keep the native tree's text bounds in sync with custom drawing.
+                    labels[key] = label
+                    buffer = ctypes.create_unicode_buffer(label)
+                    item.mask |= 0x1  # TVIF_TEXT
+                    item.pszText = ctypes.cast(buffer, w.LPWSTR)
                 if mcs_mode and model.disabled(key):
                     item.state = 0x10  # Bold setup heading, without a checkbox.
                 if not user.SendMessageW(state['tree'], 0x113F, 0, ctypes.addressof(item)):
@@ -12637,6 +12647,8 @@ h2{font-size:14px;font-weight:630}.tools{gap:6px;margin-left:auto}
 .pick .label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pick .ic{color:var(--accent);flex:none;display:flex}.blocked .ic{color:#aba7b2}
 .row .number{margin-left:auto;white-space:nowrap;font-weight:460;font-size:12px;color:var(--soft);font-variant-numeric:tabular-nums}
+.row .setup-order{flex:none;margin-left:auto;white-space:nowrap;font-size:12px;font-weight:600;line-height:18px;font-variant-numeric:tabular-nums;padding:0 8px;border-radius:6px;background:#ffffffbf;color:var(--accent2)}
+.row .setup-order:not([hidden])+.number{margin-left:0;min-width:6ch;text-align:right}
 .row.on .number{color:var(--accent2)}.row.blocked .number{color:inherit}
 .tick{width:17px;height:17px;flex:none;border:1.3px solid #a7a2b1;border-radius:5px;display:grid;place-items:center;background:white}
 .tick svg{width:14px;height:14px;stroke-width:2.3;opacity:0}
@@ -12994,20 +13006,31 @@ function initTree(rows){
   const pick=document.createElement('button');pick.className='pick';pick.type='button';
   pick.innerHTML=(group?'':'<span class="tick">'+svg('check')+'</span>')+'<span class="ic">'+svg(mode==='components'?'box':mode==='mcs'&&!group?'axes':'folder')+'</span><span class="label"></span><span class="number"></span>';
   pick.querySelector('.label').textContent=item.name;
-  pick.querySelector('.number').textContent=item.note||'';
+  const count=pick.querySelector('.number');
+  count.textContent=item.note||'';
+  const order=mode==='folders'?document.createElement('span'):null;
+  if(order){order.className='setup-order';order.hidden=true;count.before(order);}
   row.title=item.path||item.name;
   if(!group)pick.setAttribute('role','checkbox');
   pick.onclick=e=>{if(e.detail<2)post('toggle',{index:i});};
   row.append(expand,pick);list.append(row);
-  nodes.push({row,expand,pick,ancestors,search:(item.path||item.name).toLocaleLowerCase('ru')});
+  nodes.push({row,expand,pick,order,ancestors,search:(item.path||item.name).toLocaleLowerCase('ru')});
  });
  filter();
 }
 function refresh(d){
  data={...data,...d};
  const chosen=new Set(data.selected),disabled=new Set(data.disabled);
+ // Count in the same Program Order as SetupFolderChoices.values(), including
+ // selections hidden by a collapsed parent or the current search.
+ let ordinal=0;
  nodes.forEach((row,i)=>{
   const on=chosen.has(i),blocked=disabled.has(i);
+  if(row.order){
+   const label=on?'Установ '+(++ordinal):'';
+   if(row.order.textContent!==label)row.order.textContent=label;
+   row.order.hidden=!on;
+  }
   row.row.classList.toggle('on',on);row.row.classList.toggle('blocked',blocked);
   row.pick.disabled=blocked;
   if(row.pick.hasAttribute('role'))row.pick.setAttribute('aria-checked',String(on));
