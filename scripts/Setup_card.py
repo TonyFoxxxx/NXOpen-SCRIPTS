@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-# Setup_card_V3.03 — Карта наладки (WebView2)
-# SCRIPT_VERSION: V3.03
+# Setup_card_V3.04 — Карта наладки (WebView2)
+# SCRIPT_VERSION: V3.04
 # Рабочее имя файла: Setup_card.py
-"""Setup_card_V3.03 — карта наладки с интерфейсом WebView2 и временем по установам.
+"""Setup_card_V3.04 — карта наладки с интерфейсом WebView2 и временем по установам.
 Открывает те же HTML и настройки, что обычная карта. Повторный запуск использует уже загруженное окно WebView2.
 Стандартные окна NX используются только при недоступности WebView2 на старте.
 
@@ -93,7 +93,6 @@ HTML лежит в Карты Наладки / имя текущего .prt бе
 """
 
 import base64
-import builtins
 import configparser
 from contextlib import contextmanager
 import copy
@@ -122,7 +121,7 @@ import uuid
 import zlib
 
 
-SCRIPT_VERSION = "V3.03"
+SCRIPT_VERSION = "V3.04"
 SCRIPT_NAME = "Setup_card"
 SCRIPT_AUTHOR = bytes(value ^ ((0x5D + index * 11) & 0xFF)
                       for index, value in enumerate((63, 17, 83, 62, 221, 251, 241, 211, 234, 134, 164, 174, 153, 148, 215, 42, 89, 95, 10))).decode("utf-8")
@@ -213,41 +212,22 @@ def nx_image_file_name(path):
     return value
 
 
-def local_card_runtime():
-    """Keep one helper across Journal / Play repeats, without files or NX callbacks."""
-    key = '_nx_setup_card_local_runtime_v1'
-    runtime = getattr(builtins, key, None)
-    if runtime is None:
-        runtime = {'lock': threading.RLock(), 'helper': None}
-        setattr(builtins, key, runtime)
-    return runtime
-
-
 @contextmanager
 def local_card_guard():
-    """Share export/read exclusion with the independent helper, without a lock file."""
-    runtime = local_card_runtime()
-    with runtime['lock']:
-        helper = runtime['helper']
-        remote = getattr(helper, 'external_protocol', None) == 1
-        if remote and helper.process.poll() is not None:
-            runtime['helper'] = helper = None
-            remote = False
+    """Protect reads and atomic publication even across separate NX journals."""
+    if os.name != 'nt':
+        yield
+        return
+    # Before the first export there is no editor. Never start one on a read.
+    with JournalChannel(_Windows(), 'helper', start=False) as peer:
+        if peer.handle is not None:
+            peer.request('lock')
         try:
-            if remote:
-                helper.request('lock')
             yield
         finally:
-            if remote:
-                # Also enqueue unlock after a timeout: a late lock reply must
-                # not leave the helper permanently blocked.
-                try:
-                    helper.request('unlock')
-                except Exception:
-                    if helper.process.poll() is None:
-                        raise
-                    # A terminated process cannot race with the published file.
-                    runtime['helper'] = None
+            if peer.handle is not None:
+                # The server also releases the lock on EOF, including a late reply.
+                peer.request('unlock')
 
 
 def local_card_identity(source):
@@ -650,141 +630,65 @@ def embedded_python_launch(action='--nx-card-helper'):
     return command, environment
 
 
-class RemoteCardHelper:
-    """Control the file-only server through private pipes, not NX Python threads."""
-    # Journal replay creates new Python classes; isinstance is not stable then.
-    external_protocol = 1
+def editor_connection(helper, link):
+    """One job per connection. A lost connection cannot leave the editor locked."""
+    def command():
+        return json.loads(link.recv_bytes(1024 * 1024))
 
-    def __init__(self, executable=None):
-        self.serial, self.responses, self.startup_errors = 0, queue.Queue(), ''
-        self.control_lock = threading.RLock()
-        if executable is None:
-            command, environment = embedded_python_launch()
+    def reply(**data):
+        link.send_bytes(json.dumps(data).encode('ascii'))
+
+    try:
+        data = command()
+        action = data.get('action')
+        if action == 'register':
+            reply(url=helper.register(Path(data['path'])))
+        elif action == 'lock':
+            with helper.lock:
+                reply(locked=True)
+                if command().get('action') != 'unlock':
+                    raise ValueError('Нарушен порядок команд редактора.')
+            reply(locked=False)
         else:
-            command = [str(executable), '-I', '-S', '-B', str(io_path(__file__)), '--nx-card-helper']
-            environment = None
-        self.process = subprocess.Popen(
-            command, env=environment,
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            encoding='utf-8', errors='replace', bufsize=1, close_fds=True,
-            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-
-        def receive():
-            try:
-                for line in self.process.stdout:
-                    self.responses.put(json.loads(line))
-            except Exception:
-                pass
-            finally:
-                self.responses.put({'error': 'Локальный помощник завершил работу.'})
-        self.reader = threading.Thread(target=receive, name='NX card helper replies', daemon=True)
-        def receive_errors():
-            try:
-                for line in self.process.stderr:
-                    self.startup_errors = (self.startup_errors + line)[-4000:]
-            except Exception:
-                pass
-        self.error_reader = threading.Thread(target=receive_errors, name='NX card helper startup', daemon=True)
-        try:
-            self.reader.start()
-            self.error_reader.start()
-            hello = self.responses.get(timeout=10 if executable is None else 5)
-            if hello.get('error64'):
-                detail = base64.b64decode(hello['error64']).decode('utf-8', errors='replace')
-                raise RuntimeError('Не запустился встроенный Python NX: ' + detail[:1600])
-            if hello.get('ready') != SCRIPT_VERSION:
-                raise RuntimeError('Не запустился совместимый Python-помощник.')
-        except Exception as exc:
-            self.process.stdin.close()  # No cards registered: startup can be stopped safely.
-            try:
-                self.process.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-                self.process.wait(timeout=2)
-            if self.reader.ident is not None:
-                self.reader.join(timeout=2)
-            if self.error_reader.ident is not None:
-                self.error_reader.join(timeout=2)
-            self.process.stdout.close()
-            self.process.stderr.close()
-            detail = self.startup_errors.strip()[-1600:]
-            raise RuntimeError((str(exc) or 'Помощник не подтвердил запуск вовремя.') +
-                               ('\n' + detail if detail else '')) from exc
-
-    def request(self, action, **data):
-        with self.control_lock:
-            if self.process.poll() is not None:
-                raise RuntimeError('Локальный помощник завершил работу.')
-            self.serial += 1
-            ident = self.serial
-            self.process.stdin.write(json.dumps(dict(data, action=action, request=ident)) + '\n')
-            self.process.stdin.flush()
-            deadline = time.monotonic() + 15
-            while True:
-                left = deadline - time.monotonic()
-                if left <= 0:
-                    raise RuntimeError('Локальный помощник не ответил вовремя.')
-                try:
-                    reply = self.responses.get(timeout=left)
-                except queue.Empty:
-                    raise RuntimeError('Локальный помощник не ответил вовремя.')
-                if reply.get('error') and 'request' not in reply:
-                    raise RuntimeError(reply['error'])
-                if reply.get('request') != ident:
-                    continue
-                if reply.get('error'):
-                    raise RuntimeError(reply['error'])
-                return reply
-
-    def register(self, path):
-        url = self.request('register', path=display_file_name(io_path(path)))['url']
-        match = re.fullmatch(r'http://(127\.0\.0\.1:[0-9]+)/card/[a-f0-9]{32}/', url)
-        if not match:
-            raise RuntimeError('Помощник вернул неверный адрес карты.')
-        # A real HTTP response, not just a listening socket or a running thread.
-        connection = http.client.HTTPConnection(match[1], timeout=8)
-        try:
-            connection.request('HEAD', url.split(match[1], 1)[1])
-            response = connection.getresponse()
-            if response.status != 200 or not response.getheader('Content-Type', '').startswith('text/html'):
-                raise RuntimeError('Локальный помощник не подтвердил готовность HTML.')
-        finally:
-            connection.close()
-        return url
+            raise ValueError('Неизвестная команда редактора.')
+    except (EOFError, BrokenPipeError):
+        return
+    except Exception as exc:
+        reply(error=type(exc).__name__ + ': ' + str(exc))
 
 
 def local_card_worker():
-    """Standalone stdlib mode. EOF on the parent's pipe ends the helper safely."""
+    """External editor only. A journal can finish while browser autosave stays live."""
+    from multiprocessing.connection import Listener
+    api = _Windows()
+    parent = ViewerProcess(api, int(os.environ.pop('NX_CARD_PARENT')))
+    address = viewer_address(os.environ.pop('NX_CARD_CHANNEL'))
     helper = LocalCardHelper(threading.RLock())
-    held = 0
-    print(json.dumps({'ready': SCRIPT_VERSION}), flush=True)
+    stopped = threading.Event()
+
+    def serve():
+        try:
+            with Listener(address, family='AF_PIPE') as listener:
+                while not stopped.is_set():
+                    with listener.accept() as link:
+                        if peer_is(link, api.GetNamedPipeClientProcessId, parent.pid):
+                            try:
+                                editor_connection(helper, link)
+                            except (EOFError, OSError):
+                                pass  # A cancelled client is not the next journal.
+        except BaseException:
+            traceback.print_exc()
+        finally:
+            stopped.set()
+
     try:
-        for line in sys.stdin:
-            command = json.loads(line)
-            reply = {'request': command.get('request')}
-            try:
-                action = command.get('action')
-                if action == 'register':
-                    reply['url'] = helper.register(Path(command['path']))
-                elif action == 'lock':
-                    helper.lock.acquire()
-                    held += 1
-                elif action == 'unlock':
-                    if held:
-                        helper.lock.release()
-                        held -= 1
-                else:
-                    raise ValueError('Неизвестная команда помощника.')
-            except Exception as exc:
-                reply['error'] = str(exc)
-            print(json.dumps(reply), flush=True)
+        threading.Thread(target=serve, name='Card editor control', daemon=True).start()
+        while not stopped.is_set() and api.WaitForSingleObject(parent.handle, 500) == 258:
+            pass
     finally:
-        while held:
-            helper.lock.release()
-            held -= 1
+        stopped.set()
+        # On parent exit all control pipes close. Drain a save before stopping.
         with helper.lock:
-            # Drain any in-progress disk write; pending requests cannot start
-            # another write once the NX process closes its control pipe.
             for entry in helper.entries.values():
                 entry['active'] = False
         helper.server.shutdown()
@@ -792,42 +696,21 @@ def local_card_worker():
 
 
 def local_card_url(path):
-    runtime = local_card_runtime()
-    with runtime['lock']:
-        helper = runtime['helper']
-        if helper is not None and getattr(helper, 'external_protocol', None) != 1:
-            # Retire an in-process helper left by V2.38. Revoke entries under
-            # its shared lock so a pending old request cannot overwrite a file.
-            for entry in helper.entries.values():
-                entry['id'] = uuid.uuid4().hex
-            helper.server.shutdown()
-            helper.server.server_close()
-            runtime['helper'] = helper = None
-        if helper is not None and helper.process.poll() is not None:
-            runtime['helper'] = helper = None
-        if helper is None:
-            failures = []
-            deadline = time.monotonic() + 15
-            for executable in helper_python_candidates():
-                if time.monotonic() >= deadline:
-                    break
-                try:
-                    helper = RemoteCardHelper(executable)
-                    break
-                except Exception as exc:
-                    failures.append(str(exc))
-            if helper is None and os.name == 'nt':
-                try:
-                    helper = RemoteCardHelper()
-                except Exception as exc:
-                    failures.append(str(exc))
-            if helper is None:
-                raise RuntimeError('Не удалось запустить локальный помощник автосохранения '
-                                   'через доступный Python или встроенный Python NX. '
-                                   'Готовая карта сохранена.' +
-                                   ('\n' + failures[-1] if failures else ''))
-            runtime['helper'] = helper
-        return helper.register(path)
+    with JournalChannel(_Windows(), 'helper') as peer:
+        url = peer.request('register', path=display_file_name(io_path(path)))['url']
+    match = re.fullmatch(r'http://(127\.0\.0\.1:[0-9]+)/card/[a-f0-9]{32}/', url)
+    if not match:
+        raise RuntimeError('Помощник вернул неверный адрес карты.')
+    # Only open a browser tab after an actual response from the registered card.
+    connection = http.client.HTTPConnection(match[1], timeout=8)
+    try:
+        connection.request('HEAD', url.split(match[1], 1)[1])
+        response = connection.getresponse()
+        if response.status != 200 or not response.getheader('Content-Type', '').startswith('text/html'):
+            raise RuntimeError('Локальный помощник не подтвердил готовность HTML.')
+    finally:
+        connection.close()
+    return url
 
 
 def diagnostic_event(event, **details):
@@ -12342,6 +12225,8 @@ def _run_setup_card():
         show_panel_report(ui, nx, kind_name, message)
     except Exception:
         print(message)
+    if _NX_QUITTING:
+        return
     opening_errors = open_output_folder(card, state)
     if opening_errors:
         try:
@@ -13043,7 +12928,7 @@ class _Windows:
         for name,ret,args in (
             ('DefWindowProcW',ctypes.c_ssize_t,(P,U32,ctypes.c_size_t,ctypes.c_ssize_t)),('GetActiveWindow',P,()),('GetForegroundWindow',P,()),
             ('GetAncestor',P,(P,U32)),('IsWindow',I,(P,)),('IsWindowEnabled',I,(P,)),('IsWindowVisible',I,(P,)),('EnableWindow',I,(P,I)),
-            ('GetWindowThreadProcessId',U32,(P,ctypes.POINTER(U32))),('EnumWindows',I,(P,ctypes.c_ssize_t)),
+            ('GetWindowThreadProcessId',U32,(P,ctypes.POINTER(U32))),('GetTopWindow',P,(P,)),('GetWindow',P,(P,U32)),
             ('SetForegroundWindow',I,(P,)),('SetFocus',P,(P,)),('ShowWindow',I,(P,I)),('GetWindowRect',I,(P,ctypes.POINTER(W.RECT))),
             ('GetClientRect',I,(P,ctypes.POINTER(W.RECT))),('GetCursorPos',I,(ctypes.POINTER(W.POINT),)),('GetDpiForWindow',U32,(P,)),
             ('GetSystemMetrics',I,(I,)),('MonitorFromWindow',P,(P,U32)),('GetMonitorInfoW',I,(P,ctypes.POINTER(MON))),('RegisterClassW',ctypes.c_uint16,(ctypes.POINTER(WC),)),
@@ -13115,13 +13000,15 @@ class _Windows:
             return hwnd and pid.value==os.getpid() and self.IsWindowVisible(hwnd)
         for hwnd in (self.GetActiveWindow(),self.GetForegroundWindow()):
             if valid(hwnd):return self.GetAncestor(hwnd,2) or hwnd
-        found=[]
-        @ctypes.WINFUNCTYPE(I,P,ctypes.c_ssize_t)
-        def visitor(hwnd,_):
-            if valid(hwnd) and self.IsWindowEnabled(hwnd):found.append(hwnd);return 0
-            return 1
-        self.EnumWindows(ctypes.cast(visitor,P),0)
-        return found[0] if found else None
+        # Stay in the journal's own interpreter, including when NX is inactive.
+        hwnd = self.GetTopWindow(None)
+        seen = set()
+        while hwnd and hwnd not in seen:
+            if valid(hwnd) and self.IsWindowEnabled(hwnd):
+                return hwnd
+            seen.add(hwnd)
+            hwnd = self.GetWindow(hwnd, 2)  # GW_HWNDNEXT
+        return None
 
     def string(self,obj,slot):
         data=prop(obj,slot)
@@ -13491,8 +13378,9 @@ class PanelUnavailable(RuntimeError):
 # The NX process lasts longer than any one Python Journal / Play interpreter.
 # Keep only the viewer PID and a random pipe name in the process environment.
 # No registry entry, user preference, socket, file, persistent NX object or callback.
-def viewer_cache(api, value=None):
-    key = 'NX_SETUP_CARD_VIEW_' + str(os.getpid()) + '_' + SCRIPT_VERSION.replace('.', '_')
+def viewer_cache(api, value=None, kind='panel'):
+    prefix = {'panel': 'NX_SETUP_CARD_VIEW_', 'helper': 'NX_SETUP_CARD_SAVE_'}[kind]
+    key = prefix + str(os.getpid()) + '_' + SCRIPT_VERSION.replace('.', '_')
     if value is not None:
         if not api.SetEnvironmentVariableW(key, value or None):
             raise ctypes.WinError(ctypes.get_last_error())
@@ -13618,94 +13506,168 @@ def panel_worker():
     return 0
 
 
-class PanelProcess:
-    """A single invocation owns this connection, not the resident window."""
-    def __init__(self, api, owner, pump):
-        from multiprocessing.connection import Client
-        self.api = api
-        self.inbox, self.outbox = queue.Queue(), queue.Queue()
-        self.done = False
-        pid, token = viewer_cache(api)
-        self.reused = False
+class JournalChannel:
+    """Per-invocation client. No threads, multiprocessing hooks or open pipes after return."""
+    def __init__(self, api, kind, owner=None, pump=None, start=True):
+        import _winapi
+        self.win, self.api, self.kind, self.pump = _winapi, api, kind, pump
+        self.handle, self.process, self.reused = None, None, False
+        pid, token = viewer_cache(api, kind=kind)
         if pid:
             try:
                 self.process = ViewerProcess(api, pid)
-                if self.process.poll() is None:
-                    self.connect(Client, token)
+            except OSError as exc:
+                if exc.winerror != 87:  # The process no longer exists.
+                    raise
+            if self.process is not None and self.process.poll() is None:
+                try:
+                    self.connect(token, 2)
+                except (OSError, PanelUnavailable):
+                    # Do not start a second writer or bypass a live editor's lock.
+                    if kind == 'helper' and self.process.poll() is None:
+                        raise
+                else:
                     self.reused = True
-            except (EOFError, OSError, PanelUnavailable):
-                pass
-        if not self.reused:
-            token = uuid.uuid4().hex
-            executable = next(helper_python_candidates(), None)
-            if executable is None:
-                command, env = embedded_python_launch('--nx-card-panel')
-            else:
-                command = [str(executable), '-I', '-S', '-B', '-u', str(io_path(__file__)), '--nx-card-panel']
-                env = os.environ.copy()
-            env.update(NX_CARD_POSITION=str(owner or 0), NX_CARD_CHANNEL=token, NX_CARD_PARENT=str(os.getpid()))
-            self.process = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
-                creationflags=subprocess.CREATE_NO_WINDOW)
-            try:
-                deadline = time.monotonic() + 8
-                while True:
-                    pump()
-                    if self.process.poll() is not None:
-                        raise PanelUnavailable('Не удалось запустить окно WebView2.')
-                    try:
-                        self.connect(Client, token)
-                        break
-                    except FileNotFoundError:
-                        if time.monotonic() >= deadline:
-                            raise PanelUnavailable('Не удалось подключиться к окну карты.')
-                        time.sleep(.015)
-                viewer_cache(api, '%d:%s' % (self.process.pid, token))
-            except BaseException:
-                if self.process.poll() is None:
-                    self.process.terminate()
-                self.process.wait(timeout=2)
-                raise
-        self.worker = threading.Thread(target=self.exchange, name='Card session', daemon=True)
-        self.worker.start()
+                    return
+            viewer_cache(api, '', kind)
+        if not start:
+            return
 
-    def connect(self, Client, token):
-        conn = Client(viewer_address(token), family='AF_PIPE')
-        if not peer_is(conn, self.api.GetNamedPipeServerProcessId, self.process.pid):
-            conn.close()
-            raise PanelUnavailable('Другой процесс занял канал карты.')
-        self.conn = conn
-
-    def exchange(self):
+        action = '--nx-card-' + kind
+        executable = next(helper_python_candidates(), None)
+        if executable is None:
+            command, env = embedded_python_launch(action)
+        else:
+            command = [str(executable), '-I', '-S', '-B', '-u', str(io_path(__file__)), action]
+            env = os.environ.copy()
+        token = uuid.uuid4().hex
+        env.update(NX_CARD_POSITION=str(owner or 0), NX_CARD_CHANNEL=token, NX_CARD_PARENT=str(os.getpid()))
+        self.process = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
+            creationflags=subprocess.CREATE_NO_WINDOW)
         try:
-            with self.conn as link:
-                while True:
-                    try:
-                        value = self.outbox.get(timeout=.009)
-                    except queue.Empty:
-                        pass
-                    else:
-                        if value is None:
-                            return
-                        link.send_bytes(value)
-                    while link.poll(0):
-                        self.inbox.put(json.loads(link.recv_bytes(1024 * 1024)))
+            self.connect(token, 10)
+            viewer_cache(api, '%d:%s' % (self.process.pid, token), kind)
         except BaseException:
-            self.inbox.put(dict(cmd='failed', error=traceback.format_exc()))
+            self.detach()
+            if self.process.poll() is None:
+                self.process.terminate()
+            self.process.wait(timeout=2)
+            raise
+
+    def connect(self, token, timeout):
+        win = self.win
+        name = viewer_address(token)
+        deadline = time.monotonic() + timeout
+        while self.process.poll() is None:
+            if self.pump:
+                self.pump()
+            try:
+                handle = win.CreateFile(name, win.GENERIC_READ | win.GENERIC_WRITE, 0,
+                    win.NULL, win.OPEN_EXISTING, win.FILE_FLAG_OVERLAPPED, win.NULL)
+            except OSError as exc:
+                if exc.winerror not in (2, win.ERROR_PIPE_BUSY):
+                    raise
+                if time.monotonic() >= deadline:
+                    raise PanelUnavailable('Истекло время подключения к процессу карты.') from exc
+                time.sleep(.015)
+                continue
+            try:
+                pid = U32()
+                if not self.api.GetNamedPipeServerProcessId(handle, ctypes.byref(pid)) or pid.value != self.process.pid:
+                    raise PanelUnavailable('Другой процесс занял канал карты.')
+                win.SetNamedPipeHandleState(handle, win.PIPE_READMODE_MESSAGE, None, None)
+            except BaseException:
+                win.CloseHandle(handle)
+                raise
+            self.handle = handle
+            return
+        raise PanelUnavailable('Процесс карты завершился до подключения.')
+
+    def transfer(self, op, status):
+        # Every overlapped operation is settled before this journal can unload.
+        try:
+            if status == self.win.ERROR_IO_PENDING:
+                if self.api.WaitForSingleObject(op.event, 5000) != 0:
+                    raise PanelUnavailable('Истекло время обмена с процессом карты.')
+        except BaseException:
+            try:
+                op.cancel()
+            finally:
+                op.GetOverlappedResult(True)
+            raise
+        count, status = op.GetOverlappedResult(True)
+        if status:
+            raise ctypes.WinError(status)
+        return count
+
+    def send(self, data):
+        payload = json.dumps(data, ensure_ascii=False, allow_nan=False).encode('utf8')
+        if self.handle is None or self.process.poll() is not None:
+            raise PanelUnavailable('Канал карты уже закрыт.')
+        try:
+            count = self.transfer(*self.win.WriteFile(self.handle, payload, overlapped=True))
+            if count != len(payload):
+                raise PanelUnavailable('Процесс карты получил неполное сообщение.')
+        except OSError as exc:
+            raise PanelUnavailable('Не удалось передать команду процессу карты: ' + str(exc)) from exc
+
+    def receive(self, deadline):
+        while time.monotonic() < deadline:
+            if self.pump:
+                self.pump()
+            if self.handle is None or self.process.poll() is not None:
+                raise PanelUnavailable('Процесс карты завершил работу.')
+            try:
+                available, size = self.win.PeekNamedPipe(self.handle)
+                if available:
+                    if not 0 < size <= 1024 * 1024:
+                        raise PanelUnavailable('Неверная длина сообщения процесса карты.')
+                    op, status = self.win.ReadFile(self.handle, size, overlapped=True)
+                    if self.transfer(op, status) != size:
+                        raise PanelUnavailable('Получено неполное сообщение процесса карты.')
+                    data = json.loads(op.getbuffer())
+                    if not isinstance(data, dict):
+                        raise PanelUnavailable('Неверный ответ процесса карты.')
+                    return data
+            except (OSError, ValueError) as exc:
+                raise PanelUnavailable('Ошибка чтения ответа процесса карты: ' + str(exc)) from exc
+            time.sleep(.012)
+        raise PanelUnavailable('Процесс карты не ответил вовремя.')
+
+    def request(self, action, **data):
+        self.send(dict(action=action, **data))
+        reply = self.receive(time.monotonic() + 15)
+        if 'error' in reply:
+            raise RuntimeError(reply['error'])
+        if action in ('lock', 'unlock') and reply.get('locked') is not (action == 'lock'):
+            raise RuntimeError('Редактор не подтвердил блокировку карты.')
+        return reply
 
     def detach(self):
-        if not self.done:
-            self.done = True
-            self.outbox.put(None)
-            self.worker.join(1)
+        self.pump = None
+        if self.handle is not None:
+            handle, self.handle = self.handle, None
+            self.win.CloseHandle(handle)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.detach()
 
     def stop(self):
-        if self.done:
+        if self.handle is None:
             return
-        if viewer_cache(self.api)[0] == self.process.pid:
-            viewer_cache(self.api, '')
-        self.outbox.put(b'{"type":"quit"}')
-        self.detach()
+        try:
+            if viewer_cache(self.api, kind=self.kind)[0] == self.process.pid:
+                viewer_cache(self.api, '', self.kind)
+            try:
+                self.send(dict(type='quit'))
+            except PanelUnavailable:
+                pass
+        finally:
+            self.detach()
         deadline = time.monotonic() + 1.5
         while self.process.poll() is None and time.monotonic() < deadline:
             time.sleep(.015)
@@ -13723,29 +13685,26 @@ class CardBridge:
         self.serial = None
         self.hwnd = None
         self.shown = False
-        self.host = PanelProcess(self.api, self.owner, self.pump)
+        self.host = JournalChannel(self.api, 'panel', self.owner, self.pump)
         self.reused = self.host.reused
 
     def pump(self):
         # Service paints and sent messages, never dispatch commands, timers or keyboard
         # input back into the running NX journal. Preserve WM_QUIT for the NX loop.
+        global _NX_QUITTING
         for _ in range(8):
             if not self.api.PeekMessageW(ctypes.byref(self.msg), None, 0x000F, 0x000F, 1):
                 break
             if self.msg.message == 0x0012:
+                _NX_QUITTING = True
                 self.api.PostQuitMessage(int(self.msg.wParam))
-                raise PanelUnavailable('NX завершает работу.')
+                # This is an application exit, never a request to restart WebView2.
+                raise ExportCancelled()
             self.api.DispatchMessageW(ctypes.byref(self.msg))
 
     def receive(self, deadline):
         while time.monotonic() < deadline:
-            self.pump()
-            try:
-                msg = self.host.inbox.get(timeout=.018)
-            except queue.Empty:
-                if self.host.process.poll() is not None:
-                    raise PanelUnavailable('Процесс окна WebView2 завершил работу.')
-                continue
+            msg = self.host.receive(deadline)
             if msg['cmd'] == 'failed':
                 raise PanelUnavailable(msg.get('error') or 'Ошибка процесса WebView2.')
             if msg.get('screen') == self.serial:
@@ -13753,12 +13712,14 @@ class CardBridge:
         raise PanelUnavailable('Окно карты не ответило вовремя.')
 
     def send(self, kind, wait=False, **values):
+        if _NX_QUITTING:
+            raise ExportCancelled()
         if self.host.process.poll() is not None:
             raise PanelUnavailable('Процесс окна WebView2 завершил работу.')
         data = dict(type=kind, screen=self.serial, **values)
         if wait:
             data['ticket'] = uuid.uuid4().hex
-        self.host.outbox.put(json.dumps(data, ensure_ascii=False, allow_nan=False).encode('utf8'))
+        self.host.send(data)
         if wait:
             deadline = time.monotonic() + 5
             while self.receive(deadline).get('ticket') != data['ticket']:
@@ -13808,13 +13769,14 @@ class CardBridge:
         finally:
             active = self.hwnd and self.api.GetForegroundWindow() == self.hwnd
             try:
-                self.send('visible', value=False, wait=True)
+                if not _NX_QUITTING:
+                    self.send('visible', value=False, wait=True)
             except PanelUnavailable:
                 self.discard()
             finally:
                 if blocked and self.api.IsWindow(owner):
                     self.api.EnableWindow(owner, 1)
-                    if active:
+                    if active and not _NX_QUITTING:
                         self.api.SetForegroundWindow(owner)
 
     def discard(self):
@@ -13823,15 +13785,18 @@ class CardBridge:
     def close(self):
         try:
             self.send('park', wait=True)
+        except ExportCancelled:
+            pass  # The viewer also hides on pipe EOF and exits with its parent.
         except PanelUnavailable:
             self.discard()
-        else:
+        finally:
             self.host.detach()
 
 
 _PANEL = None
 _PANEL_ERROR = ''
 _PANEL_USED = False
+_NX_QUITTING = False
 
 
 def close_panel(discard=False):
@@ -13846,11 +13811,15 @@ def close_panel(discard=False):
 
 def panel_prompt(view, handle, native):
     global _PANEL, _PANEL_ERROR, _PANEL_USED
+    if _NX_QUITTING:
+        raise ExportCancelled()
     if not _PANEL_ERROR:
         for attempt in range(2):
             if _PANEL is None:
                 try:
                     _PANEL = CardBridge()
+                except ExportCancelled:
+                    raise
                 except Exception:
                     _PANEL_ERROR = traceback.format_exc()
                     break
@@ -14020,8 +13989,8 @@ def progress_window():
 
 
 def main():
-    global _PANEL_ERROR, _PANEL_USED
-    _PANEL_ERROR, _PANEL_USED = '', False
+    global _PANEL_ERROR, _PANEL_USED, _NX_QUITTING
+    _PANEL_ERROR, _PANEL_USED, _NX_QUITTING = '', False, False
     try:
         _run_setup_card()
     finally:

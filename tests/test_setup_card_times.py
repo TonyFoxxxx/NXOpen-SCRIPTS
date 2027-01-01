@@ -1,4 +1,5 @@
 """Exercise both standalone journals and mixed-generation saved cards, without NX."""
+import ctypes
 import importlib.util
 import os
 from pathlib import Path
@@ -7,7 +8,7 @@ import subprocess
 import tempfile
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from test_setup_card_model import CARD, report
 from test_setup_card_datums import mcs_report
@@ -101,7 +102,7 @@ class TimeSummary(unittest.TestCase):
         entry['report']['operation_rows'] = [dict(kind='group', depth=1, seconds=28)]
         self.assertEqual(NEW.setup_time(entry), (None, False))
         self.assertEqual(CARD.SCRIPT_AUTHOR, NEW.SCRIPT_AUTHOR)
-        self.assertEqual(NEW.DISPLAY_NAME, 'Setup_card_V3.03')
+        self.assertEqual(NEW.DISPLAY_NAME, 'Setup_card_V3.04')
         self.assertIn('role="listbox"', NEW.PANEL_HTML)
         self.assertNotIn('<select', NEW.PANEL_HTML)
         self.assertIn('window.chrome.webview', NEW.PANEL_HTML)
@@ -126,6 +127,44 @@ class TimeSummary(unittest.TestCase):
 
 
 class MenuTests(unittest.TestCase):
+    def test_application_quit_is_not_renderer_failure(self):
+        class Message(ctypes.Structure):
+            _fields_ = [('message', ctypes.c_uint), ('wParam', ctypes.c_size_t)]
+        bridge = object.__new__(NEW.CardBridge)
+        bridge.msg = Message(0x0012, 45)
+        bridge.api = Mock()
+        bridge.api.PeekMessageW.return_value = True
+        bridge.host = Mock()
+        bridge.owner = 42
+        bridge.hwnd = None
+        bridge.begin = lambda **view: bridge.pump()
+        with patch.object(NEW, '_NX_QUITTING', False), patch.object(NEW, '_PANEL', bridge), \
+             patch.object(NEW, '_PANEL_ERROR', ''), patch.object(NEW, 'CardBridge') as restart, \
+             patch.object(NEW, '_native_warning_dialog') as fallback:
+            with self.assertRaises(NEW.ExportCancelled):
+                NEW.show_warning_dialog('?')
+            NEW.close_panel()
+            self.assertIsNone(NEW._PANEL)
+            with self.assertRaises(NEW.ExportCancelled):
+                NEW.show_warning_dialog('?')
+            restart.assert_not_called()
+            fallback.assert_not_called()
+        bridge.api.PostQuitMessage.assert_called_once_with(45)
+        bridge.api.DispatchMessageW.assert_not_called()
+        bridge.api.EnableWindow.assert_called_with(42, 1)
+        bridge.host.send.assert_not_called()
+        bridge.host.detach.assert_called_once()
+
+    def test_park_failure_always_releases_client(self):
+        bridge = object.__new__(NEW.CardBridge)
+        bridge.host = Mock()
+        bridge.send = Mock(side_effect=RuntimeError('unexpected error'))
+        with patch.object(NEW, '_PANEL', bridge):
+            with self.assertRaisesRegex(RuntimeError, 'unexpected error'):
+                NEW.close_panel()
+            self.assertIsNone(NEW._PANEL)
+        bridge.host.detach.assert_called_once()
+
     def play(self, fn, events):
         def panel(view, handle, native):
             self.view = view

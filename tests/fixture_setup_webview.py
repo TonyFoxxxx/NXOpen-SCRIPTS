@@ -1,15 +1,19 @@
 """Test the DXF loader shared by the setup journal, on the disposable Windows runner."""
-import builtins
+import copy
 import ctypes
 import hashlib
+import http.client
 import importlib.util
+import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import threading
 import traceback
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
 
 def exercise_setup_panel(directory, loader):
@@ -17,6 +21,45 @@ def exercise_setup_panel(directory, loader):
     # Let the parent clean its temporary SDK and profile only after that exit.
     subprocess.run([sys.executable, '-I', '-B', str(Path(__file__).resolve()), str(directory)],
                    input=loader, check=True, timeout=50)
+
+
+def _check_editor(card, directory):
+    """A live HTML tab stays usable across journal unloads, including an abandoned lock."""
+    path = directory / 'card.html'
+    def document(letter):
+        return ('<!DOCTYPE html><html><head><meta name="nx-card-id" content="sample">'
+                '<meta name="nx-card-revision" content="' + letter * 32 + '">'
+                '<meta name="nx-card-format" content="setup-sections-v1">'
+                '</head><body>Card</body></html>').encode('utf8')
+
+    path.write_bytes(document('a'))
+    with patch.object(threading.Thread, 'start', side_effect=AssertionError('editor thread in journal')):
+        url = card.local_card_url(path)
+        with card.JournalChannel(card._Windows(), 'helper', start=False) as editor:
+            assert editor.reused
+            editor.request('lock')  # No explicit unlock. The channel is about to close.
+        with card.local_card_guard():
+            assert path.read_bytes() == document('a')
+        assert card.local_card_url(path) == url
+    address = urlsplit(url)
+    def request(method, body=None, headers=None):
+        connection = http.client.HTTPConnection(address.netloc, timeout=5)
+        try:
+            connection.request(method, address.path + ('save' if body else ''), body, headers or {})
+            response = connection.getresponse()
+            return response.status, response.read()
+        finally:
+            connection.close()
+    code, data = request('GET')
+    assert code == 200
+    session = json.loads(re.search(rb'id="nx-local-session"[^>]*>(.*?)</script>', data)[1])
+    headers = {'Origin': 'http://' + address.netloc, 'X-NX-Card-Key': session['key'],
+               'X-NX-Card-Revision': 'a' * 32, 'X-NX-Card-Next': 'b' * 32,
+               'Content-Type': 'text/html; charset=utf-8'}
+    assert request('POST', document('b'), headers)[0] == 200
+    headers['X-NX-Card-Next'] = 'c' * 32
+    assert request('POST', document('c'), headers)[0] == 409
+    assert path.read_bytes() == document('b')
 
 
 def _run_panel(directory, loader):
@@ -58,7 +101,8 @@ def _run_panel(directory, loader):
       else if(item.mode==='mcs') $('all').click();
       else if(item.mode==='report') $('go').click();
      }else if(item.type==='state'){
-        if(mode==='folders' && data.rows[0].name==='Recover')post('fixtureExit');
+        if(mode==='folders' && data.rows[0].name==='Cancel after edits')$('x').click();
+        else if(mode==='folders' && data.rows[0].name==='Recover')post('fixtureExit');
         else $('go').click();
      }
     });
@@ -83,6 +127,8 @@ def _run_panel(directory, loader):
     card._native_setup_folders = card._native_warning_dialog = card._native_setup_components = fail
     with patch.dict(os.environ, {'LOCALAPPDATA': str(directory)}):
         try:
+            initial_threads = set(threading.enumerate())
+            initial_mp = '_multiprocessing' in sys.modules
             options = card.preparation_options()
             rows = [dict(name='ROOT', path=('ROOT',), operation_count=1, key='A', parent=None, ancestors=()),
                     dict(name='F1', path=('ROOT','F1'), operation_count=1, key='B', parent='A', ancestors=('A',))]
@@ -91,14 +137,41 @@ def _run_panel(directory, loader):
             first = card._PANEL.host
             hwnd = card._PANEL.hwnd
             card.close_panel()
-            assert not first.worker.is_alive()
+            assert first.handle is None
             assert first.process.poll() is None and not card._Windows().IsWindowVisible(hwnd)
+            _check_editor(card, directory)
+            # Editing controls, selecting a folder and then clicking X must cancel
+            # without a settings write or a thread surviving in the NX interpreter.
+            rows[0]['name'] = 'Cancel after edits'
+            for _ in range(3):
+                draft = card.preparation_options()
+                original = copy.deepcopy(draft)
+                commands = []
+                receive = card.CardBridge.receive
+                def observe(self, deadline):
+                    message = receive(self, deadline)
+                    commands.append(message['cmd'])
+                    return message
+                with patch.object(threading.Thread, 'start', side_effect=AssertionError('thread in journal')):
+                    with patch.object(card.CardBridge, 'receive', observe):
+                        assert card.show_setup_folders(rows, draft) is None
+                    host = card._PANEL.host
+                    assert card._PANEL.shown and card._PANEL.hwnd == hwnd
+                    assert host.reused and host.process.pid == first.process.pid
+                    card.close_panel()
+                assert {'draft', 'toggle', 'close'} <= set(commands)
+                assert card._PANEL is None and host.handle is None and draft == original
+                assert set(threading.enumerate()) == initial_threads
+                assert ('_multiprocessing' in sys.modules) == initial_mp
+                assert not card._Windows().IsWindowVisible(hwnd)
+            rows[0]['name'] = 'ROOT'
             # Repeat the journal import with fresh module globals in the same session.
-            vars(builtins).pop('_nx_setup_card_local_runtime_v1', None)
             card = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(card)
             card.__file__ = str(fixture)
             card._native_setup_folders = card._native_warning_dialog = card._native_setup_components = fail
+            with card.JournalChannel(card._Windows(), 'helper', start=False) as helper:
+                assert helper.reused and helper.process.pid != first.process.pid
             assert card.show_setup_folders(rows, card.preparation_options()) == ['B']
             assert card._PANEL.reused and card._PANEL.hwnd == hwnd
             assert card._PANEL.host.process.pid == first.process.pid

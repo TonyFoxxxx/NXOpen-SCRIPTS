@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2027-01-01 — Setup_card_V3.04
+
+The menu and autosave service no longer leave background threads in the NX journal. The menu stays closed during NX shutdown. [Details](docs/en/setup-card-v3.md#latest-release).
+
 ## 2026-12-31 — Setup_card_V3.03
 
 The image grid picker highlights the selected rows and columns again. A4 tables and the final report buttons have updated styling. [Details](docs/en/setup-card-v3.md#latest-release).

@@ -1,4 +1,4 @@
-# Setup_card_V3.03
+# Setup_card_V3.04
 
 [Русский](../setup-card-v3.md) | **English**
 
@@ -6,7 +6,14 @@
 
 ## Latest release
 
-**V3.03 · 2026-12-31**
+**V3.04 · 2027-01-01**
+
+- Closing the first menu with **×** cancels the run. Folder selections and option changes are discarded. The journal does not process operations or create HTML.
+- The WebView2 window and browser autosave service run in separate processes. The journal communicates with them without background threads and closes its channels before returning to NX. Subsequent launches reuse the window. Browser autosave remains available until NX exits.
+- When NX shuts down, the journal does not restart the menu or open a fallback dialog. Both helper processes exit with the session.
+- If an older version ran in the current session, save changes to the part and any open cards. Test V3.04 in a fresh NX session. Existing cards do not need to be regenerated.
+
+### Previous release V3.03 · 2026-12-31
 
 - In **+ Ячейки изображений** (Add image cells), the grid highlights the selection as you move the pointer or use the arrow keys. Choosing **3 × 2** highlights six cells. Each selected cell also has a dot. Press **Esc** or click the close button to cancel the preview.
 - A4 tables use rounded corners and fine grid lines. Lavender highlights mark the total time, **T** and **Time** column headers, XYZ datums and key setup fields. Timing calculations and operation order are unchanged.
@@ -34,7 +41,7 @@ This standalone SmartBook edition shows individual setup times and the card tota
 
 ## Installation and launch
 
-1. Select **Setup_card_V3.03** in the updater and apply the update. Keep the NX button pointing at `Setup_card.py`. The original `NX_Setup_Prototype.py` stays in place.
+1. Select **Setup_card_V3.04** in the updater and apply the update. Keep the NX button pointing at `Setup_card.py`. The original `NX_Setup_Prototype.py` stays in place.
 2. Open the CAM project on Windows x64 and use **Journal → Play**. The new panel requires Microsoft Edge WebView2 Runtime and a compatible Designcenter 2606 or NX updater loader. The journal uses the existing loader and the shared NX scripts WebView2 profile.
 3. Both editions share the project HTML, user options and component selections. The next export applies the selected edition’s styling. Save manual changes before exporting again.
 

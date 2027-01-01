@@ -20,13 +20,13 @@
     },
     {
       "id": "Setup_card",
-      "name": "Setup_card_V3.03",
+      "name": "Setup_card_V3.04",
       "file": "Setup_card.py",
-      "version": "V3.03",
+      "version": "V3.04",
       "path": "scripts/Setup_card.py",
-      "sha256": "ac26030110277fb9a8f4c74a60185552eefafe32e9792e9ead16e6d6564d007e",
-      "description": "Карта наладки A4 с меню WebView2, временем по установам и подсветкой выбранных ячеек для изображений.",
-      "release_date": "2026-12-31"
+      "sha256": "85d3128d92b6fd1cee0081459b1992910a5dea0fa9950a2892dd2ceeb098d946",
+      "description": "Карта наладки A4 со временем по установам. Меню WebView2 и автосохранение работают в отдельных процессах без фоновых потоков в журнале NX.",
+      "release_date": "2027-01-01"
     },
     {
       "id": "NX_Postprocess_To_Machine",
