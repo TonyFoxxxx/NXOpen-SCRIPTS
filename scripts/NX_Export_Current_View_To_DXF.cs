@@ -1,8 +1,8 @@
-﻿// Экспорт DXF
-// SCRIPT_VERSION: V1.21
+// Экспорт DXF
+// SCRIPT_VERSION: V1.23
 // Рабочий файл: NX_Export_Current_View_To_DXF.cs
 // Siemens NX / Designcenter • Windows • Alt+F8
-// Ортогональная проекция по плоской грани или текущему виду; масштаб 1:1.
+// Рёбра плоской грани, выбранные кривые или проекция модели. Масштаб 1:1.
 // Подготовка в основном потоке NX, штатный перевод DXF в фоне.
 // Диалоги и диагностика в памяти. Модель не сохраняется.
 // Для контрольных точек в штатном syslog добавьте #define DXF_TRACE первой строкой.
@@ -20,10 +20,12 @@ using NXOpen.Preferences;
 
 public class NX_Export_Current_View_To_DXF
 {
-    private const string SCRIPT_VERSION = "V1.21";
+    private const string SCRIPT_VERSION = "V1.23";
     private static readonly string Title = "Экспорт DXF — " + SCRIPT_VERSION + " — "
         + Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
-    private enum ExportMode { Cancel, VisibleEdges, OuterContour, SelectedCurves }
+    private enum ExportMode { Cancel, VisibleEdges, OuterContour, SelectedCurves, FaceOuter, FaceAll }
+    private static bool IsFaceMode(ExportMode mode){return mode==ExportMode.FaceOuter||mode==ExportMode.FaceAll;}
+    private static bool IsCurveProjection(ExportMode mode){return mode==ExportMode.SelectedCurves||IsFaceMode(mode);}
     private static string diagnosticRun = "";
     private static int diagnosticSequence;
     private static bool diagnosticWriteFailed;
@@ -184,7 +186,87 @@ public class NX_Export_Current_View_To_DXF
         private readonly Dictionary<Tag,int> numbers=new Dictionary<Tag,int>();
         private readonly HashSet<Tag> rootTags=new HashSet<Tag>();
         private string replacePath; private bool started,loaded; private int next;
-        private readonly Dictionary<int,List<Matrix3x3>> confirmedFaces=new Dictionary<int,List<Matrix3x3>>();
+        // NX identifies the peripheral loop on the chosen face. A projected body silhouette
+        // would include unrelated material behind that face, especially for a pocket floor.
+        private sealed class FaceEdges
+        {
+            internal readonly List<NXObject> All=new List<NXObject>(), Outer=new List<NXObject>();
+        }
+        [DllImport("libufun.dll",ExactSpelling=true,CallingConvention=CallingConvention.Cdecl)]
+        private static extern int UF_MODL_ask_face_loops(Tag face,out IntPtr loops);
+        [DllImport("libufun.dll",ExactSpelling=true,CallingConvention=CallingConvention.Cdecl)]
+        private static extern int UF_MODL_ask_loop_list_count(IntPtr loops,out int count);
+        [DllImport("libufun.dll",ExactSpelling=true,CallingConvention=CallingConvention.Cdecl)]
+        private static extern int UF_MODL_ask_loop_list_item(IntPtr loops,int i,out int type,out IntPtr edges);
+        [DllImport("libufun.dll",ExactSpelling=true,CallingConvention=CallingConvention.Cdecl)]
+        private static extern int UF_MODL_ask_list_count(IntPtr edges,out int count);
+        [DllImport("libufun.dll",ExactSpelling=true,CallingConvention=CallingConvention.Cdecl)]
+        private static extern int UF_MODL_ask_list_item(IntPtr edges,int i,out Tag edge);
+        [DllImport("libufun.dll",ExactSpelling=true,CallingConvention=CallingConvention.Cdecl)]
+        private static extern int UF_MODL_delete_loop_list(ref IntPtr loops);
+        private static void CheckLoop(int code){if(code!=0)throw NXException.Create(code);}
+        private static FaceEdges BoundaryOf(Face face)
+        {
+            if(face==null||face.SolidFaceType!=Face.FaceType.Planar)
+                throw new InvalidOperationException("Выберите плоскую грань в NX.");
+            Face proto=(Face)Proto(face);
+            var set=new FaceEdges();
+            var byTag=new Dictionary<Tag,NXObject>();
+            foreach(Edge edge in proto.GetEdges()){
+                if(byTag.ContainsKey(edge.Tag)||edge.GetLength()<=0)continue;
+                NXObject instance=Instance(face,edge);
+                if(!(instance is Edge))throw new InvalidOperationException("NX не нашёл ребро выбранной грани.");
+                byTag.Add(edge.Tag,instance);set.All.Add(instance);
+            }
+            if(set.All.Count==0)throw new InvalidOperationException("У грани нет рёбер для экспорта.");
+            IntPtr loops=IntPtr.Zero;
+            var seen=new HashSet<Tag>();
+            try{
+                CheckLoop(UF_MODL_ask_face_loops(proto.Tag,out loops));
+                if(loops!=IntPtr.Zero){
+                    int n;CheckLoop(UF_MODL_ask_loop_list_count(loops,out n));
+                    for(int i=0;i<n;i++){
+                        int type;IntPtr list;
+                        CheckLoop(UF_MODL_ask_loop_list_item(loops,i,out type,out list));
+                        if(type!=1||list==IntPtr.Zero)continue; // Peripheral=1, hole=2, other=3.
+                        int count;CheckLoop(UF_MODL_ask_list_count(list,out count));
+                        for(int j=0;j<count;j++){
+                            Tag t;CheckLoop(UF_MODL_ask_list_item(list,j,out t));
+                            if(!seen.Add(t))continue;
+                            NXObject edge;
+                            if(!byTag.TryGetValue(t,out edge))
+                                throw new InvalidOperationException("Не удалось сопоставить внешний контур с рёбрами грани.");
+                            set.Outer.Add(edge);
+                        }
+                    }
+                }
+            }finally{
+                // Lists returned by ask_loop_list_item are borrowed from this single allocation.
+                if(loops!=IntPtr.Zero)CheckLoop(UF_MODL_delete_loop_list(ref loops));
+            }
+            return set;
+        }
+
+        private int confirmedFace;
+        private Matrix3x3 confirmedView;
+        private FaceEdges confirmedEdges;
+        private string ConfirmFace(Face face,int id)
+        {
+            var edges=BoundaryOf(face);
+            var matrix=FaceView(uf,face,view.Matrix);
+            string reply="{\"id\":"+Num(id)+",\"matrix\":"+Mat(matrix)+",\"perimeter\":"+IdList(edges.Outer,true)
+                +",\"allEdges\":"+IdList(edges.All,true)+"}";
+            // Commit only after the entire selection has been mapped to the preview.
+            confirmedFace=id;confirmedView=matrix;confirmedEdges=edges;
+            return reply;
+        }
+        private static bool SameEdges(List<NXObject> before,List<NXObject> after)
+        {
+            if(before.Count!=after.Count)return false;
+            var tags=new HashSet<Tag>();foreach(var e in before)tags.Add(e.Tag);
+            foreach(var e in after)if(!tags.Remove(e.Tag))return false;
+            return tags.Count==0;
+        }
         internal ExportChoices Result;
         private static readonly CultureInfo Inv=CultureInfo.InvariantCulture;
         internal LiveModel(Session ss, Part p, ModelingView v,string dir,string name,NXObject[] pre)
@@ -350,13 +432,11 @@ public class NX_Export_Current_View_To_DXF
             Face face=AskModelFace(UI.GetUI(),intent,out cursor);
             if(face==null)return "null";
             Current(); // The picker can run other NX view commands.
-            if(plane&&face.SolidFaceType!=Face.FaceType.Planar)throw new InvalidOperationException("Для направления DXF нужна плоская грань или плоская листовая поверхность.");
+            if(plane&&face.SolidFaceType!=Face.FaceType.Planar)throw new InvalidOperationException("Выберите плоскую грань тела или листовой поверхности.");
             int id;if(!numbers.TryGetValue(face.Tag,out id)||!(objects[id] is Face))
                 throw new InvalidOperationException("Этой грани нет в показанной модели. Выберите грань загруженного видимого тела или его вхождения.");
             if(!plane)return Rule(new[]{intent,Num(id),Vector(new[]{cursor.X,cursor.Y,cursor.Z})});
-            Matrix3x3 matrix=FaceView(uf,face,view.Matrix); // Use the view in NX at the actual click, including rotations made while picking.
-            List<Matrix3x3> previous;if(!confirmedFaces.TryGetValue(id,out previous)){previous=new List<Matrix3x3>();confirmedFaces.Add(id,previous);}previous.Add(matrix);
-            return "{\"id\":"+Num(id)+",\"matrix\":"+Mat(matrix)+"}";
+            return ConfirmFace(face,id);
         }
         internal string Reply(string op,string data){
             Current();string[] q=data.Split(';');
@@ -374,25 +454,46 @@ public class NX_Export_Current_View_To_DXF
             if(op=="snap"&&q.Length==2){
                 Matrix3x3 m=Camera(q[1]);if(q[0]!="0"){
                     Face f=Obj(q[0]) as Face;if(f==null||f.SolidFaceType!=Face.FaceType.Planar)throw new InvalidOperationException("Выберите плоскую грань, а не скругление.");
-                    if(!confirmedFaces.ContainsKey(Id(f)))throw new InvalidOperationException("Выберите плоскую грань в графическом окне NX.");
+                if(confirmedFace!=Id(f))throw new InvalidOperationException("Выберите плоскую грань в графическом окне NX.");
                     return Mat(FaceView(uf,f,m));}
                 Matrix3x3 original=view.Matrix;var origin=view.Origin;var scale=view.Scale;
                 try{view.SetRotationTranslationScale(m,origin,scale);view.SnapToClosestCannedOrientation();return Mat(view.Matrix);}
                 finally{view.SetRotationTranslationScale(original,origin,scale);}}
             if(op=="export"&&q.Length==8){
-                var mode=q[1]=="visible"?ExportMode.VisibleEdges:q[1]=="outer"?ExportMode.OuterContour:q[1]=="selected"?ExportMode.SelectedCurves:ExportMode.Cancel;
-                if(mode==ExportMode.Cancel||!(q[0]=="face"||q[0]=="view"||q[0]=="curves")||((q[0]=="curves")!=(mode==ExportMode.SelectedCurves)))throw new InvalidOperationException("Выберите способ и состав контура.");
-                Face face=null;Matrix3x3 matrix=Camera(q[4]);if(q[0]=="face"){face=Obj(q[2]) as Face;List<Matrix3x3> previous;bool found=false;
-                    if(face!=null&&confirmedFaces.TryGetValue(Id(face),out previous))foreach(var v in previous){var a=Values(v);var b=Values(matrix);double err=0;for(int j=0;j<9;j++)err+=Math.Abs(a[j]-b[j]);if(err<1e-10){matrix=v;found=true;break;}}
-                    if(!found)throw new InvalidOperationException("Подтвердите плоскую грань заново.");}
+                ExportMode mode=ExportMode.Cancel;
+                if(q[0]=="face"&&q[3].Length==0){
+                    if(q[1]=="faceOuter")mode=ExportMode.FaceOuter;
+                    if(q[1]=="faceAll")mode=ExportMode.FaceAll;
+                }else if(q[0]=="view"&&q[2]=="0"&&q[3].Length==0){
+                    if(q[1]=="visible")mode=ExportMode.VisibleEdges;
+                    if(q[1]=="outer")mode=ExportMode.OuterContour;
+                }else if(q[0]=="curves"&&q[2]=="0"&&q[1]=="selected")mode=ExportMode.SelectedCurves;
+                if(mode==ExportMode.Cancel)throw new InvalidOperationException("Выберите геометрию и подходящий для неё контур.");
+                Face face=null;Matrix3x3 matrix=Camera(q[4]);
                 var curves=new List<NXObject>();var seen=new HashSet<Tag>();
-                if(mode==ExportMode.SelectedCurves){foreach(string id in q[3].Split(',')){NXObject obj=Obj(id);if(!(obj is Curve)&&!(obj is Edge))throw new InvalidOperationException("Неверный тип кривой.");if(seen.Add(obj.Tag))curves.Add(obj);}
-                    if(curves.Count==0)throw new InvalidOperationException("Выберите кривые.");}
+                if(IsFaceMode(mode)){
+                    face=Obj(q[2]) as Face;
+                    if(face==null||confirmedEdges==null||confirmedFace!=Id(face))
+                        throw new InvalidOperationException("Подтвердите плоскую грань заново.");
+                    var a=Values(confirmedView);var b=Values(matrix);
+                    for(int j=0;j<9;j++)if(Math.Abs(a[j]-b[j])>=1e-10)
+                        throw new InvalidOperationException("Направление проекции изменилось. Выберите грань заново.");
+                    matrix=confirmedView;
+                    // Re-read NX topology, never accept client-supplied geometry or fall back to the body.
+                    var current=BoundaryOf(face);
+                    if(!SameEdges(confirmedEdges.All,current.All)||!SameEdges(confirmedEdges.Outer,current.Outer))
+                        throw new InvalidOperationException("Состав рёбер изменился. Выберите грань заново.");
+                    curves.AddRange(mode==ExportMode.FaceOuter?current.Outer:current.All);
+                    if(curves.Count==0)throw new InvalidOperationException("NX не определил внешний контур этой грани.");
+                }else if(mode==ExportMode.SelectedCurves){
+                    foreach(string id in q[3].Split(',')){NXObject obj=Obj(id);if(!(obj is Curve)&&!(obj is Edge))throw new InvalidOperationException("Неверный тип кривой.");if(seen.Add(obj.Tag))curves.Add(obj);}
+                    if(curves.Count==0)throw new InvalidOperationException("Выберите кривые.");
+                }
                 int index=Int32.Parse(q[5],Inv);if(index<0||index>=formats.Count)throw new InvalidOperationException("Редакция DXF недоступна.");
                 string error;string name=NormalizeFilename(Encoding.UTF8.GetString(Convert.FromBase64String(q[6])),out error);if(name==null)throw new InvalidOperationException(error);
                 string target=Path.Combine(directory,name);if(Directory.Exists(target))throw new IOException("С таким именем уже существует папка.");
                 if(File.Exists(target)&&(q[7]!="yes"||replacePath!=target)){replacePath=target;return "{\"replace\":"+Neo.J(target)+"}";}
-                Result=new ExportChoices{Mode=mode,PlaneFace=face,Orientation=matrix,SceneObjects=snapshot,Curves=curves.ToArray(),Format=formats[index],Path=target};return "{\"accepted\":true}";}
+                Result=new ExportChoices{Mode=mode,PlaneFace=face,Orientation=matrix,SceneObjects=IsCurveProjection(mode)?null:snapshot,Curves=curves.ToArray(),Format=formats[index],Path=target};return "{\"accepted\":true}";}
             throw new InvalidOperationException("Неизвестная команда меню.");}
     }
     private static ExportChoices AskChoices(Session session,Part part,ModelingView view,string directory,string projectName,NXObject[] pre)
@@ -406,7 +507,7 @@ public class NX_Export_Current_View_To_DXF
     private static string[] FaceInstructions(string intent)
     {
         switch(intent){
-            case "projection":return new[]{"Выберите грань","Щёлкните плоскую грань детали в окне NX.","Вид для DXF будет направлен прямо на эту грань."};
+            case "projection":return new[]{"Выберите грань","Щёлкните плоскую грань детали в окне NX.","В DXF войдут только рёбра этой грани."};
             case "face":return new[]{"Выберите грань","Щёлкните грань детали в окне NX.","В набор войдут все рёбра этой грани."};
             case "outer":return new[]{"Выберите грань","Щёлкните грань детали в окне NX.","В набор войдут только внешние рёбра этой грани."};
             case "rib":return new[]{"Выберите верхнюю грань нервюры","Щёлкните верхнюю грань ребра жёсткости в окне NX.","В набор войдут рёбра верхней грани."};
@@ -610,6 +711,7 @@ public class NX_Export_Current_View_To_DXF
         private IntPtr window,container,environment,controller,web;private const string LocalPage="https://dxf.nx.invalid/panel";private string stage="создание окна";private bool closing,ready,leaving;private Exception problem;
         private readonly List<Hook> hooks=new List<Hook>();private WebCallbacks callbacks;
         private const uint Finish=0x8000+123,Drag=Finish+1,Fail=Finish+2,FocusWeb=Finish+3,StartBrowser=Finish+4;
+        private bool parked,filtered,resumed;
         private FirstPage quick;private bool domUsable,sizePending,controllerRequested;private string servedKey;
         private void DropFirst(){var old=quick;quick=null;if(old!=null)old.Dispose();}
         private void QuickAction(int action){if(action!=0&&quick!=null&&!leaving&&!done){leaving=true;answer=action;PostMessageW(window,Finish,IntPtr.Zero,IntPtr.Zero);}}
@@ -841,6 +943,136 @@ public class NX_Export_Current_View_To_DXF
             [DllImport("user32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]private static extern int GetWindowTextW(IntPtr w,StringBuilder text,int count);
             [DllImport("gdi32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]private static extern IntPtr CreateFontW(int h,int w,int esc,int angle,int weight,uint italic,uint underline,uint strike,uint charset,uint op,uint clip,uint quality,uint pitch,string name);
         }
+        // One hidden controller on this NX UI STA, shared by the standalone C# and Python journals.
+        // The COM global interface table owns the references. Only cookies and an HWND cross invocations.
+        private static class WarmView
+        {
+            private static readonly IntPtr User=(IntPtr)unchecked((int)0x80000001);
+            private const string Pref=@"Software\NXOpen-Scripts\WebView2";
+            private const string Name="KeepAlive";
+            internal static int Choice(){
+                uint value=0,bytes=4,type;
+                return RegGetValueW(User,Pref,Name,16,out type,ref value,ref bytes)==0&&type==4&&bytes==4&&value<=1?(int)value:-1;
+            }
+            internal static bool Choose(string choice){
+                if(choice!="0"&&choice!="1")return false;
+                uint value=choice=="1"?1u:0u;
+                if(RegSetKeyValueW(User,Pref,Name,4,ref value,4)!=0||Choice()!=value)return false;
+                if(value==0)RetireCard();
+                return true;
+            }
+            private static void RetireCard(){
+                IntPtr ev=OpenEventW(2,false,@"Local\NXOpenScripts.WV2.DropCard."+GetCurrentProcessId());
+                if(ev!=IntPtr.Zero){try{SetEvent(ev);}finally{CloseHandle(ev);}}
+            }
+            private static Guid cls=new Guid("00000323-0000-0000-c000-000000000046");
+            private static Guid tableId=new Guid("00000146-0000-0000-c000-000000000046");
+            private static Guid envId=new Guid("b96d755e-0319-4e92-a296-23436f46a1fc");
+            private static Guid ctrlId=new Guid("4d00c0d1-9434-4eb6-8078-8697a560334f");
+            private static string Key {get{return "NX_SCRIPTS_WV2_1_"+GetCurrentProcessId()+"_"+GetCurrentThreadId();}}
+            [UnmanagedFunctionPointer(CallingConvention.StdCall)]private delegate int Register(IntPtr t,IntPtr obj,ref Guid iid,out uint id);
+            [UnmanagedFunctionPointer(CallingConvention.StdCall)]private delegate int Revoke(IntPtr t,uint id);
+            [UnmanagedFunctionPointer(CallingConvention.StdCall)]private delegate int Retrieve(IntPtr t,uint id,ref Guid iid,out IntPtr obj);
+            private static bool OnThread(IntPtr hwnd){
+                uint pid;
+                return hwnd!=IntPtr.Zero&&GetWindowThreadProcessId(hwnd,out pid)==GetCurrentThreadId()&&pid==GetCurrentProcessId();
+            }
+            private static void Finish(IntPtr table,uint first,uint second){
+                if(table==IntPtr.Zero)return;
+                if(second!=0)Method<Revoke>(table,4)(table,second);
+                if(first!=0)Method<Revoke>(table,4)(table,first);
+                Marshal.Release(table);
+            }
+            private static void Drop(IntPtr host){RemovePropW(host,Key);DestroyWindow(host);}
+            private static void Memory(IntPtr view,int level){
+                Guid iid=new Guid("6921f954-79b0-437f-a997-c85811897c68");IntPtr v19;
+                if(Method<Query>(view,0)(view,ref iid,out v19)<0)return;
+                try{Method<IntOp>(v19,120)(v19,level);}finally{Marshal.Release(v19);}
+            }
+            internal static bool Park(IntPtr owner,IntPtr env,IntPtr ctrl,IntPtr view){
+                if(!OnThread(owner)||Choice()!=1||env==IntPtr.Zero||ctrl==IntPtr.Zero||view==IntPtr.Zero)return false;
+                if(GetEnvironmentVariableW(Key,null,0)!=0)return false;
+                IntPtr host=CreateWindowExW(0x08000080,"STATIC","",0x80000000u,0,0,1,1,owner,
+                    IntPtr.Zero,GetModuleHandleW(null),IntPtr.Zero);
+                if(host==IntPtr.Zero)return false;
+                IntPtr table=IntPtr.Zero;
+                uint first=0,second=0;bool parked=false;
+                try{
+                    if(Method<IntOp>(ctrl,4)(ctrl,0)<0||Method<PutPtr>(ctrl,22)(ctrl,host)<0||
+                       Method<StringOp>(view,5)(view,"about:blank")<0)return false;
+                    Memory(view,1);
+                    if(CoCreateInstance(ref cls,IntPtr.Zero,1,ref tableId,out table)<0)return false;
+                    if(Method<Register>(table,3)(table,env,ref envId,out first)<0||
+                       Method<Register>(table,3)(table,ctrl,ref ctrlId,out second)<0||
+                       !SetPropW(host,Key,new IntPtr((long)second)))return false;
+                    parked=SetEnvironmentVariableW(Key,host.ToInt64()+":"+first+":"+second);
+                    if(parked)RetireCard();
+                    return parked;
+                }finally{
+                    Finish(table,parked?0:first,parked?0:second);
+                    if(!parked)Drop(host);
+                }
+            }
+            internal static bool Read(out IntPtr host,out uint first,out uint second){
+                host=IntPtr.Zero;first=second=0;
+                StringBuilder buf=new StringBuilder(100);
+                uint n=GetEnvironmentVariableW(Key,buf,100);
+                if(n==0||n>=100)return false;
+                string[] parts=buf.ToString().Split(':');uint id;
+                if(parts.Length!=3||!UInt32.TryParse(parts[0],out id)||!UInt32.TryParse(parts[1],out first)||
+                   !UInt32.TryParse(parts[2],out second)||id==0||first==0||second==0)return false;
+                host=new IntPtr((long)id);
+                return OnThread(host)&&GetPropW(host,Key).ToInt64()==second;
+            }
+            internal static bool Take(IntPtr parent,out IntPtr env,out IntPtr ctrl,out IntPtr view){
+                env=ctrl=view=IntPtr.Zero;
+                IntPtr host,table=IntPtr.Zero,previous;uint first,second;
+                if(!Read(out host,out first,out second)||!SetEnvironmentVariableW(Key,null))return false;
+                bool restored=false;
+                try{
+                    if(Choice()!=1||!OnThread(parent)){
+                        if(CoCreateInstance(ref cls,IntPtr.Zero,1,ref tableId,out table)>=0)
+                            Method<Retrieve>(table,5)(table,second,ref ctrlId,out ctrl);
+                        return false;
+                    }
+                    if(CoCreateInstance(ref cls,IntPtr.Zero,1,ref tableId,out table)<0||
+                       Method<Retrieve>(table,5)(table,first,ref envId,out env)<0||
+                       Method<Retrieve>(table,5)(table,second,ref ctrlId,out ctrl)<0||
+                       Method<GetPtr>(ctrl,21)(ctrl,out previous)<0||previous!=host||
+                       Method<PutPtr>(ctrl,22)(ctrl,parent)<0||Method<NoArgs>(ctrl,23)(ctrl)<0||
+                       Method<GetPtr>(ctrl,25)(ctrl,out view)<0||view==IntPtr.Zero)return false;
+                    Memory(view,0);
+                    restored=true;
+                    return true;
+                }finally{
+                    if(!restored){
+                        if(ctrl!=IntPtr.Zero){Method<NoArgs>(ctrl,24)(ctrl);Marshal.Release(ctrl);}
+                        if(view!=IntPtr.Zero)Marshal.Release(view);
+                        if(env!=IntPtr.Zero)Marshal.Release(env);
+                        env=ctrl=view=IntPtr.Zero;
+                    }
+                    Finish(table,first,second);
+                    Drop(host);
+                    CoUninitialize(); // The caller has its own initialization on this same STA.
+                }
+            }
+            [DllImport("advapi32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern int RegGetValueW(IntPtr key,string sub,string value,uint flags,out uint type,ref uint data,ref uint size);
+            [DllImport("advapi32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern int RegSetKeyValueW(IntPtr key,string sub,string value,uint type,ref uint data,uint size);
+            [DllImport("ole32.dll",ExactSpelling=true)]private static extern int CoCreateInstance(ref Guid cls,IntPtr outer,uint flags,ref Guid iid,out IntPtr result);
+            [DllImport("kernel32.dll",ExactSpelling=true)]private static extern uint GetCurrentProcessId();
+            [DllImport("kernel32.dll",ExactSpelling=true)]private static extern uint GetCurrentThreadId();
+            [DllImport("user32.dll",ExactSpelling=true)]private static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
+            [DllImport("kernel32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern uint GetEnvironmentVariableW(string name,StringBuilder buf,uint size);
+            [DllImport("kernel32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern bool SetEnvironmentVariableW(string name,string value);
+            [DllImport("kernel32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern IntPtr OpenEventW(uint access,bool inherit,string name);
+            [DllImport("kernel32.dll",ExactSpelling=true)]private static extern bool SetEvent(IntPtr ev);
+            [DllImport("kernel32.dll",ExactSpelling=true)]private static extern bool CloseHandle(IntPtr h);
+            [DllImport("user32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern bool SetPropW(IntPtr h,string key,IntPtr value);
+            [DllImport("user32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern IntPtr GetPropW(IntPtr h,string key);
+            [DllImport("user32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern IntPtr RemovePropW(IntPtr h,string key);
+        }
+
+
         private static class WindowSize
         {
             // Same user/machine scope as the WebView profile. One packed pair; no extra file in the project.
@@ -898,11 +1130,15 @@ public class NX_Export_Current_View_To_DXF
                     if(p.page!="live"&&!hasSize&&Int32.TryParse(a[2],out sw)&&Int32.TryParse(a[3],out sh)
                         &&sw>=320&&sh>=230&&sw<=16384&&sh<=16384){wantedW=sw;wantedH=sh;hasSize=true;WindowSize.Write(sw,sh);if(quick!=null&&presented)FitSavedSize();}
                     if(sizePending){SendSize();sizePending=false;}ready=true;
+                    if(p.page=="live")Send("wv|"+WarmView.Choice());
                     if(!PostMessageW(window,FocusWeb,IntPtr.Zero,IntPtr.Zero))
                         throw new InvalidOperationException("Не удалось показать окно экспорта.");
                 }return;
             }
             if(!ready)return;
+            if(cmd=="wv"&&a.Length==3&&p.page=="live"){
+                Send("wvResult|"+(WarmView.Choose(a[2])?a[2]:"null"));return;
+            }
             if(cmd=="faceReady"&&a.Length==3&&a[2]==pendingFace){pendingFace=null;return;}
             if(p.page=="live"&&cmd=="live"&&a.Length==5){
                 int request;if(Int32.TryParse(a[2],out request)&&request>0){liveRequests.Enqueue(new string[]{p.key,a[2],a[3],a[4]});PostMessageW(window,DispatchLive,IntPtr.Zero,IntPtr.Zero);}return;}
@@ -949,7 +1185,12 @@ public class NX_Export_Current_View_To_DXF
                 if(SetTimer(window,(UIntPtr)23,1000,IntPtr.Zero)==UIntPtr.Zero)
                     throw new InvalidOperationException("Не удалось включить контроль окна экспорта.");
                 // Pump the originating NX STA. Finish is posted so a WebView callback never enters a native picker.
-                while(!done&&!closing&&problem==null){
+                while(!done&&!closing){
+                    if(problem!=null){
+                        if(!resumed||ready||domUsable)break;
+                        resumed=false;ReleaseBrowser(false);controllerRequested=false;
+                        problem=null;startedAt=Environment.TickCount;StartCold();continue;
+                    }
                     if(liveRequests.Count>0&&!dispatchingLive){dispatchingLive=true;try{DeliverLive(hostDpi);}finally{dispatchingLive=false;}continue;}
                     Msg m;int code=GetMessageW(out m,IntPtr.Zero,0,0);
                     if(code==-1)throw new InvalidOperationException("Ошибка обработки сообщений Windows: "+Marshal.GetLastWin32Error());
@@ -1028,9 +1269,10 @@ public class NX_Export_Current_View_To_DXF
         private void ReleaseHost()
         {
             using(new DpiContext())try{
-                ParkForNX();closing=true;DropFirst();if(window!=IntPtr.Zero&&IsWindow(window))DestroyWindow(window);
-                Shutdown();frame.Dispose();
-            }finally{GC.KeepAlive(handler);GC.KeepAlive(callbacks);if(comStarted){comStarted=false;CoUninitialize();}}
+                ParkForNX();closing=true;DropFirst();
+                try{Shutdown();}
+                finally{if(window!=IntPtr.Zero&&IsWindow(window))DestroyWindow(window);frame.Dispose();}
+            }finally{GC.KeepAlive(handler);GC.KeepAlive(callbacks);if(comStarted){comStarted=false;if(!parked)CoUninitialize();}}
         }
         private static void W(BinaryWriter w,string s){w.Write(Encoding.Unicode.GetBytes(s));w.Write((ushort)0);}
         private readonly Frame frame=new Frame();private int dpi=96;
@@ -1208,6 +1450,14 @@ public class NX_Export_Current_View_To_DXF
             stage="загрузка WebView2 Runtime";Rect r;GetClientRect(window,out r);
             container=CreateWindowExW(0,"STATIC","",0x56000000u,quick==null?0:r.W+2,0,r.W,r.H,window,IntPtr.Zero,GetModuleHandleW(null),IntPtr.Zero);
             if(container==IntPtr.Zero)throw new InvalidOperationException("Не удалось открыть дочернее окно WebView2.");
+            if(WarmView.Take(container,out environment,out controller,out web)){
+                controllerRequested=true;resumed=true;
+                try{BindDocument(controller);return;}
+                catch(Exception){ReleaseBrowser(false);controllerRequested=false;resumed=false;}
+            }
+            StartCold();
+        }
+        private void StartCold(){
             string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"NXOpen-Scripts","DXF","WebView2");
             IntPtr cb=Marshal.GetComInterfaceForObject(callbacks,typeof(IEnvDone));
             try{Check(Loader.Create(null,folder,IntPtr.Zero,cb));}finally{Marshal.Release(cb);}
@@ -1228,12 +1478,16 @@ public class NX_Export_Current_View_To_DXF
             if(closing||problem!=null){if(hr>=0&&c!=IntPtr.Zero)Method<NoArgs>(c,24)(c);return;}
             if(hr<0)throw new InvalidOperationException("Контроллер WebView2 не подключился к окну NX (0x"+hr.ToString("X8")+").",Marshal.GetExceptionForHR(hr));
             if(c==IntPtr.Zero)throw new InvalidOperationException("WebView2 не создал контроллер.");Marshal.AddRef(c);controller=c;
+            Check(Method<GetPtr>(c,25)(c,out web));
+            BindDocument(c);
+        }
+        private void BindDocument(IntPtr c){
             // Match the HTML canvas even while Chromium composites the first frame (A,R,G,B in memory).
             Guid iid=new Guid("c979903e-d4ca-4228-92eb-47ee3fa96eab");IntPtr c2;
             if(Method<Query>(c,0)(c,ref iid,out c2)>=0){try{Method<IntOp>(c2,27)(c2,unchecked((int)0xfbf7f8ff));}finally{Marshal.Release(c2);}}
-            Check(Method<GetPtr>(c,25)(c,out web));IntPtr settings;Check(Method<GetPtr>(web,3)(web,out settings));
+            IntPtr settings;Check(Method<GetPtr>(web,3)(web,out settings));
             try{foreach(int i in new[]{8,10,12,14,16,18,20})Check(Method<IntOp>(settings,i)(settings,0));}finally{Marshal.Release(settings);}
-            stage="загрузка HTML из памяти";Attach(55,typeof(IResource));Check(Method<Filter>(web,57)(web,"*",0));
+            stage="загрузка HTML из памяти";Attach(55,typeof(IResource));Check(Method<Filter>(web,57)(web,"*",0));filtered=true;
             Attach(7,typeof(INav));Attach(44,typeof(INewWindow));Attach(25,typeof(IProcess));Attach(34,typeof(IMessage));
             SizeWeb();Check(Method<IntOp>(c,4)(c,1));Check(Method<StringOp>(web,5)(web,LocalPage));
         }
@@ -1256,10 +1510,17 @@ public class NX_Export_Current_View_To_DXF
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]private delegate int MakeResponse(IntPtr env,IntPtr stream,int status,[MarshalAs(UnmanagedType.LPWStr)]string reason,[MarshalAs(UnmanagedType.LPWStr)]string headers,out IntPtr response);
         private struct Hook{internal int remove;internal long token;}
         private void Attach(int slot,Type type){IntPtr cb=Marshal.GetComInterfaceForObject(callbacks,type);try{long t;Check(Method<Subscribe>(web,slot)(web,cb,out t));hooks.Add(new Hook{remove=slot+1,token=t});}finally{Marshal.Release(cb);}}
-        private void Shutdown()
+        private void Shutdown(){ReleaseBrowser(ready&&problem==null);}
+        private void ReleaseBrowser(bool allowIdle)
         {
-            if(web!=IntPtr.Zero){foreach(Hook h in hooks)Method<Unsubscribe>(web,h.remove)(web,h.token);hooks.Clear();}
-            if(controller!=IntPtr.Zero)Method<NoArgs>(controller,24)(controller);
+            bool clean=true;
+            if(web!=IntPtr.Zero){
+                foreach(Hook h in hooks)if(Method<Unsubscribe>(web,h.remove)(web,h.token)<0)clean=false;
+                hooks.Clear();
+                if(filtered){filtered=false;if(Method<Filter>(web,58)(web,"*",0)<0)clean=false;}
+            }
+            if(allowIdle&&clean)parked=WarmView.Park(ownerWindow,environment,controller,web);
+            if(!parked&&controller!=IntPtr.Zero)Method<NoArgs>(controller,24)(controller);
             if(web!=IntPtr.Zero){Marshal.Release(web);web=IntPtr.Zero;}if(controller!=IntPtr.Zero){Marshal.Release(controller);controller=IntPtr.Zero;}if(environment!=IntPtr.Zero){Marshal.Release(environment);environment=IntPtr.Zero;}
         }
         private static void Check(int h){if(h<0)Marshal.ThrowExceptionForHR(h);}
@@ -1647,6 +1908,80 @@ html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;he
 .markhint{position:fixed;z-index:851;max-width:calc(100% - 16px);background:#fff;color:#29262f;border:1px solid var(--line);padding:3px 7px;border-radius:5px;font-size:12px;pointer-events:none}
 
 .drawing,.drawing:active,.markmenu[data-pointer]{cursor:url(""data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2232%22%20height%3D%2232%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M1%2016h11m8%200h11M16%201v11m0%208v11M12%207a10%2010%200%200%200-5%205m0%208a10%2010%200%200%200%205%205m8%200a10%2010%200%200%200%205-5%22%20stroke%3D%22white%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22%2F%3E%3Cpath%20d%3D%22M1%2016h11m8%200h11M16%201v11m0%208v11M12%207a10%2010%200%200%200-5%205m0%208a10%2010%200%200%200%205%205m8%200a10%2010%200%200%200%205-5%22%20stroke%3D%22%2319191c%22%20stroke-width%3D%221.25%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22%2F%3E%3C%2Fsvg%3E"") 16 16,crosshair}.drawing[data-hit=""edge""]{cursor:url(""data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2232%22%20height%3D%2232%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M1%2016h11m8%200h11M16%201v11m0%208v11M12%207a10%2010%200%200%200-5%205m0%208a10%2010%200%200%200%205%205m8%200a10%2010%200%200%200%205-5M21%204h8v7h-6V8h-3z%22%20stroke%3D%22white%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22%2F%3E%3Cpath%20d%3D%22M1%2016h11m8%200h11M16%201v11m0%208v11M12%207a10%2010%200%200%200-5%205m0%208a10%2010%200%200%200%205%205m8%200a10%2010%200%200%200%205-5M21%204h8v7h-6V8h-3z%22%20stroke%3D%22%2319191c%22%20stroke-width%3D%221.25%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22%2F%3E%3C%2Fsvg%3E"") 16 16,crosshair}.drawing[data-hit=""face""]{cursor:url(""data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2232%22%20height%3D%2232%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M1%2016h11m8%200h11M16%201v11m0%208v11M12%207a10%2010%200%200%200-5%205m0%208a10%2010%200%200%200%205%205m8%200a10%2010%200%200%200%205-5M20%208l5-5%206%203-5%205z%22%20stroke%3D%22white%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22%2F%3E%3Cpath%20d%3D%22M1%2016h11m8%200h11M16%201v11m0%208v11M12%207a10%2010%200%200%200-5%205m0%208a10%2010%200%200%200%205%205m8%200a10%2010%200%200%200%205-5M20%208l5-5%206%203-5%205z%22%20stroke%3D%22%2319191c%22%20stroke-width%3D%221.25%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22%2F%3E%3C%2Fsvg%3E"") 16 16,crosshair}
+/* Show each choice with its effect. Keep the original SmartBook spacing and type. */
+#body1 h1{margin-bottom:15px}
+.choiceLabel{flex:1;min-width:0;line-height:1.25}
+.choiceLabel small{display:block;font-size:.81rem;line-height:1.35;font-weight:400;color:var(--soft);margin-top:3px}
+.choice .count{font-size:.78rem;font-weight:600;font-variant-numeric:tabular-nums;color:var(--accent2);white-space:nowrap}
+.choice>.ic:first-child,.choice .end{flex-shrink:0}
+.choice[aria-pressed=true]{background:#f3edf9;border-color:#b8a2d0}
+.choice[aria-pressed=true] .end{background:#73568e;border-color:#73568e}
+#body2 .sourceLine{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:9px 0 13px}
+#dirText{margin:0;flex:1 1 180px;font-size:.85rem}
+#repickFace,#fileEdit{margin:0}
+#body2 .picktools{margin:0}
+#body2 .pickcount{margin:12px 0;font-weight:600}
+#body2 .miniactions{gap:12px}
+#body2 [data-accept]:not(:disabled){background:#ede4f6;border-color:#bfaad3;color:#49335b}
+#fileMode{font-size:.88rem}
+#fileEdit{margin-bottom:12px}
+#head2 .sum{max-width:62%}
+#head2 .stepname{white-space:nowrap}
+#legend{min-width:0;font-variant-numeric:tabular-nums}
+#viewToggle{flex-shrink:0}
+@media(min-width:781px) and (min-height:630px){.layout:not(.zoomplate) .platecard:not(:has(.ruletools:not([hidden]))) .drawing{height:clamp(198px,32vh,330px)}}
+@media(max-width:780px){.choice{padding:9px 10px;gap:8px}.choiceLabel small{font-size:.77rem}.choice .count{font-size:.75rem}.stephead .sum{min-width:0}#head2 .sum{max-width:50%}}
+@media(max-width:380px){.choice>.ic:first-child{display:none}.choice .count{white-space:normal}.stephead{gap:6px}}
+#wv-options,#wv-dismiss,#wv-apply{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;font:600 14px/1.2 Inter,""Segoe UI"",sans-serif;user-select:none;text-align:center;cursor:default}
+#wv-options,#wv-dismiss{flex:0 0 auto;width:32px;height:32px;border-radius:10px;color:#575363}
+#wv-options{margin-left:auto}#wv-options+.round,#wv-options+#x{margin-left:0}
+#wv-options svg,#wv-dismiss svg{display:block;width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#wv-options:hover{background:#ece8f3;color:#614282}#wv-dismiss:hover{color:#a53949;background:#f8e8eb}
+dialog#wv-dialog{position:fixed;inset:0;display:none;margin:auto;padding:0;box-sizing:border-box;width:min(464px,calc(100vw - 24px));height:auto;max-height:calc(100vh - 22px);max-width:none;min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;background:#fcfbfe;color:#292635;border:1px solid #ded9e6;border-radius:20px;text-align:left;font:14px/1.45 Inter,""Segoe UI"",sans-serif;box-shadow:0 12px 42px #2b1c451c;user-select:none}
+dialog#wv-dialog[open]{display:block;animation:none;height:fit-content}
+dialog#wv-dialog::backdrop{background:rgba(42,33,58,.18);backdrop-filter:blur(4px)}
+#wv-dialog .wv-top{display:flex;align-items:center;gap:8px;justify-content:space-between;color:#716c7e;padding:9px 14px 9px 21px;border-bottom:1px solid #eae7ee;font:500 12px/1.25 Inter,""Segoe UI"",sans-serif}
+#wv-dialog .wv-top span{min-width:0;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+#wv-dialog .wv-body{padding:18px 21px 19px}
+#wv-dialog h2{font:650 21px/1.23 Inter,""Segoe UI"",sans-serif;letter-spacing:-.03em;margin:0 0 7px;color:#292635}
+#wv-dialog #wv-note,#wv-inline p,#wv-dialog #wv-alert{font:400 13px/1.47 Inter,""Segoe UI"",sans-serif;letter-spacing:0;margin:0;color:#635e70}
+#wv-dialog .wv-line,#wv-inline .wv-line{box-sizing:border-box;display:flex;align-items:flex-start;gap:11px;font:500 14px/1.35 Inter,""Segoe UI"",sans-serif;letter-spacing:0;margin:16px 0 0;padding:13px 12px;border:1px solid #e3dfec;border-radius:13px;background:white;color:#2c2937;cursor:default;text-transform:none}
+#wv-dialog .wv-line input,#wv-inline .wv-line input{all:unset;box-sizing:border-box;appearance:none;display:grid;place-items:center;flex:none;width:18px;height:18px;border:1.4px solid #bdb7c9;border-radius:5px;background:#fff;opacity:1;position:static;margin:1px 0 0}
+#wv-dialog .wv-line input:checked,#wv-inline .wv-line input:checked{border-color:var(--accent,#71568f);background:var(--accent,#71568f)}
+#wv-dialog .wv-line,#wv-inline .wv-line{display:grid;grid-template-columns:18px 1fr}
+#wv-dialog .wv-line input,#wv-inline .wv-line input,#wv-dialog .wv-tick,#wv-inline .wv-tick{grid-column:1;grid-row:1}
+#wv-dialog .wv-line input::after,#wv-inline .wv-line input::after,#wv-dialog .wv-line input::before,#wv-inline .wv-line input::before{display:none!important}
+#wv-dialog .wv-tick,#wv-inline .wv-tick{display:none;width:18px;height:18px;pointer-events:none;stroke:white;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-width:2;margin-top:1px;z-index:1}
+#wv-dialog input:checked+.wv-tick,#wv-inline input:checked+.wv-tick{display:block}
+#wv-options[hidden]{display:none}
+#wv-dialog .wv-line strong,#wv-inline .wv-line strong{font:600 14px/1.35 Inter,""Segoe UI"",sans-serif;letter-spacing:-.01em}
+#wv-dialog .wv-line small,#wv-inline .wv-line small{display:block;color:#746e81;font:400 12px/1.45 Inter,""Segoe UI"",sans-serif;margin-top:3px}
+#wv-dialog .wv-actions{display:flex;justify-content:flex-end;margin-top:16px}
+#wv-dialog #wv-apply{min-height:37px;min-width:122px;padding:8px 17px;border-radius:11px;background:var(--accent,#71568f);color:white}
+#wv-dialog #wv-apply:hover{filter:brightness(.93)}
+#wv-dialog :disabled{opacity:.6}
+#wv-dialog #wv-alert{margin-top:9px;color:#a33649}
+#wv-options:focus-visible,#wv-dialog :focus-visible,#wv-inline .wv-line input:focus-visible{outline:2px solid #8370a5;outline-offset:3px}
+#wv-inline p{margin-top:6px;font-size:12px}
+@media(max-height:540px){
+ #appearance .dialogbar{padding:7px 12px;min-height:40px}
+ #appearance .dialoginner{overflow-y:auto;min-height:0}
+ #appearance .folderline + p{margin:4px 0 6px;font-size:11px;line-height:1.24}
+ #appearance #wv-inline .wv-line strong{font-size:12px}
+ #appearance .dialoginner .accentline{min-height:32px}
+}
+@media(max-height:540px){#appearance .dialoginner{padding:10px 14px 14px}#appearance .dialoginner h2{font-size:18px;margin-bottom:9px}#appearance .dialoginner h3{font-size:13px;margin-block:9px 5px}#appearance .dialoginner #accentHeading{padding-top:8px;margin-top:8px}#appearance #wv-inline .wv-line{margin-top:8px;padding:8px 10px}#appearance #wv-inline p{font-size:11px;line-height:1.32}}
+@media(max-height:350px),(max-width:390px){
+ #wv-dialog .wv-top{padding:4px 10px 4px 14px}#wv-dialog .wv-body{padding:10px 14px 12px}#wv-dialog h2{font-size:17px;margin-bottom:4px}#wv-dialog #wv-note{font-size:12px;line-height:1.34}#wv-dialog .wv-line{padding:8px 10px;margin-top:9px}#wv-dialog .wv-actions{margin-top:9px}#wv-dialog #wv-apply{min-height:31px}
+}
+@media(max-height:276px){
+ dialog#wv-dialog{max-height:calc(100vh - 10px);width:min(450px,calc(100vw - 14px));border-radius:14px}
+ #wv-dialog .wv-body{padding:7px 12px 9px}#wv-dialog .wv-top{padding:2px 10px 2px 12px}
+ #wv-dialog .wv-line{padding:7px 9px;gap:8px;margin-top:7px}#wv-dialog .wv-line strong{font-size:12.5px;line-height:1.25}
+ #wv-dialog .wv-line small{font-size:11px;line-height:1.2;margin-top:2px}#wv-dialog h2{font-size:16px}
+ #wv-dialog #wv-note{line-height:1.3;font-size:11.5px}#wv-dialog .wv-actions{margin-top:7px}
+}
+
 </style>
 </head>
 <body data-key=""@NONCE@"">
@@ -1657,22 +1992,29 @@ html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;he
 <main class=""scroller"" id=""scroll"">
 <div class=""layout"" id=""layout"">
 <div class=""flow"" id=""flow"">
-<section class=""stage open"" id=""stage1""><button class=""stephead"" id=""head1"" type=""button"" data-open=""1"" aria-expanded=""true"" aria-controls=""body1""><span class=""num"" aria-hidden=""true"">01</span><span class=""stepname"">Способ построения</span><span class=""sum"" id=""sum1""></span><svg class=""ic"" aria-hidden=""true""><use href=""#i-down""></use></svg></button><div id=""body1"" class=""stepbody"">
-<h1>Каким способом вывести контур DXF?</h1>
-<p class=""lead"">Выберите способ ниже: грань укажите на детали в NX, кривые — в предпросмотре. «По текущему виду» использует показанный ракурс.</p>
-<div class=""choices"" aria-label=""Способ построения""><button type=""button"" class=""choice"" data-method=""face"" aria-pressed=""false""><svg class=""ic "" aria-hidden=""true""><use href=""#i-face""></use></svg><span>По грани</span><span class=""end"" aria-hidden=""true""><svg class=""ic "" aria-hidden=""true""><use href=""#i-check""></use></svg></span></button><button type=""button"" class=""choice"" data-method=""curves"" aria-pressed=""false""><svg class=""ic "" aria-hidden=""true""><use href=""#i-curves""></use></svg><span>По кривым</span><span class=""end"" aria-hidden=""true""><svg class=""ic "" aria-hidden=""true""><use href=""#i-check""></use></svg></span></button><button type=""button"" class=""choice"" data-method=""view"" aria-pressed=""false""><svg class=""ic "" aria-hidden=""true""><use href=""#i-eye""></use></svg><span>По текущему виду</span><span class=""end"" aria-hidden=""true""><svg class=""ic "" aria-hidden=""true""><use href=""#i-check""></use></svg></span></button></div>
-<div class=""picktools"" id=""pick1"" hidden><p class=""intro"" id=""pickHelp1""></p><div id=""slot1""></div><p class=""pickcount"" id=""pickCount1"" aria-live=""polite""></p><div class=""miniactions""><button type=""button"" class=""smallbtn"" data-accept>Принять выбор</button><button type=""button"" class=""mutelink"" data-discard>Отменить выбор</button></div></div><p class=""notice"" id=""note1"" role=""status"" hidden></p>
+<section class=""stage open"" id=""stage1""><button class=""stephead"" id=""head1"" type=""button"" data-open=""1"" aria-expanded=""true"" aria-controls=""body1""><span class=""num"" aria-hidden=""true"">01</span><span class=""stepname"">Источник геометрии</span><span class=""sum"" id=""sum1""></span><svg class=""ic"" aria-hidden=""true""><use href=""#i-down""></use></svg></button><div id=""body1"" class=""stepbody"">
+<h1>Что вывести в DXF?</h1>
+<div class=""choices"" aria-label=""Источник геометрии"">
+<button type=""button"" class=""choice"" data-method=""face"" aria-pressed=""false""><svg class=""ic"" aria-hidden=""true""><use href=""#i-face""></use></svg><span class=""choiceLabel"">По грани<small>Укажите плоскую грань в NX. Выведите её контур или все рёбра.</small></span><span class=""end"" aria-hidden=""true""><svg class=""ic"" aria-hidden=""true""><use href=""#i-check""></use></svg></span></button>
+<button type=""button"" class=""choice"" data-method=""curves"" aria-pressed=""false""><svg class=""ic"" aria-hidden=""true""><use href=""#i-curves""></use></svg><span class=""choiceLabel"">По кривым<small>Соберите свой набор рёбер и кривых в предпросмотре.</small></span><span class=""end"" aria-hidden=""true""><svg class=""ic"" aria-hidden=""true""><use href=""#i-check""></use></svg></span></button>
+<button type=""button"" class=""choice"" data-method=""view"" aria-pressed=""false""><svg class=""ic"" aria-hidden=""true""><use href=""#i-eye""></use></svg><span class=""choiceLabel"">По текущему виду<small>Спроецируйте всю видимую модель в выбранном ракурсе.</small></span><span class=""end"" aria-hidden=""true""><svg class=""ic"" aria-hidden=""true""><use href=""#i-check""></use></svg></span></button>
+</div><p class=""notice"" id=""note1"" role=""status"" hidden></p>
 </div></section>
-<section class=""stage"" id=""stage2""><button class=""stephead"" id=""head2"" type=""button"" data-open=""2"" aria-expanded=""false"" aria-controls=""body2"" disabled><span class=""num"" aria-hidden=""true"">02</span><span class=""stepname"">Состав контура</span><span class=""sum"" id=""sum2""></span><svg class=""ic"" aria-hidden=""true""><use href=""#i-lock""></use></svg></button><div id=""body2"" class=""stepbody"" hidden>
-<h2>Что вывести в DXF?</h2><p class=""lead"" id=""dirText""></p><button type=""button"" class=""smallbtn repick"" id=""repickFace"" hidden>Сменить грань в NX…</button>
-<div class=""choices"" aria-label=""Состав контура""><button type=""button"" class=""choice"" data-mode=""visible"" aria-pressed=""false""><svg class=""ic "" aria-hidden=""true""><use href=""#i-visible""></use></svg><span>Все видимые рёбра</span><span class=""end"" aria-hidden=""true""><svg class=""ic "" aria-hidden=""true""><use href=""#i-check""></use></svg></span></button><button type=""button"" class=""choice"" data-mode=""outer"" aria-pressed=""false""><svg class=""ic "" aria-hidden=""true""><use href=""#i-outer""></use></svg><span>Только внешний контур модели</span><span class=""end"" aria-hidden=""true""><svg class=""ic "" aria-hidden=""true""><use href=""#i-check""></use></svg></span></button><button type=""button"" class=""choice"" data-mode=""selected"" aria-pressed=""false""><svg class=""ic "" aria-hidden=""true""><use href=""#i-curves""></use></svg><span>Только выбранные кривые</span><span class=""end"" aria-hidden=""true""><svg class=""ic "" aria-hidden=""true""><use href=""#i-check""></use></svg></span></button></div>
-<div class=""details"" id=""setInfo"" hidden><p id=""modeDetail""></p><div class=""miniactions"" id=""setActions"" hidden><button type=""button"" class=""smallbtn"" id=""editSet"">Изменить выбор в NX…</button><span class=""subtle"" id=""setCount""></span></div></div>
+<section class=""stage"" id=""stage2""><button class=""stephead"" id=""head2"" type=""button"" data-open=""2"" aria-expanded=""false"" aria-controls=""body2"" disabled><span class=""num"" aria-hidden=""true"">02</span><span class=""stepname"">Состав DXF</span><span class=""sum"" id=""sum2""></span><svg class=""ic"" aria-hidden=""true""><use href=""#i-lock""></use></svg></button><div id=""body2"" class=""stepbody"" hidden>
+<h2 id=""question2"">Что оставить в проекции?</h2>
+<div class=""sourceLine"" id=""sourceLine""><p class=""lead"" id=""dirText""></p><button type=""button"" class=""smallbtn repick"" id=""repickFace"" hidden>Сменить грань в NX…</button></div>
+<div class=""choices"" id=""modeChoices"" aria-labelledby=""question2"">
+<button type=""button"" class=""choice"" data-mode=""faceOuter"" aria-pressed=""false"" hidden><svg class=""ic"" aria-hidden=""true""><use href=""#i-outer""></use></svg><span class=""choiceLabel"">Внешний контур грани<small>Без отверстий и других внутренних контуров.</small></span><span class=""count"" id=""faceOuterCount""></span><span class=""end"" aria-hidden=""true""><svg class=""ic"" aria-hidden=""true""><use href=""#i-check""></use></svg></span></button>
+<button type=""button"" class=""choice"" data-mode=""faceAll"" aria-pressed=""false"" hidden><svg class=""ic"" aria-hidden=""true""><use href=""#i-visible""></use></svg><span class=""choiceLabel"">Все рёбра грани<small id=""insideHint"">Включая отверстия и другие внутренние контуры.</small></span><span class=""count"" id=""faceAllCount""></span><span class=""end"" aria-hidden=""true""><svg class=""ic"" aria-hidden=""true""><use href=""#i-check""></use></svg></span></button>
+<button type=""button"" class=""choice"" data-mode=""visible"" aria-pressed=""false"" hidden><svg class=""ic"" aria-hidden=""true""><use href=""#i-visible""></use></svg><span class=""choiceLabel"">Все видимые рёбра<small>Видимые линии модели в этом ракурсе, без скрытых рёбер.</small></span><span class=""end"" aria-hidden=""true""><svg class=""ic"" aria-hidden=""true""><use href=""#i-check""></use></svg></span></button>
+<button type=""button"" class=""choice"" data-mode=""outer"" aria-pressed=""false"" hidden><svg class=""ic"" aria-hidden=""true""><use href=""#i-outer""></use></svg><span class=""choiceLabel"">Внешний контур модели<small>Силуэт проекции без внутренних линий и отверстий.</small></span><span class=""end"" aria-hidden=""true""><svg class=""ic"" aria-hidden=""true""><use href=""#i-check""></use></svg></span></button>
+</div>
 <div class=""picktools"" id=""pick2"" hidden><p class=""intro"" id=""pickHelp2""></p><div id=""slot2""></div><p class=""pickcount"" id=""pickCount2"" aria-live=""polite""></p><div class=""miniactions""><button type=""button"" class=""smallbtn"" data-accept>Принять выбор</button><button type=""button"" class=""mutelink"" data-discard>Отменить выбор</button></div></div><p class=""notice"" id=""note2"" role=""status"" hidden></p>
 </div></section>
 <section class=""stage"" id=""stage3""><button class=""stephead"" id=""head3"" type=""button"" data-open=""3"" aria-expanded=""false"" aria-controls=""body3"" disabled><span class=""num"" aria-hidden=""true"">03</span><span class=""stepname"">Файл DXF</span><span class=""sum"" id=""sum3""></span><svg class=""ic"" aria-hidden=""true""><use href=""#i-lock""></use></svg></button><div id=""body3"" class=""stepbody"" hidden>
-<h2>Параметры файла</h2><p class=""lead"" id=""fileMode""></p><button type=""button"" class=""smallbtn"" id=""fileEdit"" hidden>Изменить выбор в NX…</button>
-<div class=""fields""><div class=""field""><label for=""filename"">Введите имя файла</label><div class=""inputbox""><input id=""filename"" type=""text"" maxlength=""255"" value="""" autocomplete=""off"" spellcheck=""false"" aria-describedby=""nameHelp""><span class=""suffix"" aria-hidden=""true"">.dxf</span></div><p class=""err"" id=""nameHelp"" hidden></p></div>
-<div class=""field selectwrap""><label id=""yearLabel"">Редакция DXF</label><button type=""button"" id=""yearBtn"" class=""selectbar"" aria-haspopup=""listbox"" aria-expanded=""false"" aria-controls=""yearList"" aria-labelledby=""yearLabel yearVal""><span id=""yearVal"">2007 · AC1021</span><svg class=""ic "" aria-hidden=""true""><use href=""#i-down""></use></svg></button><ul class=""optlist"" id=""yearList"" role=""listbox"" aria-labelledby=""yearLabel"" hidden></ul><p class=""subtle"">Для старой стойки можно попробовать R12.</p></div></div>
+<h2>Параметры файла</h2><p class=""lead"" id=""fileMode""></p><button type=""button"" class=""smallbtn"" id=""fileEdit"" hidden>Изменить набор кривых</button>
+<div class=""fields""><div class=""field""><label for=""filename"">Имя файла</label><div class=""inputbox""><input id=""filename"" type=""text"" maxlength=""255"" value="""" autocomplete=""off"" spellcheck=""false"" aria-describedby=""nameHelp""><span class=""suffix"" aria-hidden=""true"">.dxf</span></div><p class=""err"" id=""nameHelp"" hidden></p></div>
+<div class=""field selectwrap""><label id=""yearLabel"">Редакция DXF</label><button type=""button"" id=""yearBtn"" class=""selectbar"" aria-haspopup=""listbox"" aria-expanded=""false"" aria-controls=""yearList"" aria-labelledby=""yearLabel yearVal""><span id=""yearVal"">2007 · AC1021</span><svg class=""ic "" aria-hidden=""true""><use href=""#i-down""></use></svg></button><ul class=""optlist"" id=""yearList"" role=""listbox"" aria-labelledby=""yearLabel"" hidden></ul><p class=""subtle"">Выберите версию, которую поддерживает ваша программа или стойка.</p></div></div>
 <p class=""notice"" id=""note3"" role=""status"" hidden></p></div></section>
 </div>
 <div id=""asideHome""><aside class=""aside"" id=""aside"" aria-label=""Предпросмотр контура"">
@@ -1686,7 +2028,7 @@ html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;he
 </div>
 <section class=""endpanel"" id=""done"" hidden><span class=""bigicon""><svg class=""ic "" aria-hidden=""true""><use href=""#i-check""></use></svg></span><h2 tabindex=""-1"" id=""doneTitle"">Заменить существующий DXF?</h2><p>Нажмите «Заменить файл», чтобы перезаписать DXF. Чтобы сохранить оба файла, вернитесь к параметрам и измените имя.</p><div class=""resultline""><strong id=""doneFile""></strong><br><span id=""doneInfo""></span></div><button class=""smallbtn"" id=""backToFile"" type=""button"">Вернуться к параметрам</button><button class=""smallbtn"" id=""again"" type=""button"">Заменить файл</button></section>
 </main>
-<footer class=""dockwrap"" id=""dock""><div class=""dock""><button class=""smallbtn"" id=""changeView"" type=""button"" hidden>Сменить вид</button><div class=""dockhint""><svg class=""ic "" aria-hidden=""true""><use href=""#i-info""></use></svg><span id=""footText"" aria-live=""polite"">Выберите способ построения</span></div><button class=""btn"" id=""cancel"" type=""button"">Отмена</button><button class=""btn export"" id=""go"" type=""button"" disabled><svg class=""ic "" aria-hidden=""true""><use href=""#i-export""></use></svg>Вывести DXF</button></div></footer>
+<footer class=""dockwrap"" id=""dock""><div class=""dock""><button class=""smallbtn"" id=""changeView"" type=""button"" hidden>Сменить источник</button><div class=""dockhint""><svg class=""ic "" aria-hidden=""true""><use href=""#i-info""></use></svg><span id=""footText"" aria-live=""polite"">Выберите источник геометрии</span></div><button class=""btn"" id=""cancel"" type=""button"">Отмена</button><button class=""btn export"" id=""go"" type=""button"" disabled><svg class=""ic "" aria-hidden=""true""><use href=""#i-export""></use></svg>Вывести DXF</button></div></footer>
 <div class=""sr"" id=""live"" aria-live=""polite""></div>
 </article></div>
 <div id=""markMenu"" class=""markmenu"" role=""menu"" aria-label=""Управление видом"" hidden></div><div class=""markhint"" id=""markHint"" role=""status"" hidden></div>
@@ -1697,57 +2039,65 @@ html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;he
   const svg=(name,attrs)=>{const el=document.createElementNS(ns,name);for(const [a,v] of Object.entries(attrs))el.setAttribute(a,v);return el;};
   const use=(n)=>{const s=svg('svg',{class:'ic','aria-hidden':'true'});s.append(svg('use',{href:'#i-'+n}));return s;};
   const methods={face:'По грани',curves:'По кривым',view:'По текущему виду'};
-  const modes={visible:'Все видимые рёбра',outer:'Только внешний контур модели',selected:'Только выбранные кривые'};
-  const modeHints={visible:'Внешние рёбра и видимые отверстия; скрытые линии исключены.',outer:'Только наружный периметр. Внутренние линии и отверстия исключены.',selected:'Только указанные кривые и рёбра, включая разомкнутые.'};
+  const modes={faceOuter:'Внешний контур грани',faceAll:'Все рёбра грани',visible:'Все видимые рёбра',outer:'Внешний контур модели',selected:'Выбранные кривые'};
+  const edgeCount=n=>n+' '+(n%100>=11&&n%100<=14?'рёбер':n%10===1?'ребро':n%10>=2&&n%10<=4?'ребра':'рёбер');
+  const faceSet=()=>s.mode==='faceOuter'?s.perimeter:s.allEdges;
+  const summary=()=>s.method==='curves'?'Выбрано: '+s.curves.size:(modes[s.mode]||'')+(s.method==='face'&&s.mode?' · '+edgeCount(faceSet().size):'');
   const rules=[
     ['single','Single Curve','Одиночная кривая'],['connected','Connected Curves','Связанные кривые'],['tangent','Tangent Curves','Касательные кривые'],['feature','Feature Curves','Кривые элемента'],['face','Face Edges','Рёбра грани'],['outer','Outer Edges of Faces','Внешние рёбра грани'],['rib','Rib Top Face Edges','Верхние рёбра нервюры'],['sheet','Sheet Edges','Рёбра листового тела'],['body','Body Edges','Рёбра тела'],['region','Region Boundary Curves','Граница области'],['convex','Tangent Edges · Same Convexity','Касательные рёбра одной выпуклости']
   ];
-  const blank=()=>({method:null,face:false,mode:null,curves:new Set(),stage:1,pick:null,draft:new Set(),rule:'single',name:'',year:0,list:null,screen:'menu',notes:['','','','']});
+  const blank=()=>({method:null,face:0,perimeter:new Set(),allEdges:new Set(),mode:null,curves:new Set(),stage:1,pick:null,draft:new Set(),rule:'single',name:'',year:0,list:null,screen:'menu',notes:['','','','']});
   let s=blank(),expanded=false;
   const narrow=matchMedia('(max-width:650px)'), ruleRow=()=>rules.find(x=>x[0]===s.rule);
-  const firstOK=()=>s.method==='view'||s.method==='face'&&s.face||s.method==='curves'&&s.curves.size>0;
-  const validMode=m=>s.method==='curves'?m==='selected':(s.method==='view'||s.method==='face')&&(m==='visible'||m==='outer');
-  const secondOK=()=>firstOK()&&validMode(s.mode);
+  const firstOK=()=>s.method==='view'||s.method==='face'&&!!s.face||s.method==='curves';
+  const validMode=m=>s.method==='face'?m==='faceOuter'||m==='faceAll':s.method==='view'?m==='visible'||m==='outer':s.method==='curves'&&m==='selected';
+  const secondOK=()=>firstOK()&&validMode(s.mode)&&(s.method==='curves'?s.curves.size>0:s.method==='face'?faceSet().size>0:true);
   const cleanName=()=>s.name.trim().replace(/\.dxf$/i,'').trimEnd();
   const whyName=()=>{const n=cleanName();return !n?'Введите имя файла.':/[<>:""/\\|?*\u0000-\u001f]/.test(n)||/[. ]$/.test(n)||/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(n)?'Это имя нельзя использовать в Windows. Уберите служебные символы или измените имя.':n.length>251?'Сократите имя файла.':''};
   const canExport=()=>loaded&&!exporting&&!busy&&s.stage===3&&secondOK()&&!s.pick&&!whyName();
-  const direction=()=>s.method==='face'?'По нормали к выбранной грани':'По текущему виду NX';
-  const ordered=x=>Array.from(x);
+  const direction=()=>s.method==='face'?'По нормали к грани':'В ракурсе предпросмотра';
   function say(msg){$('live').textContent=msg;}
   function clearNotes(){s.notes=['','','',''];}
   function scrollToPanel(el){if(!el?.isConnected)return;const wrap=$('scroll'),r=el.getBoundingClientRect(),w=wrap.getBoundingClientRect();if(r.top<w.top+4||r.top>w.bottom-60)wrap.scrollTop+=r.top-w.top-4;}
   function jump(n,selectName=false){s.stage=n;s.list=null;paint();requestAnimationFrame(()=>{scrollToPanel($('stage'+n));if(n===3&&selectName&&s.screen==='menu'&&s.stage===3){$('filename').focus({preventScroll:true});$('filename').select();}});}
-  function context(){return {method:s.method,mode:s.mode,face:s.face};}
-  function restorePick(){if(!s.pick)return;const old=s.pick.before;if(old){s.method=old.method;s.mode=old.mode;s.face=old.face;}s.pick=null;s.list=null;}
-  function startPick(type,at,wasEditing=false,before=context()){clearNotes();s.stage=at;s.pick={type,at,wasEditing,before};s.draft=new Set(s.curves);s.list=null;paint();requestAnimationFrame(()=>{if(s.pick)scrollToPanel($('pick'+at));});}
+  function context(){return {method:s.method,mode:s.mode,face:s.face,stage:s.stage};}
+  function restorePick(){
+    if(!s.pick)return;
+    const old=s.pick.before;
+    s.pick=null;s.list=null;
+    if(old){s.method=old.method;s.mode=old.mode;s.face=old.face;s.stage=old.stage;}
+  }
+  function startPick(before=context()){
+    clearNotes();s.method='curves';s.face=0;s.mode='selected';s.stage=2;s.pick={type:'edges',at:2,before};
+    s.draft=new Set(s.curves);s.list=null;modelOnly=false;viewHint='';paint();
+    requestAnimationFrame(()=>{if(s.pick)scrollToPanel($('stage2'));});
+  }
   function chooseMethod(m){
-    if(busy||exporting)return;
-    if(m==='face'){requestNxFace('projection');return;} // Commit the method only after NX accepts an actual face.
-    restorePick();clearNotes();s.list=null;modelOnly=false;viewHint="""";
-    const before=context(),same=m===s.method;s.method=m;s.pick=null;
-    if(!same){s.mode=null;s.face=false;}
-    if(m==='curves'){s.mode='selected';startPick('edges',1,same&&s.curves.size>0,before);return;}
-    jump(2);
+    if(!loaded||busy||exporting)return;
+    if(m==='face'){requestNxFace('projection');return;}
+    restorePick();clearNotes();s.list=null;modelOnly=false;viewHint='';
+    if(m==='curves'){startPick();return;}
+    if(m!=='view')return;
+    if(s.method!=='view')s.mode=null;
+    s.method='view';s.face=0;jump(2);
   }
   function pickMode(m){
-    if(!validMode(m))return;restorePick();clearNotes();s.list=null;modelOnly=false;viewHint="""";
-    const before=context();
-    if(m==='selected'&&s.curves.size===0){s.mode='selected';startPick('edges',2,false,before);return;}
-    s.mode=m;jump(3,true);
+    if(busy||exporting||s.pick||!validMode(m)||s.method==='curves')return;
+    if(s.method==='face'&&!(m==='faceOuter'?s.perimeter:s.allEdges).size)return;
+    clearNotes();s.list=null;modelOnly=false;viewHint='';s.mode=m;jump(3,true);
   }
   function finishPick(){
-    if(!s.pick)return;if(expanded)expandModel(false,false);
-    if(!s.draft.size)return;s.curves=new Set(ordered(s.draft));s.pick=null;s.list=null;clearNotes();
-    s.mode='selected';say('Выбрано кривых: '+s.curves.size);jump(3,true);
+    if(!s.pick||!s.draft.size)return;
+    if(expanded)expandModel(false,false);
+    s.curves=new Set(s.draft);s.pick=null;s.list=null;clearNotes();s.mode='selected';
+    say('Выбрано кривых: '+s.curves.size);jump(3,true);
   }
   function discardPick(){
-    if(!s.pick)return;if(expanded)expandModel(false,false);
-    const {at}=s.pick;restorePick();const previous=s.curves.size>0;
-    s.notes[at]='Выбор кривых отменён.'+(previous?' Прежний выбор сохранён.':'');
-    if(at===2&&s.method==='curves'&&!previous&&!s.mode)s.mode='selected';
-    if(firstOK()&&at===1&&s.method==='curves'&&previous)s.stage=2;else s.stage=at;
-    if(s.stage!==at){s.notes[s.stage]=s.notes[at];s.notes[at]='';}
-    paint();say(s.notes[s.stage]);
+    if(!s.pick)return;
+    if(expanded)expandModel(false,false);
+    restorePick();clearNotes();const at=s.stage;
+    s.notes[at]='Выбор кривых отменён.'+(s.curves.size?' Прежний набор сохранён.':'');
+    jump(at);say(s.notes[at]);
   }
   function moveAside(){
     const inline=!expanded&&narrow.matches&&s.pick&&s.screen==='menu';
@@ -1777,8 +2127,19 @@ html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;he
       const f={id,plane,pts,tri:Int32Array.from(tri),screen:new Float64Array(pts.length)};bounds(pts);faces.push(f);faceMap.set(id,f);}
       for(const [id,raw,solid] of data.edges){if(edgeMap.has(id))continue;const pts=Float64Array.from(raw),e={id,pts,solid:!!solid,screen:new Float64Array(pts.length)};
         bounds(pts);edges.push(e);edgeMap.set(id,e);}}
-    function fit(){if(!Number.isFinite(lo[0]))return;origin=lo.map((x,i)=>(x+hi[i])/2);radius=Math.max(1e-14,Math.hypot(...lo.map((x,i)=>(hi[i]-x)/2)));
-      let ex=0,ey=0;for(const group of [faces,edges])for(const e of group){const a=e.pts;for(let i=0;i<a.length;i+=3){let x=(a[i]-origin[0])/radius,y=(a[i+1]-origin[1])/radius,z=(a[i+2]-origin[2])/radius;ex=Math.max(ex,Math.abs(camera[0]*x+camera[1]*y+camera[2]*z));ey=Math.max(ey,Math.abs(camera[3]*x+camera[4]*y+camera[5]*z));}}
+    // Fit an isolated 2D result independently of the extent of the surrounding assembly.
+    let fittedSet=null;
+    function fit(){
+      if(!Number.isFinite(lo[0]))return;
+      const st=options.state(),m=st.flat&&st.locked?st.locked:camera;
+      const chosen=st.flat&&st.mode==='selected'?st.chosen:null;
+      fittedSet=chosen;
+      const group=chosen?Array.from(chosen,id=>edgeMap.get(id)).filter(Boolean):null;
+      const low=group?[Infinity,Infinity,Infinity]:lo,high=group?[-Infinity,-Infinity,-Infinity]:hi;
+      if(group){if(!group.length)return;for(const e of group){const a=e.pts;
+        for(let i=0;i<a.length;i++){const j=i%3;low[j]=Math.min(low[j],a[i]);high[j]=Math.max(high[j],a[i]);}}}
+      origin=low.map((x,i)=>(x+high[i])/2);radius=Math.max(1e-14,Math.hypot(...low.map((x,i)=>(high[i]-x)/2)));
+      let ex=0,ey=0;for(const items of (group?[group]:[faces,edges]))for(const e of items){const a=e.pts;for(let i=0;i<a.length;i+=3){let x=(a[i]-origin[0])/radius,y=(a[i+1]-origin[1])/radius,z=(a[i+2]-origin[2])/radius;ex=Math.max(ex,Math.abs(m[0]*x+m[1]*y+m[2]*z));ey=Math.max(ey,Math.abs(m[3]*x+m[4]*y+m[5]*z));}}
       const rect=canvas.getBoundingClientRect(),mw=Math.max(1,Math.min(rect.width,rect.height));fitFactor=Math.min(2,.42*rect.width/(mw*Math.max(.01,ex)),.39*rect.height/(mw*Math.max(.01,ey)));
       zoom=1;pan=[0,0];hasData=true;queue();}
     function project(o,m){const a=o.pts,p=o.screen;for(let i=0;i<a.length;i+=3){const x=(a[i]-origin[0])/radius,y=(a[i+1]-origin[1])/radius,z=(a[i+2]-origin[2])/radius;
@@ -1789,6 +2150,7 @@ html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;he
       if(W!==w||H!==h){w=canvas.width=W;h=canvas.height=H;depth=new Float32Array(w*h);ids=new Int32Array(w*h);img=ctx.createImageData(w,h);}
       depth.fill(-Infinity);ids.fill(0);img.data.fill(0);const pix=img.data;
       currentInput=options.state();const st=currentInput,m=lastM=st.flat&&st.locked?st.locked:camera;
+      if(fittedSet!==(st.flat&&st.mode==='selected'?st.chosen:null))fit();
       ox=w/2+pan[0]*ratio;oy=h/2+pan[1]*ratio;dist=fitFactor*Math.min(w,h)*zoom;
       if(st.flat&&st.mode==='outer'){renderOuter(m);guides(m);return;}
       for(const f of (st.flat&&st.mode==='selected'?[]:faces)){
@@ -1815,7 +2177,7 @@ html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;he
         for(let yy=1;yy<h-1;yy++)for(let xx=1;xx<w-1;xx++){let i=yy*w+xx;if(ids[i]&&(!ids[i-1]||!ids[i+1]||!ids[i-w]||!ids[i+w]))ink(pix,i);}
       }
       ctx.putImageData(img,0,0);screenEdges=[];const readyEdges=[];
-      for(const e of edges){project(e,m);if(st.flat&&st.mode==='selected'&&!st.chosen.has(e.id))continue;
+      for(const e of edges){if(st.flat&&st.mode==='selected'&&!st.chosen.has(e.id))continue;project(e,m);
         const picked=st.chosen.has(e.id)&&(st.picking||st.flat&&st.mode==='selected');
         if(picked||e.id===hover)readyEdges.push(e);else line(e,false,st);}
       for(const e of readyEdges)line(e,true,st);guides(m);
@@ -1934,10 +2296,81 @@ html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;he
       const x=centerZoom?pan[0]:ev.clientX-r.left-r.width/2,y=centerZoom?pan[1]:ev.clientY-r.top-r.height/2;pan=[x-(x-pan[0])*f,y-(y-pan[1])*f];queue();},{passive:false});
     canvas.addEventListener('keydown',ev=>{if(!hasData||ev.repeat)return;if(ev.key==='F8'){ev.preventDefault();ev.stopPropagation();options.snap();}else if(ev.key==='Home'){ev.preventDefault();fit();}});
     new ResizeObserver(queue).observe(canvas);
-    return {ingest,fit,queue,clearHover,zoomPolicy:v=>{centerZoom=!!v;},matrix:()=>camera.slice(),generation:()=>camGen,set:m=>{camera=m.slice();camGen++;queue();},planar:id=>!!faceMap.get(id)?.plane};
+    return {hasEdge:id=>edgeMap.has(id),ingest,fit,queue,clearHover,zoomPolicy:v=>{centerZoom=!!v;},matrix:()=>camera.slice(),generation:()=>camGen,set:m=>{camera=m.slice();camGen++;queue();},planar:id=>!!faceMap.get(id)?.plane};
   }
   const bridge=window.chrome.webview, key=document.body.dataset.key, requestMap=new Map();let sequence=0;
   function send(cmd){bridge.postMessage(key+'|'+cmd);}
+// Shared by the four offline WebView2 menus. Saving requires a click, never the initial render.
+function backgroundOption(title, place, save) {
+ const d=document.createElement('dialog');
+ d.id='wv-dialog';d.setAttribute('aria-labelledby','wv-heading');d.setAttribute('aria-describedby','wv-note');
+ const line='<label class=""wv-line""><input id=""wv-keep"" type=""checkbox"" checked><svg class=""wv-tick"" viewBox=""0 0 18 18"" aria-hidden=""true""><path d=""M4.4 9l3.1 3.1 6-6.3""/></svg><span><strong>Оставить WebView2 работать в фоне</strong><small>Для ускорения работы скрипта</small></span></label>';
+ d.innerHTML='<div class=""wv-top""><span></span><button type=""button"" id=""wv-dismiss"" title=""Закрыть без сохранения"" aria-label=""Закрыть без сохранения""><svg viewBox=""0 0 24 24""><path d=""M6 6l12 12M6 18 18 6""/></svg></button></div>'+
+ '<div class=""wv-body""><h2 id=""wv-heading"">Быстрый запуск скриптов</h2><p id=""wv-note"">Если оставить галочку, WebView2 останется в памяти до выхода из NX. Выбор общий для апдейтера, карты наладки V3, PATTERN_CURVE и DXF.</p>'+
+ line+'<p id=""wv-alert"" role=""alert"" hidden></p><div class=""wv-actions""><button type=""button"" id=""wv-apply"">Продолжить</button></div></div>';
+ d.querySelector('.wv-top span').textContent=title;
+ document.body.append(d);
+ const input=d.querySelector('input'),ok=d.querySelector('#wv-apply'),dismiss=d.querySelector('#wv-dismiss'),err=d.querySelector('#wv-alert');
+ let state=-1,asked=false,waiting=false,shortcut=null,inline=null,timer=0;
+ const sync=()=>{input.checked=state!==0;if(inline)inline.checked=state===1;};
+ function open(first=false){
+  if(d.open)return;
+  sync();err.hidden=true;ok.textContent=first?'Продолжить':'Применить';
+  d.querySelector('h2').textContent=first?'Быстрый запуск скриптов':'Настройки WebView2';
+  d.showModal();input.focus({preventScroll:true});
+ }
+ function remember(value){
+  if(waiting)return;
+  waiting=ok.disabled=dismiss.disabled=input.disabled=true;
+  if(inline)inline.disabled=true;
+  timer=setTimeout(()=>result(null),3000);
+  save(value);
+ }
+ function result(value){
+  if(!waiting)return;
+  clearTimeout(timer);waiting=ok.disabled=dismiss.disabled=input.disabled=false;
+  if(inline)inline.disabled=false;
+  if(value===0||value===1){state=value;sync();if(d.open)d.close();}
+  else{
+   sync();if(!d.open)open();
+   err.textContent='Не удалось сохранить выбор. Проверьте права текущего пользователя Windows.';err.hidden=false;
+  }
+ }
+ function update(choice,initial=true){
+  if(![-1,0,1].includes(choice)||waiting)return;
+  state=choice;sync();
+  if(initial&&choice===-1&&!asked){asked=true;open(true);}
+ }
+ function reset(){if(d.open)d.close();asked=false;}
+ dismiss.onclick=()=>{if(!waiting)d.close()};
+ ok.onclick=()=>remember(input.checked);
+ d.addEventListener('cancel',e=>{if(waiting)e.preventDefault()});
+ for(const name of ['keydown','change','input','keyup','mousedown','pointerup','dblclick'])d.addEventListener(name,e=>e.stopPropagation());
+ d.addEventListener('pointerdown',e=>e.stopPropagation());
+ d.addEventListener('click',e=>e.stopPropagation());
+ if(place==='#appearance'){
+  const section=document.createElement('div');section.id='wv-inline';
+  section.innerHTML=line.replace('wv-keep','wv-pref')+'<p>До выхода из NX. Общая настройка для апдейтера, карты V3, PATTERN_CURVE и DXF.</p>';
+  document.querySelector('#appearance .dialoginner').append(section);
+  inline=section.querySelector('input');inline.onchange=e=>{e.stopPropagation();remember(inline.checked);};sync();
+ }else{
+  const anchor=document.querySelector(place);
+  shortcut=document.createElement('button');shortcut.type='button';shortcut.id='wv-options';
+  shortcut.title='Настройки WebView2';shortcut.setAttribute('aria-label',shortcut.title);shortcut.setAttribute('aria-haspopup','dialog');
+  shortcut.innerHTML='<svg viewBox=""0 0 24 24""><path d=""M4 6h4m4 0h8M4 12h9m4 0h3M4 18h3m4 0h9""/><circle cx=""10"" cy=""6"" r=""2""/><circle cx=""15"" cy=""12"" r=""2""/><circle cx=""9"" cy=""18"" r=""2""/></svg>';
+  shortcut.onpointerdown=e=>e.stopPropagation();
+  shortcut.onclick=e=>{e.stopPropagation();open();};
+  anchor.before(shortcut);
+ }
+ return {open,update,result,reset,shortcut};
+}
+
+  const wv=backgroundOption('Экспорт DXF — @VERSION@','#close',enabled=>send('wv|'+(enabled?'1':'0')));
+  bridge.addEventListener('message',ev=>{
+    if(typeof ev.data!=='string')return;
+    if(ev.data.startsWith('wv|'))wv.update(Number(ev.data.slice(3)));
+    if(ev.data.startsWith('wvResult|'))wv.result(Number(ev.data.slice(9)));
+  });
   function req(op,val=''){return new Promise((ok,no)=>{const n=++sequence;requestMap.set(n,[ok,no]);send('live|'+n+'|'+op+'|'+val);});}
   bridge.addEventListener('message',ev=>{const t=String(ev.data),head='reply|'+key+'|';if(!t.startsWith(head))return;
     const i=t.indexOf('|',head.length),n=Number(t.slice(head.length,i)),cb=requestMap.get(n);if(!cb)return;requestMap.delete(n);
@@ -1964,9 +2397,14 @@ html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;he
       if(!plane){if(s.pick===draft&&s.rule===intent){toggleGroup(choice);clearNotes();say('Выбрано: '+s.draft.size);}return;}
       if(!Number.isSafeInteger(choice.id)||choice.id<1||!Array.isArray(choice.matrix)||choice.matrix.length!==9||!choice.matrix.every(Number.isFinite))
         throw Error('NX не подтвердил грань и направление проекции.');
-      restorePick();const keepMode=s.method==='face'&&validMode(s.mode);s.method='face';s.face=choice.id;if(!keepMode)s.mode=null;
+      const whole=new Set(choice.allEdges),outside=new Set(choice.perimeter);
+      if(!Array.isArray(choice.allEdges)||!Array.isArray(choice.perimeter)||!whole.size||
+         [...whole].some(id=>!Number.isSafeInteger(id)||!viewport.hasEdge(id))||[...outside].some(id=>!whole.has(id)))
+        throw Error('Предпросмотр не содержит всех рёбер грани. Выберите грань заново.');
+      restorePick();const keep=s.method==='face'&&validMode(s.mode)&&(s.mode!=='faceOuter'||outside.size);
+      s.method='face';s.face=choice.id;s.allEdges=whole;s.perimeter=outside;if(!keep)s.mode=null;
       locked=choice.matrix.slice();viewport.set(locked);modelOnly=false;viewHint='Вид по нормали к грани';clearNotes();
-      if(expanded)expandModel(false,false);jump(2);say('Грань выбрана в NX. Выберите состав контура.');
+      if(expanded)expandModel(false,false);jump(2);say('Грань выбрана. Выберите рёбра для DXF.');
     }catch(e){lastError=e.message;s.notes[stage]=e.message;say(e.message);}
     finally{busy=false;paint();send('faceReady|'+requestId);}
   }
@@ -1989,14 +2427,16 @@ html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;he
   function draw(){
     showErrorActions();const b=s.pick?.type==='edges',output=flat();
     if(!s.pick)viewport.clearHover();
-    $('drawTitle').textContent=b?'Выбор кривых':output?'Контур DXF':'Модель детали';
-    $('legend').textContent=!loaded?loading:b?'Выбрано: '+s.draft.size:output?modes[s.mode]:'Модель в текущем виде';
-    $('axisLabel').textContent=output?'2D':'XYZ';$('swatch').classList.toggle('accent',!!s.pick||s.mode==='selected'&&output);
+    $('drawTitle').textContent=b?'Выбор кривых':output?'Контур DXF':s.method==='face'&&s.stage>1?'Выбранная грань':'Модель детали';
+    $('legend').textContent=!loaded?loading:b?'Выбрано: '+s.draft.size:output?(s.method==='curves'?'Выбранные кривые · '+s.curves.size:modes[s.mode]):'Модель в текущем виде';
+    $('axisLabel').textContent=output?'2D':'XYZ';$('swatch').classList.toggle('accent',!!s.pick||output&&s.method!=='view');
     const toggle=$('viewToggle');toggle.hidden=!secondOK()||!!s.pick;toggle.textContent=output?'К модели':'К контуру';toggle.setAttribute('aria-label',output?'Вернуться к вращению модели':'Показать контур DXF');
-    $('asideNote').textContent=output?'Предпросмотр по сетке. Размер 1:1 и точные кривые формирует NX.':(viewHint?viewHint+'. ':'')+'Потяните деталь, чтобы повернуть. Shift + перетаскивание — сдвиг, колесо — масштаб. Удерживайте ПКМ и отпустите над командой. Слева — F8.';
+    $('asideNote').textContent=output?(s.method==='face'?'Только рёбра выбранной грани. Поворот модели не изменит направление экспорта.':s.method==='curves'?'В файл войдут только выбранные кривые и рёбра в показанном ракурсе.':'Показана проекция видимой модели. Точные линии строит NX.'):(viewHint?viewHint+'. ':'')+'Потяните модель для поворота. Shift — сдвиг, колесо — масштаб, ПКМ — меню вида, F8 — выровнять.';
     viewport.queue();}
   const emptySelection=new Set();
-  const viewport=modelViewport($('drawing'),{state:()=>({flat:flat(),locked:s.method==='face'?locked:null,face:s.method==='face'?s.face:0,mode:s.mode,picking:!!s.pick,chosen:s.pick?.type==='edges'?s.draft:s.method==='curves'?s.curves:emptySelection}),
+  const viewport=modelViewport($('drawing'),{state:()=>({flat:flat(),locked:s.method==='face'?locked:null,face:s.method==='face'?s.face:0,
+    mode:s.method==='face'&&s.mode?'selected':s.mode,picking:!!s.pick,
+    chosen:s.pick?s.draft:s.method==='face'&&s.mode?faceSet():s.method==='curves'?s.curves:emptySelection}),
     hitType:p=>p.edge&&(!acceptsSurface()||s.rule==='region')?'edge':'',pick:pickActual,snap,orbit:()=>{modelOnly=true;viewHint='';draw();}});
   $('viewToggle').addEventListener('click',()=>{modelOnly=!modelOnly;draw();$('drawing').focus({preventScroll:true});});
   function closeMenu(){if(!busy&&!exporting)send('cancel');}
@@ -2025,25 +2465,37 @@ html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;he
   }
   function syncList(id,open){const list=$(id);list.hidden=!open;all('.opt',list).forEach((b,i)=>{b.setAttribute('aria-selected',String(i===list._get()));const old=b.querySelector('svg');if(i===list._get()&&!old)b.append(use('check'));if(i!==list._get()&&old)old.remove();});}
   function toggleList(id){s.list=s.list===id?null:id;paint();if(s.list)requestAnimationFrame(()=>{if(s.list!==id)return;const list=$(id);list.querySelector('[aria-selected=true]')?.focus({preventScroll:true});const p=list.querySelector('[aria-selected=true]');if(p)list.scrollTop=p.offsetTop-list.offsetTop-list.clientHeight/2;});}
-  function enableTabs(){const has=firstOK(),final=secondOK(),summ=[null,has?methods[s.method]:'',final?(s.mode==='selected'?'Выбрано: '+s.curves.size:modes[s.mode]):'',final&&years[s.year]?years[s.year][0]:''];
+  function enableTabs(){
+    const has=firstOK(),final=secondOK()&&!s.pick;
+    const summ=[null,has?methods[s.method]:'',final?summary():'',final&&years[s.year]?years[s.year][0]:''];
+    $('head2').querySelector('.stepname').textContent=s.method==='curves'?'Выбор кривых':s.method==='face'?'Рёбра грани':s.method==='view'?'Проекция':'Состав DXF';
     for(const i of [1,2,3]){
       const active=s.stage===i,allowed=i===1||i===2&&has||i===3&&final;
       const h=$('head'+i);h.disabled=!allowed;h.setAttribute('aria-expanded',String(active));h.querySelector('use').setAttribute('href',allowed?'#i-down':'#i-lock');
       $('stage'+i).classList.toggle('open',active);$('body'+i).hidden=!active;$('sum'+i).textContent=active?'':summ[i];}
   }
   function footer(){const err=whyName(),out=s.screen==='done';$('nameHelp').hidden=!err;$('nameHelp').textContent=err;$('filename').setAttribute('aria-invalid',String(!!err));
-    $('go').disabled=!canExport();$('dock').hidden=s.screen!=='menu';$('footText').textContent=s.pick?'Подтвердите выбор на модели':!s.method?'Выберите способ построения':!firstOK()?'Укажите геометрию на модели':!secondOK()?'Выберите состав контура':err?'Проверьте имя файла':'В папку проекта · масштаб 1:1';
+    $('go').disabled=!canExport();$('dock').hidden=s.screen!=='menu';
+    $('footText').textContent=!loaded?loading:s.stage===1?'Выберите источник геометрии':s.pick?'Выберите кривые и подтвердите набор':s.stage===2?(s.method==='face'?'Выберите рёбра грани':'Выберите контур модели'):err?'Проверьте имя файла':'В папку проекта · масштаб 1:1';
     $('doneFile').textContent=out?cleanName()+'.dxf':'';
   }
   function paint(){
     $('layout').hidden=s.screen!=='menu';$('scroll').hidden=s.screen==='closed';$('done').hidden=s.screen!=='done';$('close').disabled=s.screen==='closed';
     enableTabs();$('repickFace').hidden=s.method!=='face'||!s.face;$('repickFace').disabled=busy||!loaded;
     for(const b of all('[data-method]'))b.setAttribute('aria-pressed',String(b.dataset.method===s.method));
-    for(const b of all('[data-mode]')){b.hidden=!validMode(b.dataset.mode);b.setAttribute('aria-pressed',String(b.dataset.mode===s.mode));b.disabled=false;}
-    $('dirText').textContent=(s.method==='curves'?'Проверьте набор выбранных кривых.':'Выберите все видимые рёбра или только внешний контур.')+' '+direction()+' · 1:1';
-    $('setInfo').hidden=!s.mode||!!s.pick;$('setActions').hidden=s.mode!=='selected';$('modeDetail').textContent=modeHints[s.mode]||'';$('setCount').textContent='Выбрано: '+s.curves.size;$('editSet').textContent=s.curves.size?'Изменить выбор в NX…':'Выбрать кривые в NX…';
-    $('fileEdit').hidden=s.mode!=='selected';$('changeView').hidden=s.stage===1;
-    $('fileMode').textContent='Проверьте имя файла и редакцию, затем нажмите «Вывести DXF». '+(modes[s.mode]||'')+(s.mode==='selected'?' · Выбрано: '+s.curves.size:'')+' · 1:1';
+    const face=s.method==='face',curves=s.method==='curves';
+    $('question2').textContent=face?'Какие рёбра вывести в DXF?':curves?'Выберите рёбра и кривые':'Как спроецировать модель?';
+    $('modeChoices').hidden=curves;$('sourceLine').hidden=curves;
+    for(const b of all('[data-mode]')){
+      b.hidden=!validMode(b.dataset.mode);b.setAttribute('aria-pressed',String(b.dataset.mode===s.mode));
+    }
+    $('dirText').textContent=face?'По нормали к выбранной грани.':'Поверните модель в предпросмотре, чтобы задать ракурс.';
+    $('faceOuterCount').textContent=s.perimeter.size?edgeCount(s.perimeter.size):'';
+    $('faceAllCount').textContent=edgeCount(s.allEdges.size);
+    $('insideHint').textContent=s.perimeter.size&&s.perimeter.size===s.allEdges.size?'Внутренних контуров нет. Оба варианта совпадают.':'Включая отверстия и другие внутренние контуры.';
+    if(face&&!s.perimeter.size)$('dirText').textContent='NX не определил внешний контур. Выберите все рёбра или другую грань.';
+    $('fileEdit').hidden=!curves;$('changeView').hidden=s.stage===1;
+    $('fileMode').textContent=secondOK()?summary()+' · '+direction()+' · 1:1':'';
     const y=years[s.year]||['…','…'];$('yearVal').textContent=y[0]+' · '+y[1];$('yearBtn').setAttribute('aria-expanded',String(s.list==='yearList'));syncList('yearList',s.list==='yearList');
     if($('filename').value!==s.name)$('filename').value=s.name;
     const pickingEdges=s.pick?.type==='edges';$('curveTools').hidden=!pickingEdges;$('nativeRuleFace').hidden=!acceptsSurface();$('nativeRuleFace').disabled=busy||!loaded;
@@ -2051,18 +2503,18 @@ html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;he
     for(const key of all('[data-rule]')){key.setAttribute('aria-pressed',String(key.dataset.rule===s.rule));key.disabled=busy;}
     $('widePick').hidden=!(expanded&&s.pick);if(expanded&&s.pick){$('wideCount').textContent='Выбрано: '+s.draft.size;
       $('wideAccept').disabled=busy||!s.draft.size;$('wideDiscard').disabled=busy;}
-    for(const at of [1,2]){
+    for(const at of [2]){
       const pick=$('pick'+at),on=s.pick?.at===at;pick.hidden=!on;
       if(on){
-        $('pickHelp'+at).textContent=s.rule==='convex'?'Щёлкните ребро тела в предпросмотре. Проверьте подсвеченные касательные рёбра той же выпуклости и нажмите «Принять выбор».':s.rule==='tangent'?'Щёлкните ребро или кривую в предпросмотре. NX продолжит цепочку по касательной в обе стороны. Нажмите «Принять выбор».':acceptsSurface()?'Нажмите «Указать грань в NX…» и щёлкните поверхность на самой модели. Можно указать ещё одну грань; затем нажмите «Принять выбор».': 'Щёлкните нужные рёбра или кривые в предпросмотре и нажмите «Принять выбор». Повторный щелчок снимает выбор.';
-        if(s.rule==='region')$('pickHelp'+at).textContent+=' Для области эскиза можно щёлкнуть её кривую в предпросмотре.';
+        $('pickHelp'+at).textContent=s.rule==='convex'?'Щёлкните ребро в предпросмотре. NX подберёт касательные рёбра той же выпуклости.':s.rule==='tangent'?'Щёлкните ребро или кривую. NX продолжит цепочку по касательной в обе стороны.':acceptsSurface()?'Нажмите «Указать грань в NX…» и выберите грань на детали. Можно добавить несколько граней.':'Щёлкайте по рёбрам или кривым в предпросмотре. Повторный щелчок снимает выделение.';
+        if(s.rule==='region')$('pickHelp'+at).textContent+=' Для области эскиза щёлкните её кривую в предпросмотре.';
         $('pickCount'+at).textContent='Выбрано: '+s.draft.size;pick.querySelector('[data-accept]').disabled=busy||!s.draft.size;}
     }
     $('wideHelp').hidden=!(expanded&&s.pick);if(expanded&&s.pick)$('wideHelp').textContent=s.notes[s.pick.at]||$('pickHelp'+s.pick.at).textContent;
     for(const i of [1,2,3]){const n=$('note'+i);n.textContent=s.notes[i];n.hidden=!s.notes[i];}
-    for(const b of all(""[data-method],[data-mode]""))b.disabled=busy||exporting||(b.dataset.method==='face'&&!loaded);
+    for(const b of all('[data-method],[data-mode]'))b.disabled=busy||exporting||!loaded||(b.dataset.mode==='faceOuter'&&!s.perimeter.size);
     moveAside();draw();footer();document.querySelector('.window').inert=busy;
-    if(s.screen==='done')$('doneFile').textContent=replaceTarget; if(s.screen==='done')$('doneInfo').textContent=direction()+' · '+modes[s.mode]+(s.mode==='selected'?' ('+s.curves.size+')':'')+' · '+y[0]+' / '+y[1]+' · 1:1';
+    if(s.screen==='done'){$('doneFile').textContent=replaceTarget;$('doneInfo').textContent=summary()+' · '+direction()+' · '+y[0]+' / '+y[1]+' · 1:1';}
   }
   buildList('yearList',[],()=>s.year,()=>{});
   function setRule(id){if(busy||s.pick?.type!=='edges')return;s.rule=id;s.list=null;s.notes[s.pick.at]='';viewport.clearHover();paint();}
@@ -2072,9 +2524,14 @@ html,body{position:fixed;inset:0;margin:0;min-height:0;min-width:0;width:100%;he
   $('expandModel').onclick=()=>expandModel(!expanded);$('wideAccept').onclick=confirmGeometry;$('wideDiscard').onclick=discardPick;
   all('[data-method]').forEach(b=>b.addEventListener('click',()=>chooseMethod(b.dataset.method)));
   all('[data-mode]').forEach(b=>b.addEventListener('click',()=>pickMode(b.dataset.mode)));
-  all('[data-open]').forEach(b=>b.addEventListener('click',()=>{const n=Number(b.dataset.open);if(s.stage===n)return;if(s.pick){const was=s.pick.at;restorePick();s.notes[was]='Изменения выбора не применены.';}jump(n===3&&!secondOK()?(firstOK()?2:1):n===2&&!firstOK()?1:n);}));
+  all('[data-open]').forEach(b=>b.addEventListener('click',()=>{
+    const n=Number(b.dataset.open);if(s.stage===n||busy||exporting)return;
+    if(s.pick){restorePick();clearNotes();s.notes[1]='Изменения набора не применены.';}
+    if(n===2&&s.method==='curves'){startPick();return;}
+    jump(n===3&&!secondOK()?(firstOK()?2:1):n===2&&!firstOK()?1:n);
+  }));
   all('[data-accept]').forEach(b=>b.addEventListener('click',confirmGeometry));all('[data-discard]').forEach(b=>b.addEventListener('click',discardPick));
-  $('editSet').addEventListener('click',()=>startPick('edges',2,true));$('fileEdit').addEventListener('click',()=>startPick('edges',2,true));
+  $('fileEdit').addEventListener('click',()=>startPick());
   $('changeView').addEventListener('click',()=>{restorePick();clearNotes();jump(1);});
   for(const pair of [['yearBtn','yearList'],['ruleBtn','ruleList']]){
     const [b,l]=pair;$(b).addEventListener('click',()=>toggleList(l));$(b).addEventListener('keydown',ev=>{if(ev.key==='ArrowDown'){ev.preventDefault();if(!s.list)toggleList(l);}});
@@ -3956,7 +4413,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
     private static string ModeLabel(ExportMode mode)
     {
-        return mode == ExportMode.OuterContour ? "Только внешний контур модели"
+        if(mode==ExportMode.FaceOuter)return "Внешний контур грани";
+        if(mode==ExportMode.FaceAll)return "Все рёбра грани";
+        return mode == ExportMode.OuterContour ? "Внешний контур модели"
             : mode == ExportMode.SelectedCurves ? "Только выбранные кривые" : "Все видимые рёбра";
     }
 
@@ -4119,12 +4578,12 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                 }
 
             currentView.SetRotationTranslationScale(choices.Orientation, originalOrigin, originalScale);
-            if(mode!=ExportMode.SelectedCurves)currentView.Fit();
+            if(!IsCurveProjection(mode))currentView.Fit();
             // Reuse the full, fitted visibility snapshot presented in the preview.
             DisplayableObject[] visibleObjects = choices.SceneObjects;
             // Размер листа зависит от габарита модели, а масштаб проекции всегда 1:1.
             TraceStep("BEGIN GetVisibleBodies");
-            Body[] visibleBodies = mode == ExportMode.SelectedCurves
+            Body[] visibleBodies = IsCurveProjection(mode)
                 ? new Body[0] : GetVisibleBodies(visibleObjects);
             TraceStep("END GetVisibleBodies; bodies=" + visibleBodies.Length.ToString(CultureInfo.InvariantCulture));
             TraceStep("BEGIN GetSheetSize");
@@ -4200,9 +4659,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                 uf.Draw.UpdateOneView(exportSheet.Tag, drawingView);
                 TraceStep("END C029 uf.Draw.UpdateOneView");
             }
-            else if (mode == ExportMode.SelectedCurves)
+            else if (IsCurveProjection(mode))
             {
-                stage = "Проекция выбранных кривых";
+                stage = IsFaceMode(mode) ? "Проекция рёбер выбранной грани" : "Проекция выбранных кривых";
                 outline = CreateSelectedCurvesProjection(uf, part, exportView, selectedCurves,
                     temporaryCurves, temporaryAuxiliaries);
             }
@@ -4503,9 +4962,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
         string message = complete
             ? "Экспорт DXF запущен в фоне:\n" + outputPath + "\n\n"
-                + (mode == ExportMode.VisibleEdges ? "Все видимые рёбра"
-                    : mode == ExportMode.OuterContour ? "Только внешний контур модели"
-                    : "Только выбранные кривые")
+            + ModeLabel(mode) + (IsCurveProjection(mode) ? " · " + selectedCurves.Length.ToString(CultureInfo.InvariantCulture) + " шт" : "")
                 + ". Масштаб 1:1.\n"
                 + "Можно продолжать работу в NX. Дождитесь завершения фоновой задачи "
                 + "перед открытием DXF."

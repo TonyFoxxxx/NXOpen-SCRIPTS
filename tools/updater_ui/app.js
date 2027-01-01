@@ -55,6 +55,72 @@ function mount(){
  let pending=[],returnTo=null,compactOpen=false,phase='loading',epoch=0,lastResult='',reportData=null;
  const channel=window.chrome.webview,post=(cmd,more={})=>channel.postMessage(JSON.stringify({cmd,...more}));
  let workingFolder='',folderError='',picking=false;
+// Shared by the four offline WebView2 menus. Saving requires a click, never the initial render.
+function backgroundOption(title, place, save) {
+ const d=document.createElement('dialog');
+ d.id='wv-dialog';d.setAttribute('aria-labelledby','wv-heading');d.setAttribute('aria-describedby','wv-note');
+ const line='<label class="wv-line"><input id="wv-keep" type="checkbox" checked><svg class="wv-tick" viewBox="0 0 18 18" aria-hidden="true"><path d="M4.4 9l3.1 3.1 6-6.3"/></svg><span><strong>Оставить WebView2 работать в фоне</strong><small>Для ускорения работы скрипта</small></span></label>';
+ d.innerHTML='<div class="wv-top"><span></span><button type="button" id="wv-dismiss" title="Закрыть без сохранения" aria-label="Закрыть без сохранения"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></svg></button></div>'+
+ '<div class="wv-body"><h2 id="wv-heading">Быстрый запуск скриптов</h2><p id="wv-note">Если оставить галочку, WebView2 останется в памяти до выхода из NX. Выбор общий для апдейтера, карты наладки V3, PATTERN_CURVE и DXF.</p>'+
+ line+'<p id="wv-alert" role="alert" hidden></p><div class="wv-actions"><button type="button" id="wv-apply">Продолжить</button></div></div>';
+ d.querySelector('.wv-top span').textContent=title;
+ document.body.append(d);
+ const input=d.querySelector('input'),ok=d.querySelector('#wv-apply'),dismiss=d.querySelector('#wv-dismiss'),err=d.querySelector('#wv-alert');
+ let state=-1,asked=false,waiting=false,shortcut=null,inline=null,timer=0;
+ const sync=()=>{input.checked=state!==0;if(inline)inline.checked=state===1;};
+ function open(first=false){
+  if(d.open)return;
+  sync();err.hidden=true;ok.textContent=first?'Продолжить':'Применить';
+  d.querySelector('h2').textContent=first?'Быстрый запуск скриптов':'Настройки WebView2';
+  d.showModal();input.focus({preventScroll:true});
+ }
+ function remember(value){
+  if(waiting)return;
+  waiting=ok.disabled=dismiss.disabled=input.disabled=true;
+  if(inline)inline.disabled=true;
+  timer=setTimeout(()=>result(null),3000);
+  save(value);
+ }
+ function result(value){
+  if(!waiting)return;
+  clearTimeout(timer);waiting=ok.disabled=dismiss.disabled=input.disabled=false;
+  if(inline)inline.disabled=false;
+  if(value===0||value===1){state=value;sync();if(d.open)d.close();}
+  else{
+   sync();if(!d.open)open();
+   err.textContent='Не удалось сохранить выбор. Проверьте права текущего пользователя Windows.';err.hidden=false;
+  }
+ }
+ function update(choice,initial=true){
+  if(![-1,0,1].includes(choice)||waiting)return;
+  state=choice;sync();
+  if(initial&&choice===-1&&!asked){asked=true;open(true);}
+ }
+ function reset(){if(d.open)d.close();asked=false;}
+ dismiss.onclick=()=>{if(!waiting)d.close()};
+ ok.onclick=()=>remember(input.checked);
+ d.addEventListener('cancel',e=>{if(waiting)e.preventDefault()});
+ for(const name of ['keydown','change','input','keyup','mousedown','pointerup','dblclick'])d.addEventListener(name,e=>e.stopPropagation());
+ d.addEventListener('pointerdown',e=>e.stopPropagation());
+ d.addEventListener('click',e=>e.stopPropagation());
+ if(place==='#appearance'){
+  const section=document.createElement('div');section.id='wv-inline';
+  section.innerHTML=line.replace('wv-keep','wv-pref')+'<p>До выхода из NX. Общая настройка для апдейтера, карты V3, PATTERN_CURVE и DXF.</p>';
+  document.querySelector('#appearance .dialoginner').append(section);
+  inline=section.querySelector('input');inline.onchange=e=>{e.stopPropagation();remember(inline.checked);};sync();
+ }else{
+  const anchor=document.querySelector(place);
+  shortcut=document.createElement('button');shortcut.type='button';shortcut.id='wv-options';
+  shortcut.title='Настройки WebView2';shortcut.setAttribute('aria-label',shortcut.title);shortcut.setAttribute('aria-haspopup','dialog');
+  shortcut.innerHTML='<svg viewBox="0 0 24 24"><path d="M4 6h4m4 0h8M4 12h9m4 0h3M4 18h3m4 0h9"/><circle cx="10" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></svg>';
+  shortcut.onpointerdown=e=>e.stopPropagation();
+  shortcut.onclick=e=>{e.stopPropagation();open();};
+  anchor.before(shortcut);
+ }
+ return {open,update,result,reset,shortcut};
+}
+
+ const wv=backgroundOption('Апдейтер скриптов — '+root.dataset.appVersion,'#appearance',enabled=>post('wv',{enabled}));
  const locked=()=>phase!=='ready'||picking;
  document.title=SIGN;
  document.querySelectorAll('[data-author]').forEach(el=>el.textContent=AUTHOR);
@@ -269,6 +335,8 @@ function mount(){
  $('deferNumber').onclick=()=>post('deferNumber');$('browseRegistry').onclick=()=>post('browseRegistry');
  $('setNumber').onclick=()=>{numberBusy(true);post('setNumber',{mode:mode(),prefix:$('numPrefix').value,start:$('numStart').value,end:$('numEnd').value})};
  channel.addEventListener('message',e=>{const m=e.data;if(!m||typeof m!=='object')return;
+ if(m.type==='wv'){wv.update(m.choice);return}
+ if(m.type==='wvResult'){wv.result(m.choice);return}
  if(m.type==='folderResult'){
   picking=false;
   if(m.changed){

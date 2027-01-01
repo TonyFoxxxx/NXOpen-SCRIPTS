@@ -1,5 +1,5 @@
 // PATTERN_CURVE — добавление кривых и создание массива границ CAM.
-// SCRIPT_VERSION: V1.15
+// SCRIPT_VERSION: V1.16
 // Рабочее имя: PATTERN_CURVE.cs. Siemens NX / Designcenter, Windows x64.
 
 using System;
@@ -20,7 +20,7 @@ using ToolSide = NXOpen.CAM.BoundarySet.ToolSideTypes;
 
 public class PATTERN_CURVE
 {
-    private const string SCRIPT_VERSION = "V1.15";
+    private const string SCRIPT_VERSION = "V1.16";
     internal static readonly string Title = "PATTERN_CURVE — " + SCRIPT_VERSION + " — " +
         Encoding.UTF8.GetString(Convert.FromBase64String("YnkgQFRvbnlfRm94eHggKFRHKQ=="));
 
@@ -239,7 +239,7 @@ public class PATTERN_CURVE
                     }
                     Frame.UseCustomOutline(window);
                     BlockOwner();
-                    if(flow.Page=="menu"&&String.IsNullOrEmpty(flow.Notice))OpenQuickMenu();
+                    if(flow.Page=="menu"&&String.IsNullOrEmpty(flow.Notice)&&WarmView.Choice()>=0)OpenQuickMenu();
                     else{
                         var bounds=Bounds(false,new Rect());placing=true;
                         try{SetWindowPos(window,IntPtr.Zero,GetSystemMetrics(76)-bounds.W-64,bounds.top,bounds.W,bounds.H,0x14);ShowWindow(window,4);}
@@ -291,6 +291,9 @@ public class PATTERN_CURVE
         {
             if(quick==null||closing||done||inAction)return;
             if(button==3){done=true;PostMessageW(window,Wake,IntPtr.Zero,IntPtr.Zero);return;}
+            if(button==4&&quick.Selected==0){
+                quick.Selected=4;quick.Prepared=true;openPreferences=true;SendFirstPage();return;
+            }
             if(button<1||button>2||quick.Selected!=0)return;
             quick.Selected=button;
             InvalidateRect(window,IntPtr.Zero,false);
@@ -312,6 +315,7 @@ public class PATTERN_CURVE
             if(quick==null||!quick.Sent||!ready||closing||done)return;
             KillTimer(window,(UIntPtr)23);
             quick=null;
+            if(openPreferences){openPreferences=false;Send("{\"wvOpen\":true}");}
             ResizePage();
             SizeWeb();
             if(controller!=IntPtr.Zero)Check(Method<IntOp>(controller,12)(controller,0));
@@ -337,7 +341,7 @@ public class PATTERN_CURVE
             }
             if(key!=9&&key!=38&&key!=40)return false;
             bool back=key==38||(key==9&&GetKeyState(16)<0);
-            int n=quick.Selected==0?3:1;
+            int n=quick.Selected==0?4:1;
             quick.Focus=n==1?3:quick.Focus==0?(back?n:1):1+(quick.Focus-1+(back?n-1:1))%n;
             InvalidateRect(window,IntPtr.Zero,false);
             return true;
@@ -423,7 +427,7 @@ public class PATTERN_CURVE
             internal int Hot,Down,Focus,Selected,Bar;
             internal bool Prepared,Sent;
             private int width,height,density;
-            private readonly Rect[] buttons=new Rect[3];
+            private readonly Rect[] buttons=new Rect[4];
             private int D(int v){return Px(v,density);}
             internal int Hit(int x,int y)
             {
@@ -533,6 +537,15 @@ public class PATTERN_CURVE
                     Card(Box(left,cy-badge/2,badge,badge),D(10),0xede9f4,0xdcd6e6,D(1));
                     Layers(left+(badge-D(21))/2,cy-D(11),D(21),0x5f506f);
                     Card(Box(ver,cy-D(12),vw,D(24)),D(6),0xeeedf3,0xe4e1ea,D(1));
+                    int settings=bleft-close-D(7);
+                    Button(4,Box(settings,cy-close/2,close,close),close/2);
+                    int gx=settings+(close-D(18))/2,gy=cy-D(9);
+                    for(int k=0;k<3;k++){
+                        int s=k==0?10:k==1?15:9,a=6+k*6;
+                        Stroke(gx,gy,D(18),Ink,1.7,4,a,s-2,a);
+                        Stroke(gx,gy,D(18),Ink,1.7,s+2,a,20,a);
+                        Stroke(gx,gy,D(18),Ink,1.6,s-2,a,s-1,a-2,s+1,a-2,s+2,a,s+1,a+2,s-1,a+2,s-2,a);
+                    }
                     Button(3,Box(bleft,cy-close/2,close,close),close/2);
                     int cross=bleft+(close-D(16))/2;
                     Stroke(cross,cy-D(8),D(16),Ink,1.8,6,6,18,18);
@@ -556,7 +569,7 @@ public class PATTERN_CURVE
                     Text(dc,Box(ver,0,vw,Bar),SCRIPT_VERSION,tight?11:12,500,0x777382,true);
                     int by=ver+vw+D(slim?7:11);
                     if(tight)Text(dc,Box(name,cy+D(1),ver-name,D(17)),signature,10,400,0x777382,false);
-                    else Text(dc,Box(by,0,bleft-by-D(4),Bar),signature,slim?11:12,400,0x777382,false);
+                    else Text(dc,Box(by,0,settings-by-D(4),Bar),signature,slim?11:12,400,0x777382,false);
                     Text(dc,Box(left,y-D(3),w-2*left,head),"Что добавить?",slim||low?24:29,650,Ink,false);
                     for(int i=0;i<2;i++){
                         Rect r=buttons[i];int tx=pad+D(slim?37:45),tw=r.right-tx-D(slim?23:30),mid=r.top+r.H/2;
@@ -583,11 +596,15 @@ public class PATTERN_CURVE
             string[] a=t.Split(new[]{'|'},3);
             if(a.Length!=3||a[0]!=nonce)return;
             string cmd=a[1];
-            if(cmd=="ready"){if(!ready){ready=true;KillTimer(window,(UIntPtr)23);PostMessageW(window,ReadyFrame,IntPtr.Zero,IntPtr.Zero);}return;}
+            if(cmd=="ready"){if(!ready){ready=true;KillTimer(window,(UIntPtr)23);PostMessageW(window,ReadyFrame,IntPtr.Zero,IntPtr.Zero);
+                if(flow.Page!="report")Send("{\"wv\":"+WarmView.Choice()+"}");}return;}
             if(!ready)return;
             if(quick!=null){
                 if(cmd=="opened"&&quick.Sent)PostMessageW(window,SwitchPage,IntPtr.Zero,IntPtr.Zero);
                 return;
+            }
+            if(cmd=="wv"&&flow.Page!="report"){
+                Send("{\"wvResult\":"+(WarmView.Choose(a[2])?a[2]:"null")+"}");return;
             }
             if(cmd=="list-height" && flow.Page=="boundaries"){
                 int h;
@@ -806,70 +823,153 @@ public class PATTERN_CURVE
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]private delegate int MakeResponse(IntPtr env,IntPtr stream,int status,[MarshalAs(UnmanagedType.LPWStr)]string reason,[MarshalAs(UnmanagedType.LPWStr)]string headers,out IntPtr response);
         private struct Hook{internal int remove;internal long token;}
         private void Attach(int slot,Type type){IntPtr cb=Marshal.GetComInterfaceForObject(callbacks,type);try{long t;Check(Method<Subscribe>(web,slot)(web,cb,out t));hooks.Add(new Hook{remove=slot+1,token=t});}finally{Marshal.Release(cb);}}
-        // NX may compile the next invocation into a different AssemblyLoadContext.
-        // Only BCL values live in this thread slot. No journal code, delegates, CAM
-        // objects or window procedures from this invocation are needed while idle.
-        private const string HostKey="NXOpen-Scripts.PATTERN_CURVE.WebView2.v1";
-        private static readonly LocalDataStoreSlot IdleSlot=System.Threading.Thread.GetNamedDataSlot(HostKey);
-        [DllImport(U32,ExactSpelling=true,CharSet=CharSet.Unicode)]
-        private static extern bool SetPropW(IntPtr hwnd,string key,IntPtr value);
-        [DllImport(U32,ExactSpelling=true,CharSet=CharSet.Unicode)]
-        private static extern IntPtr GetPropW(IntPtr hwnd,string key);
-        [DllImport(U32,ExactSpelling=true,CharSet=CharSet.Unicode)]
-        private static extern IntPtr RemovePropW(IntPtr hwnd,string key);
-        private static void DestroyHost(IntPtr host,IntPtr owner){
-            if(GetPropW(host,HostKey)==owner){RemovePropW(host,HostKey);DestroyWindow(host);}
-        }
-        private bool reused,parked,filtered;
-        private static void MemoryTarget(IntPtr view,int level)
+        // One hidden controller on this NX UI STA, shared by the standalone C# and Python journals.
+        // The COM global interface table owns the references. Only cookies and an HWND cross invocations.
+        private static class WarmView
         {
-            // ICoreWebView2_19 is optional. The runtime decides how much to trim.
-            Guid iid=new Guid("6921f954-79b0-437f-a997-c85811897c68");IntPtr v19;
-            if(Method<Query>(view,0)(view,ref iid,out v19)<0)return;
-            try{Method<IntOp>(v19,120)(v19,level);}finally{Marshal.Release(v19);}
+            private static readonly IntPtr User=(IntPtr)unchecked((int)0x80000001);
+            private const string Pref=@"Software\NXOpen-Scripts\WebView2";
+            private const string Name="KeepAlive";
+            internal static int Choice(){
+                uint value=0,bytes=4,type;
+                return RegGetValueW(User,Pref,Name,16,out type,ref value,ref bytes)==0&&type==4&&bytes==4&&value<=1?(int)value:-1;
+            }
+            internal static bool Choose(string choice){
+                if(choice!="0"&&choice!="1")return false;
+                uint value=choice=="1"?1u:0u;
+                if(RegSetKeyValueW(User,Pref,Name,4,ref value,4)!=0||Choice()!=value)return false;
+                if(value==0)RetireCard();
+                return true;
+            }
+            private static void RetireCard(){
+                IntPtr ev=OpenEventW(2,false,@"Local\NXOpenScripts.WV2.DropCard."+GetCurrentProcessId());
+                if(ev!=IntPtr.Zero){try{SetEvent(ev);}finally{CloseHandle(ev);}}
+            }
+            private static Guid cls=new Guid("00000323-0000-0000-c000-000000000046");
+            private static Guid tableId=new Guid("00000146-0000-0000-c000-000000000046");
+            private static Guid envId=new Guid("b96d755e-0319-4e92-a296-23436f46a1fc");
+            private static Guid ctrlId=new Guid("4d00c0d1-9434-4eb6-8078-8697a560334f");
+            private static string Key {get{return "NX_SCRIPTS_WV2_1_"+GetCurrentProcessId()+"_"+GetCurrentThreadId();}}
+            [UnmanagedFunctionPointer(CallingConvention.StdCall)]private delegate int Register(IntPtr t,IntPtr obj,ref Guid iid,out uint id);
+            [UnmanagedFunctionPointer(CallingConvention.StdCall)]private delegate int Revoke(IntPtr t,uint id);
+            [UnmanagedFunctionPointer(CallingConvention.StdCall)]private delegate int Retrieve(IntPtr t,uint id,ref Guid iid,out IntPtr obj);
+            private static bool OnThread(IntPtr hwnd){
+                uint pid;
+                return hwnd!=IntPtr.Zero&&GetWindowThreadProcessId(hwnd,out pid)==GetCurrentThreadId()&&pid==GetCurrentProcessId();
+            }
+            private static void Finish(IntPtr table,uint first,uint second){
+                if(table==IntPtr.Zero)return;
+                if(second!=0)Method<Revoke>(table,4)(table,second);
+                if(first!=0)Method<Revoke>(table,4)(table,first);
+                Marshal.Release(table);
+            }
+            private static void Drop(IntPtr host){RemovePropW(host,Key);DestroyWindow(host);}
+            private static void Memory(IntPtr view,int level){
+                Guid iid=new Guid("6921f954-79b0-437f-a997-c85811897c68");IntPtr v19;
+                if(Method<Query>(view,0)(view,ref iid,out v19)<0)return;
+                try{Method<IntOp>(v19,120)(v19,level);}finally{Marshal.Release(v19);}
+            }
+            internal static bool Park(IntPtr owner,IntPtr env,IntPtr ctrl,IntPtr view){
+                if(!OnThread(owner)||Choice()!=1||env==IntPtr.Zero||ctrl==IntPtr.Zero||view==IntPtr.Zero)return false;
+                if(GetEnvironmentVariableW(Key,null,0)!=0)return false;
+                IntPtr host=CreateWindowExW(0x08000080,"STATIC","",0x80000000u,0,0,1,1,owner,
+                    IntPtr.Zero,GetModuleHandleW(null),IntPtr.Zero);
+                if(host==IntPtr.Zero)return false;
+                IntPtr table=IntPtr.Zero;
+                uint first=0,second=0;bool parked=false;
+                try{
+                    if(Method<IntOp>(ctrl,4)(ctrl,0)<0||Method<PutPtr>(ctrl,22)(ctrl,host)<0||
+                       Method<StringOp>(view,5)(view,"about:blank")<0)return false;
+                    Memory(view,1);
+                    if(CoCreateInstance(ref cls,IntPtr.Zero,1,ref tableId,out table)<0)return false;
+                    if(Method<Register>(table,3)(table,env,ref envId,out first)<0||
+                       Method<Register>(table,3)(table,ctrl,ref ctrlId,out second)<0||
+                       !SetPropW(host,Key,new IntPtr((long)second)))return false;
+                    parked=SetEnvironmentVariableW(Key,host.ToInt64()+":"+first+":"+second);
+                    if(parked)RetireCard();
+                    return parked;
+                }finally{
+                    Finish(table,parked?0:first,parked?0:second);
+                    if(!parked)Drop(host);
+                }
+            }
+            internal static bool Read(out IntPtr host,out uint first,out uint second){
+                host=IntPtr.Zero;first=second=0;
+                StringBuilder buf=new StringBuilder(100);
+                uint n=GetEnvironmentVariableW(Key,buf,100);
+                if(n==0||n>=100)return false;
+                string[] parts=buf.ToString().Split(':');uint id;
+                if(parts.Length!=3||!UInt32.TryParse(parts[0],out id)||!UInt32.TryParse(parts[1],out first)||
+                   !UInt32.TryParse(parts[2],out second)||id==0||first==0||second==0)return false;
+                host=new IntPtr((long)id);
+                return OnThread(host)&&GetPropW(host,Key).ToInt64()==second;
+            }
+            internal static bool Take(IntPtr parent,out IntPtr env,out IntPtr ctrl,out IntPtr view){
+                env=ctrl=view=IntPtr.Zero;
+                IntPtr host,table=IntPtr.Zero,previous;uint first,second;
+                if(!Read(out host,out first,out second)||!SetEnvironmentVariableW(Key,null))return false;
+                bool restored=false;
+                try{
+                    if(Choice()!=1||!OnThread(parent)){
+                        if(CoCreateInstance(ref cls,IntPtr.Zero,1,ref tableId,out table)>=0)
+                            Method<Retrieve>(table,5)(table,second,ref ctrlId,out ctrl);
+                        return false;
+                    }
+                    if(CoCreateInstance(ref cls,IntPtr.Zero,1,ref tableId,out table)<0||
+                       Method<Retrieve>(table,5)(table,first,ref envId,out env)<0||
+                       Method<Retrieve>(table,5)(table,second,ref ctrlId,out ctrl)<0||
+                       Method<GetPtr>(ctrl,21)(ctrl,out previous)<0||previous!=host||
+                       Method<PutPtr>(ctrl,22)(ctrl,parent)<0||Method<NoArgs>(ctrl,23)(ctrl)<0||
+                       Method<GetPtr>(ctrl,25)(ctrl,out view)<0||view==IntPtr.Zero)return false;
+                    Memory(view,0);
+                    restored=true;
+                    return true;
+                }finally{
+                    if(!restored){
+                        if(ctrl!=IntPtr.Zero){Method<NoArgs>(ctrl,24)(ctrl);Marshal.Release(ctrl);}
+                        if(view!=IntPtr.Zero)Marshal.Release(view);
+                        if(env!=IntPtr.Zero)Marshal.Release(env);
+                        env=ctrl=view=IntPtr.Zero;
+                    }
+                    Finish(table,first,second);
+                    Drop(host);
+                    CoUninitialize(); // The caller has its own initialization on this same STA.
+                }
+            }
+            [DllImport("advapi32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern int RegGetValueW(IntPtr key,string sub,string value,uint flags,out uint type,ref uint data,ref uint size);
+            [DllImport("advapi32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern int RegSetKeyValueW(IntPtr key,string sub,string value,uint type,ref uint data,uint size);
+            [DllImport("ole32.dll",ExactSpelling=true)]private static extern int CoCreateInstance(ref Guid cls,IntPtr outer,uint flags,ref Guid iid,out IntPtr result);
+            [DllImport("kernel32.dll",ExactSpelling=true)]private static extern uint GetCurrentProcessId();
+            [DllImport("kernel32.dll",ExactSpelling=true)]private static extern uint GetCurrentThreadId();
+            [DllImport("user32.dll",ExactSpelling=true)]private static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
+            [DllImport("kernel32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern uint GetEnvironmentVariableW(string name,StringBuilder buf,uint size);
+            [DllImport("kernel32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern bool SetEnvironmentVariableW(string name,string value);
+            [DllImport("kernel32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern IntPtr OpenEventW(uint access,bool inherit,string name);
+            [DllImport("kernel32.dll",ExactSpelling=true)]private static extern bool SetEvent(IntPtr ev);
+            [DllImport("kernel32.dll",ExactSpelling=true)]private static extern bool CloseHandle(IntPtr h);
+            [DllImport("user32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern bool SetPropW(IntPtr h,string key,IntPtr value);
+            [DllImport("user32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern IntPtr GetPropW(IntPtr h,string key);
+            [DllImport("user32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]private static extern IntPtr RemovePropW(IntPtr h,string key);
         }
-        private bool ResumeBrowser()
-        {
-            var saved=System.Threading.Thread.GetData(IdleSlot) as Tuple<IntPtr,IntPtr,IntPtr,IntPtr,IntPtr>;
-            if(saved==null)return false;
-            System.Threading.Thread.SetData(IdleSlot,null);
-            // Show has acquired its own COM initialization on this same STA.
-            CoUninitialize();
-            IntPtr host=saved.Item1;
-            environment=saved.Item3;controller=saved.Item4;web=saved.Item5;
+
+
+        private bool reused,parked,filtered,openPreferences;
+        private bool ResumeBrowser(){
+            if(!WarmView.Take(container,out environment,out controller,out web))return false;
             reused=true;controllerRequested=true;
             try{
                 stage="повторное подключение WebView2";
-                if(ownerWindow!=saved.Item2||GetPropW(host,HostKey)!=saved.Item2)
-                    throw new InvalidOperationException("Изменилось родительское окно NX.");
-                Check(Method<PutPtr>(controller,22)(controller,container));
-                Check(Method<NoArgs>(controller,23)(controller));
-                MemoryTarget(web,0);
                 browser.Remember(environment);
                 SetTimer(window,(UIntPtr)23,5000,IntPtr.Zero);
                 OpenDocument();
                 return true;
-            }finally{DestroyHost(host,saved.Item2);}
+            }catch(Exception ex){Failed(ex);return true;}
         }
-        private bool KeepBrowser()
-        {
-            if(ownerWindow==IntPtr.Zero||!IsWindow(ownerWindow)||System.Threading.Thread.GetData(IdleSlot)!=null)return false;
-            // Hidden, non-activating system window owned by NX. No managed WndProc.
-            IntPtr host=CreateWindowExW(0x08000080,"STATIC","",0x80000000u,0,0,1,1,ownerWindow,
-                IntPtr.Zero,GetModuleHandleW(null),IntPtr.Zero);
-            if(host==IntPtr.Zero)return false;
-            if(!SetPropW(host,HostKey,ownerWindow)){DestroyWindow(host);return false;}
-            try{
-                if(Method<IntOp>(controller,4)(controller,0)<0||
-                   Method<PutPtr>(controller,22)(controller,host)<0||
-                   Method<StringOp>(web,5)(web,"about:blank")<0)return false;
-                MemoryTarget(web,1);
-                // Transfer the three existing references and one balanced STA initialization.
-                System.Threading.Thread.SetData(IdleSlot,Tuple.Create(host,ownerWindow,environment,controller,web));
-                environment=controller=web=IntPtr.Zero;
-                parked=true;
-                return true;
-            }finally{if(!parked)DestroyHost(host,ownerWindow);}
+        private void KeepBrowser(){
+            parked=WarmView.Park(ownerWindow,environment,controller,web);
+            if(!parked)return;
+            Marshal.Release(web);Marshal.Release(controller);Marshal.Release(environment);
+            environment=controller=web=IntPtr.Zero;
         }
         private bool Detach()
         {
@@ -1498,7 +1598,58 @@ html,body,#workspace,#workspace.is-home{margin:0;padding:0;width:100%;height:100
 .grip{position:fixed;z-index:8;touch-action:none;user-select:none}.grip[data-size=""1""],.grip[data-size=""2""]{top:16px;bottom:16px;width:4px;cursor:ew-resize}.grip[data-size=""1""]{left:0}.grip[data-size=""2""]{right:0}
 .grip[data-size=""3""],.grip[data-size=""6""]{left:16px;right:16px;height:4px;cursor:ns-resize}.grip[data-size=""3""]{top:0}.grip[data-size=""6""]{bottom:0}
 .grip.corner{width:13px;height:13px}.grip[data-size=""4""]{left:2px;top:2px;cursor:nwse-resize}.grip[data-size=""5""]{right:2px;top:2px;cursor:nesw-resize}.grip[data-size=""7""]{left:2px;bottom:2px;cursor:nesw-resize}.grip[data-size=""8""]{right:2px;bottom:2px;cursor:nwse-resize}
-@media(max-width:410px){.dialog-body>h1{font-size:1.5rem}.caption .author{font-size:.69rem}}</style></head><body><svg class=""icons"" aria-hidden=""true"" xmlns=""http://www.w3.org/2000/svg""><defs><symbol id=""i-layers"" viewBox=""0 0 24 24""><path d=""m3.5 9 8.5-5 8.5 5-8.5 5-8.5-5Z""/><path d=""m3.5 13.2 8.5 5 8.5-5""/></symbol><symbol id=""i-x"" viewBox=""0 0 24 24""><path d=""m6.5 6.5 11 11m0-11-11 11""/></symbol><symbol id=""i-curves"" viewBox=""0 0 24 24""><path d=""M5 17c2.9-8.7 8.1-3 14-11""/><rect x=""2.8"" y=""15"" width=""4.1"" height=""4.1"" rx="".6""/><rect x=""17.1"" y=""3.8"" width=""4.1"" height=""4.1"" rx="".6""/></symbol><symbol id=""i-down"" viewBox=""0 0 24 24""><path d=""m6 9 6 6 6-6""/></symbol><symbol id=""i-check"" viewBox=""0 0 24 24""><path d=""m5 12 4.1 4.1L19 6.8""/></symbol></defs></svg><main id=""workspace""><section class=""dialog window"" id=""dialog"" aria-label=""Панель PATTERN_CURVE"">
+@media(max-width:410px){.dialog-body>h1{font-size:1.5rem}.caption .author{font-size:.69rem}}
+#wv-options,#wv-dismiss,#wv-apply{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;font:600 14px/1.2 Inter,""Segoe UI"",sans-serif;user-select:none;text-align:center;cursor:default}
+#wv-options,#wv-dismiss{flex:0 0 auto;width:32px;height:32px;border-radius:10px;color:#575363}
+#wv-options{margin-left:auto}#wv-options+.round,#wv-options+#x{margin-left:0}
+#wv-options svg,#wv-dismiss svg{display:block;width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#wv-options:hover{background:#ece8f3;color:#614282}#wv-dismiss:hover{color:#a53949;background:#f8e8eb}
+dialog#wv-dialog{position:fixed;inset:0;display:none;margin:auto;padding:0;box-sizing:border-box;width:min(464px,calc(100vw - 24px));height:auto;max-height:calc(100vh - 22px);max-width:none;min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;background:#fcfbfe;color:#292635;border:1px solid #ded9e6;border-radius:20px;text-align:left;font:14px/1.45 Inter,""Segoe UI"",sans-serif;box-shadow:0 12px 42px #2b1c451c;user-select:none}
+dialog#wv-dialog[open]{display:block;animation:none;height:fit-content}
+dialog#wv-dialog::backdrop{background:rgba(42,33,58,.18);backdrop-filter:blur(4px)}
+#wv-dialog .wv-top{display:flex;align-items:center;gap:8px;justify-content:space-between;color:#716c7e;padding:9px 14px 9px 21px;border-bottom:1px solid #eae7ee;font:500 12px/1.25 Inter,""Segoe UI"",sans-serif}
+#wv-dialog .wv-top span{min-width:0;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+#wv-dialog .wv-body{padding:18px 21px 19px}
+#wv-dialog h2{font:650 21px/1.23 Inter,""Segoe UI"",sans-serif;letter-spacing:-.03em;margin:0 0 7px;color:#292635}
+#wv-dialog #wv-note,#wv-inline p,#wv-dialog #wv-alert{font:400 13px/1.47 Inter,""Segoe UI"",sans-serif;letter-spacing:0;margin:0;color:#635e70}
+#wv-dialog .wv-line,#wv-inline .wv-line{box-sizing:border-box;display:flex;align-items:flex-start;gap:11px;font:500 14px/1.35 Inter,""Segoe UI"",sans-serif;letter-spacing:0;margin:16px 0 0;padding:13px 12px;border:1px solid #e3dfec;border-radius:13px;background:white;color:#2c2937;cursor:default;text-transform:none}
+#wv-dialog .wv-line input,#wv-inline .wv-line input{all:unset;box-sizing:border-box;appearance:none;display:grid;place-items:center;flex:none;width:18px;height:18px;border:1.4px solid #bdb7c9;border-radius:5px;background:#fff;opacity:1;position:static;margin:1px 0 0}
+#wv-dialog .wv-line input:checked,#wv-inline .wv-line input:checked{border-color:var(--accent,#71568f);background:var(--accent,#71568f)}
+#wv-dialog .wv-line,#wv-inline .wv-line{display:grid;grid-template-columns:18px 1fr}
+#wv-dialog .wv-line input,#wv-inline .wv-line input,#wv-dialog .wv-tick,#wv-inline .wv-tick{grid-column:1;grid-row:1}
+#wv-dialog .wv-line input::after,#wv-inline .wv-line input::after,#wv-dialog .wv-line input::before,#wv-inline .wv-line input::before{display:none!important}
+#wv-dialog .wv-tick,#wv-inline .wv-tick{display:none;width:18px;height:18px;pointer-events:none;stroke:white;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-width:2;margin-top:1px;z-index:1}
+#wv-dialog input:checked+.wv-tick,#wv-inline input:checked+.wv-tick{display:block}
+#wv-options[hidden]{display:none}
+#wv-dialog .wv-line strong,#wv-inline .wv-line strong{font:600 14px/1.35 Inter,""Segoe UI"",sans-serif;letter-spacing:-.01em}
+#wv-dialog .wv-line small,#wv-inline .wv-line small{display:block;color:#746e81;font:400 12px/1.45 Inter,""Segoe UI"",sans-serif;margin-top:3px}
+#wv-dialog .wv-actions{display:flex;justify-content:flex-end;margin-top:16px}
+#wv-dialog #wv-apply{min-height:37px;min-width:122px;padding:8px 17px;border-radius:11px;background:var(--accent,#71568f);color:white}
+#wv-dialog #wv-apply:hover{filter:brightness(.93)}
+#wv-dialog :disabled{opacity:.6}
+#wv-dialog #wv-alert{margin-top:9px;color:#a33649}
+#wv-options:focus-visible,#wv-dialog :focus-visible,#wv-inline .wv-line input:focus-visible{outline:2px solid #8370a5;outline-offset:3px}
+#wv-inline p{margin-top:6px;font-size:12px}
+@media(max-height:540px){
+ #appearance .dialogbar{padding:7px 12px;min-height:40px}
+ #appearance .dialoginner{overflow-y:auto;min-height:0}
+ #appearance .folderline + p{margin:4px 0 6px;font-size:11px;line-height:1.24}
+ #appearance #wv-inline .wv-line strong{font-size:12px}
+ #appearance .dialoginner .accentline{min-height:32px}
+}
+@media(max-height:540px){#appearance .dialoginner{padding:10px 14px 14px}#appearance .dialoginner h2{font-size:18px;margin-bottom:9px}#appearance .dialoginner h3{font-size:13px;margin-block:9px 5px}#appearance .dialoginner #accentHeading{padding-top:8px;margin-top:8px}#appearance #wv-inline .wv-line{margin-top:8px;padding:8px 10px}#appearance #wv-inline p{font-size:11px;line-height:1.32}}
+@media(max-height:350px),(max-width:390px){
+ #wv-dialog .wv-top{padding:4px 10px 4px 14px}#wv-dialog .wv-body{padding:10px 14px 12px}#wv-dialog h2{font-size:17px;margin-bottom:4px}#wv-dialog #wv-note{font-size:12px;line-height:1.34}#wv-dialog .wv-line{padding:8px 10px;margin-top:9px}#wv-dialog .wv-actions{margin-top:9px}#wv-dialog #wv-apply{min-height:31px}
+}
+@media(max-height:276px){
+ dialog#wv-dialog{max-height:calc(100vh - 10px);width:min(450px,calc(100vw - 14px));border-radius:14px}
+ #wv-dialog .wv-body{padding:7px 12px 9px}#wv-dialog .wv-top{padding:2px 10px 2px 12px}
+ #wv-dialog .wv-line{padding:7px 9px;gap:8px;margin-top:7px}#wv-dialog .wv-line strong{font-size:12.5px;line-height:1.25}
+ #wv-dialog .wv-line small{font-size:11px;line-height:1.2;margin-top:2px}#wv-dialog h2{font-size:16px}
+ #wv-dialog #wv-note{line-height:1.3;font-size:11.5px}#wv-dialog .wv-actions{margin-top:7px}
+}
+
+</style></head><body><svg class=""icons"" aria-hidden=""true"" xmlns=""http://www.w3.org/2000/svg""><defs><symbol id=""i-layers"" viewBox=""0 0 24 24""><path d=""m3.5 9 8.5-5 8.5 5-8.5 5-8.5-5Z""/><path d=""m3.5 13.2 8.5 5 8.5-5""/></symbol><symbol id=""i-x"" viewBox=""0 0 24 24""><path d=""m6.5 6.5 11 11m0-11-11 11""/></symbol><symbol id=""i-curves"" viewBox=""0 0 24 24""><path d=""M5 17c2.9-8.7 8.1-3 14-11""/><rect x=""2.8"" y=""15"" width=""4.1"" height=""4.1"" rx="".6""/><rect x=""17.1"" y=""3.8"" width=""4.1"" height=""4.1"" rx="".6""/></symbol><symbol id=""i-down"" viewBox=""0 0 24 24""><path d=""m6 9 6 6 6-6""/></symbol><symbol id=""i-check"" viewBox=""0 0 24 24""><path d=""m5 12 4.1 4.1L19 6.8""/></symbol></defs></svg><main id=""workspace""><section class=""dialog window"" id=""dialog"" aria-label=""Панель PATTERN_CURVE"">
   <header class=""caption bar""><span class=""appmark"" aria-hidden=""true""><svg class=""ic""><use href=""#i-layers""></use></svg></span><span class=""appname"">PATTERN_CURVE</span><span class=""version"">@VERSION@</span><span class=""author"">@AUTHOR@</span><button type=""button"" class=""round"" id=""close-x"" data-action=""close"" aria-label=""Закрыть окно""><svg class=""ic"" aria-hidden=""true""><use href=""#i-x""></use></svg></button></header>
   <div class=""dialog-body"" id=""panel""></div><footer class=""actions dock"" id=""actions""></footer>
 </section>
@@ -1970,8 +2121,77 @@ function showNotice(text,duration){
   const box=$('notice');box.textContent=text;box.classList.toggle('show',!!text);
   if(text)noticeTimer=setTimeout(()=>box.classList.remove('show'),duration);
 }
+// Shared by the four offline WebView2 menus. Saving requires a click, never the initial render.
+function backgroundOption(title, place, save) {
+ const d=document.createElement('dialog');
+ d.id='wv-dialog';d.setAttribute('aria-labelledby','wv-heading');d.setAttribute('aria-describedby','wv-note');
+ const line='<label class=""wv-line""><input id=""wv-keep"" type=""checkbox"" checked><svg class=""wv-tick"" viewBox=""0 0 18 18"" aria-hidden=""true""><path d=""M4.4 9l3.1 3.1 6-6.3""/></svg><span><strong>Оставить WebView2 работать в фоне</strong><small>Для ускорения работы скрипта</small></span></label>';
+ d.innerHTML='<div class=""wv-top""><span></span><button type=""button"" id=""wv-dismiss"" title=""Закрыть без сохранения"" aria-label=""Закрыть без сохранения""><svg viewBox=""0 0 24 24""><path d=""M6 6l12 12M6 18 18 6""/></svg></button></div>'+
+ '<div class=""wv-body""><h2 id=""wv-heading"">Быстрый запуск скриптов</h2><p id=""wv-note"">Если оставить галочку, WebView2 останется в памяти до выхода из NX. Выбор общий для апдейтера, карты наладки V3, PATTERN_CURVE и DXF.</p>'+
+ line+'<p id=""wv-alert"" role=""alert"" hidden></p><div class=""wv-actions""><button type=""button"" id=""wv-apply"">Продолжить</button></div></div>';
+ d.querySelector('.wv-top span').textContent=title;
+ document.body.append(d);
+ const input=d.querySelector('input'),ok=d.querySelector('#wv-apply'),dismiss=d.querySelector('#wv-dismiss'),err=d.querySelector('#wv-alert');
+ let state=-1,asked=false,waiting=false,shortcut=null,inline=null,timer=0;
+ const sync=()=>{input.checked=state!==0;if(inline)inline.checked=state===1;};
+ function open(first=false){
+  if(d.open)return;
+  sync();err.hidden=true;ok.textContent=first?'Продолжить':'Применить';
+  d.querySelector('h2').textContent=first?'Быстрый запуск скриптов':'Настройки WebView2';
+  d.showModal();input.focus({preventScroll:true});
+ }
+ function remember(value){
+  if(waiting)return;
+  waiting=ok.disabled=dismiss.disabled=input.disabled=true;
+  if(inline)inline.disabled=true;
+  timer=setTimeout(()=>result(null),3000);
+  save(value);
+ }
+ function result(value){
+  if(!waiting)return;
+  clearTimeout(timer);waiting=ok.disabled=dismiss.disabled=input.disabled=false;
+  if(inline)inline.disabled=false;
+  if(value===0||value===1){state=value;sync();if(d.open)d.close();}
+  else{
+   sync();if(!d.open)open();
+   err.textContent='Не удалось сохранить выбор. Проверьте права текущего пользователя Windows.';err.hidden=false;
+  }
+ }
+ function update(choice,initial=true){
+  if(![-1,0,1].includes(choice)||waiting)return;
+  state=choice;sync();
+  if(initial&&choice===-1&&!asked){asked=true;open(true);}
+ }
+ function reset(){if(d.open)d.close();asked=false;}
+ dismiss.onclick=()=>{if(!waiting)d.close()};
+ ok.onclick=()=>remember(input.checked);
+ d.addEventListener('cancel',e=>{if(waiting)e.preventDefault()});
+ for(const name of ['keydown','change','input','keyup','mousedown','pointerup','dblclick'])d.addEventListener(name,e=>e.stopPropagation());
+ d.addEventListener('pointerdown',e=>e.stopPropagation());
+ d.addEventListener('click',e=>e.stopPropagation());
+ if(place==='#appearance'){
+  const section=document.createElement('div');section.id='wv-inline';
+  section.innerHTML=line.replace('wv-keep','wv-pref')+'<p>До выхода из NX. Общая настройка для апдейтера, карты V3, PATTERN_CURVE и DXF.</p>';
+  document.querySelector('#appearance .dialoginner').append(section);
+  inline=section.querySelector('input');inline.onchange=e=>{e.stopPropagation();remember(inline.checked);};sync();
+ }else{
+  const anchor=document.querySelector(place);
+  shortcut=document.createElement('button');shortcut.type='button';shortcut.id='wv-options';
+  shortcut.title='Настройки WebView2';shortcut.setAttribute('aria-label',shortcut.title);shortcut.setAttribute('aria-haspopup','dialog');
+  shortcut.innerHTML='<svg viewBox=""0 0 24 24""><path d=""M4 6h4m4 0h8M4 12h9m4 0h3M4 18h3m4 0h9""/><circle cx=""10"" cy=""6"" r=""2""/><circle cx=""15"" cy=""12"" r=""2""/><circle cx=""9"" cy=""18"" r=""2""/></svg>';
+  shortcut.onpointerdown=e=>e.stopPropagation();
+  shortcut.onclick=e=>{e.stopPropagation();open();};
+  anchor.before(shortcut);
+ }
+ return {open,update,result,reset,shortcut};
+}
+
+const wv=backgroundOption('PATTERN_CURVE — @VERSION@','#close-x',enabled=>send('wv',enabled?'1':'0'));
 window.chrome.webview.addEventListener('message',event=>{
   const next=JSON.parse(event.data);
+  if('wv' in next){wv.update(next.wv);return;}
+  if('wvResult' in next){wv.result(next.wvResult);return;}
+  if(next.wvOpen){wv.open();return;}
   if('paste' in next){const t=document.activeElement;if(t.matches('.counts input,.stock-value')){t.setRangeText(next.paste,t.selectionStart,t.selectionEnd,'end');t.dispatchEvent(new Event('input',{bubbles:true}));}return;}
   if('copied' in next){showNotice(next.copied?'Отчёт скопирован':'Не удалось открыть буфер обмена.',1700);return;}
   const scroll=s.page===next.page?$('panel').scrollTop:0;

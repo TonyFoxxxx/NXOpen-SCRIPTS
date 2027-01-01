@@ -21,6 +21,9 @@ class PatternCurvePanelTests(unittest.TestCase):
         probe = (ROOT / 'tests/fixtures/PatternCurveWindowProbe.js').read_text(encoding='utf8')
         core = core.replace('</script></body></html>',probe.replace('"','""')+'\n</script></body></html>')
         core = core.replace('private sealed class Panel','private sealed partial class Panel')
+        core = core.replace('private static class WarmView','private static partial class WarmView')
+        # The lifetime fixture exercises an opted-in copy without touching user preferences.
+        core = core.replace('internal static int Choice(){','internal static int Choice(){return 1;}internal static int UnusedRead(){')
         core = core.replace('if(cmd=="ready"){', 'if(cmd=="ready"){RecordStart();')
         core = core.replace('string cmd=a[1];','string cmd=a[1];if(cmd=="qa"){TraceProbe(a[2]);return;}if(cmd=="qa-size"){CheckWindowSize(a[2]);return;}')
         core = core.replace('if(msg==StartBrowser){if(!done)Start();',
@@ -41,6 +44,7 @@ class PatternCurvePanelTests(unittest.TestCase):
         core = core.replace('Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)','Environment.CurrentDirectory')
         key = 'Software\\PatternCurveFixture-' + uuid.uuid4().hex
         core = core.replace(r'Software\NXOpen-Scripts\PATTERN_CURVE',key)
+        core = core.replace(r'Software\NXOpen-Scripts\WebView2',key)
         if os.name != 'nt':
             self.skipTest('Win32 and WebView2 are required')
         csc = Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'

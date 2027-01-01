@@ -27,3 +27,53 @@ html,body,.scene{width:100%;height:100%;min-height:0;background:var(--bg)}
 #empty.folder-error .ic{width:26px;height:26px;color:var(--accent)}
 #empty.folder-error strong{flex-basis:100%;margin-bottom:7px}
 @media(max-width:470px){#appearance .dialoginner{padding:14px}#appearance h2{font-size:20px;margin-bottom:14px}.folderline{gap:7px;padding-left:9px}#pickFolder{padding-inline:9px}#folderPath{font-size:12px}}
+
+#wv-options,#wv-dismiss,#wv-apply{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;font:600 14px/1.2 Inter,"Segoe UI",sans-serif;user-select:none;text-align:center;cursor:default}
+#wv-options,#wv-dismiss{flex:0 0 auto;width:32px;height:32px;border-radius:10px;color:#575363}
+#wv-options{margin-left:auto}#wv-options+.round,#wv-options+#x{margin-left:0}
+#wv-options svg,#wv-dismiss svg{display:block;width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#wv-options:hover{background:#ece8f3;color:#614282}#wv-dismiss:hover{color:#a53949;background:#f8e8eb}
+dialog#wv-dialog{position:fixed;inset:0;display:none;margin:auto;padding:0;box-sizing:border-box;width:min(464px,calc(100vw - 24px));height:auto;max-height:calc(100vh - 22px);max-width:none;min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;background:#fcfbfe;color:#292635;border:1px solid #ded9e6;border-radius:20px;text-align:left;font:14px/1.45 Inter,"Segoe UI",sans-serif;box-shadow:0 12px 42px #2b1c451c;user-select:none}
+dialog#wv-dialog[open]{display:block;animation:none;height:fit-content}
+dialog#wv-dialog::backdrop{background:rgba(42,33,58,.18);backdrop-filter:blur(4px)}
+#wv-dialog .wv-top{display:flex;align-items:center;gap:8px;justify-content:space-between;color:#716c7e;padding:9px 14px 9px 21px;border-bottom:1px solid #eae7ee;font:500 12px/1.25 Inter,"Segoe UI",sans-serif}
+#wv-dialog .wv-top span{min-width:0;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+#wv-dialog .wv-body{padding:18px 21px 19px}
+#wv-dialog h2{font:650 21px/1.23 Inter,"Segoe UI",sans-serif;letter-spacing:-.03em;margin:0 0 7px;color:#292635}
+#wv-dialog #wv-note,#wv-inline p,#wv-dialog #wv-alert{font:400 13px/1.47 Inter,"Segoe UI",sans-serif;letter-spacing:0;margin:0;color:#635e70}
+#wv-dialog .wv-line,#wv-inline .wv-line{box-sizing:border-box;display:flex;align-items:flex-start;gap:11px;font:500 14px/1.35 Inter,"Segoe UI",sans-serif;letter-spacing:0;margin:16px 0 0;padding:13px 12px;border:1px solid #e3dfec;border-radius:13px;background:white;color:#2c2937;cursor:default;text-transform:none}
+#wv-dialog .wv-line input,#wv-inline .wv-line input{all:unset;box-sizing:border-box;appearance:none;display:grid;place-items:center;flex:none;width:18px;height:18px;border:1.4px solid #bdb7c9;border-radius:5px;background:#fff;opacity:1;position:static;margin:1px 0 0}
+#wv-dialog .wv-line input:checked,#wv-inline .wv-line input:checked{border-color:var(--accent,#71568f);background:var(--accent,#71568f)}
+#wv-dialog .wv-line,#wv-inline .wv-line{display:grid;grid-template-columns:18px 1fr}
+#wv-dialog .wv-line input,#wv-inline .wv-line input,#wv-dialog .wv-tick,#wv-inline .wv-tick{grid-column:1;grid-row:1}
+#wv-dialog .wv-line input::after,#wv-inline .wv-line input::after,#wv-dialog .wv-line input::before,#wv-inline .wv-line input::before{display:none!important}
+#wv-dialog .wv-tick,#wv-inline .wv-tick{display:none;width:18px;height:18px;pointer-events:none;stroke:white;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-width:2;margin-top:1px;z-index:1}
+#wv-dialog input:checked+.wv-tick,#wv-inline input:checked+.wv-tick{display:block}
+#wv-options[hidden]{display:none}
+#wv-dialog .wv-line strong,#wv-inline .wv-line strong{font:600 14px/1.35 Inter,"Segoe UI",sans-serif;letter-spacing:-.01em}
+#wv-dialog .wv-line small,#wv-inline .wv-line small{display:block;color:#746e81;font:400 12px/1.45 Inter,"Segoe UI",sans-serif;margin-top:3px}
+#wv-dialog .wv-actions{display:flex;justify-content:flex-end;margin-top:16px}
+#wv-dialog #wv-apply{min-height:37px;min-width:122px;padding:8px 17px;border-radius:11px;background:var(--accent,#71568f);color:white}
+#wv-dialog #wv-apply:hover{filter:brightness(.93)}
+#wv-dialog :disabled{opacity:.6}
+#wv-dialog #wv-alert{margin-top:9px;color:#a33649}
+#wv-options:focus-visible,#wv-dialog :focus-visible,#wv-inline .wv-line input:focus-visible{outline:2px solid #8370a5;outline-offset:3px}
+#wv-inline p{margin-top:6px;font-size:12px}
+@media(max-height:540px){
+ #appearance .dialogbar{padding:7px 12px;min-height:40px}
+ #appearance .dialoginner{overflow-y:auto;min-height:0}
+ #appearance .folderline + p{margin:4px 0 6px;font-size:11px;line-height:1.24}
+ #appearance #wv-inline .wv-line strong{font-size:12px}
+ #appearance .dialoginner .accentline{min-height:32px}
+}
+@media(max-height:540px){#appearance .dialoginner{padding:10px 14px 14px}#appearance .dialoginner h2{font-size:18px;margin-bottom:9px}#appearance .dialoginner h3{font-size:13px;margin-block:9px 5px}#appearance .dialoginner #accentHeading{padding-top:8px;margin-top:8px}#appearance #wv-inline .wv-line{margin-top:8px;padding:8px 10px}#appearance #wv-inline p{font-size:11px;line-height:1.32}}
+@media(max-height:350px),(max-width:390px){
+ #wv-dialog .wv-top{padding:4px 10px 4px 14px}#wv-dialog .wv-body{padding:10px 14px 12px}#wv-dialog h2{font-size:17px;margin-bottom:4px}#wv-dialog #wv-note{font-size:12px;line-height:1.34}#wv-dialog .wv-line{padding:8px 10px;margin-top:9px}#wv-dialog .wv-actions{margin-top:9px}#wv-dialog #wv-apply{min-height:31px}
+}
+@media(max-height:276px){
+ dialog#wv-dialog{max-height:calc(100vh - 10px);width:min(450px,calc(100vw - 14px));border-radius:14px}
+ #wv-dialog .wv-body{padding:7px 12px 9px}#wv-dialog .wv-top{padding:2px 10px 2px 12px}
+ #wv-dialog .wv-line{padding:7px 9px;gap:8px;margin-top:7px}#wv-dialog .wv-line strong{font-size:12.5px;line-height:1.25}
+ #wv-dialog .wv-line small{font-size:11px;line-height:1.2;margin-top:2px}#wv-dialog h2{font-size:16px}
+ #wv-dialog #wv-note{line-height:1.3;font-size:11.5px}#wv-dialog .wv-actions{margin-top:7px}
+}

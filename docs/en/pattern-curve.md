@@ -4,6 +4,16 @@
 
 ## Latest release
 
+**V1.16 · 2027-01-01**
+
+The first of the four scripts you open displays **Быстрый запуск скриптов**. The **Оставить WebView2 работать в фоне** checkbox is initially checked. Select **Продолжить** to save your choice. Clear the checkbox first to release WebView2 when the script closes. Closing the prompt with × or Esc leaves the choice unsaved and shows the prompt again on the next launch.
+
+When enabled, WebView2 uses some RAM until NX exits. The first menu can still take time to load. The scripts start WebView2 on demand. Windows and NX startup settings stay unchanged.
+
+To change your choice, use the sliders next to the close button in the main menu. Select **Применить** to save the change. The four scripts share a Windows user preference `HKCU\Software\NXOpen-Scripts\WebView2\KeepAlive`.
+
+### Previous release
+
 **V1.15 · 2026-12-23.** Select **Inside** or **Outside** separately for Part and Blank with **TANTO**. **ON** hides the selector and clears the pending choice. This release also includes edge selection from V1.14. Use **Single Curve** for one edge or **Face Edges** for all edges of a face. **Припуск Part** remains available.
 
 ## Tool side
@@ -46,9 +56,9 @@ Tested in Designcenter 2606 with Planar Mill and Planar Profiling. The tests cov
 
 ## Menu and WebView2
 
-When you reopen PATTERN_CURVE in the same NX session, the settings panels and report can reuse WebView2. The journal reads the current CAM operation and its boundaries again. Previous selections are cleared.
+With this option enabled, the settings panels and report can reuse WebView2. The journal reads the current CAM operation and its boundaries again. Previous selections are cleared.
 
-The first run still starts WebView2 after the mode menu appears. When you close the panel, the journal replaces the page with a blank document and keeps one hidden browser control on the NX UI thread. This uses some RAM until NX exits. On supported runtimes the journal requests lower memory use while idle. If the control is unavailable when you reopen the panel, the journal starts WebView2 again. Restarting NX also gives you a fresh browser.
+After saving the choice, the initial menu can appear before WebView2 finishes loading. When reuse is enabled, the journal clears the page, removes its event handlers and requests reduced idle memory use. If the controller fails, the journal can start a new one.
 
 Use the mouse or the arrow keys and **Enter** to choose a mode. **Esc** closes the menu, including during startup. When you see **Открываю раздел…**, your choice has been accepted. The menu remembers its size. The `--curves` and `--boundaries` shortcuts still skip the menu. NX compiles the C# journal before showing the menu.
 

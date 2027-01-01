@@ -48,7 +48,7 @@ partial class Journal
     }
     static int Run(){
         var occurrence=new Face();
-        foreach(string spec in new[]{"projection|Выберите грань|Вид","face|Выберите грань|все рёбра",
+        foreach(string spec in new[]{"projection|Выберите грань|только рёбра","face|Выберите грань|все рёбра",
             "outer|Выберите грань|внешние","rib|Выберите верхнюю|верхней","sheet|Выберите листовую|граничные",
             "body|Выберите грань нужного|этого тела","region|Укажите область|Точка"}){
             string[] parts=spec.Split('|');intent=parts[0];heading=parts[1];effect=parts[2];

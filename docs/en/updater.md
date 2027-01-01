@@ -1,8 +1,18 @@
-# Script updater V1.26
+# Script updater V1.27
 
 [Русский](../updater.md) | **English** · [Script](../../scripts/NX_Update_Scripts.py) · [Installation and buttons](installation.md)
 
 ## Latest release
+
+**V1.27 · 2027-01-01**
+
+The first of the four scripts you open displays **Быстрый запуск скриптов**. The **Оставить WebView2 работать в фоне** checkbox is initially checked. Select **Продолжить** to save your choice. Clear the checkbox first to release WebView2 when the script closes. Closing the prompt with × or Esc leaves the choice unsaved and shows the prompt again on the next launch.
+
+When enabled, WebView2 uses some RAM until NX exits. The first menu can still take time to load. The scripts start WebView2 on demand. Windows and NX startup settings stay unchanged.
+
+Open Settings in the upper right corner of the updater. Changes here take effect immediately. The four scripts share a Windows user preference `HKCU\Software\NXOpen-Scripts\WebView2\KeepAlive`.
+
+### Previous release
 
 **V1.26 · 2027-01-01.** A single checkbox now checks or clears all highlighted updates. The rows stay highlighted.
 

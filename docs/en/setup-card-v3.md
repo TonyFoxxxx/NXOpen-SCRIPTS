@@ -1,10 +1,22 @@
-# Setup_card_V3.05
+# Setup_card_V3.06
 
 [Русский](../setup-card-v3.md) | **English**
 
 [Setup_card.py](../../scripts/Setup_card.py) · [All scripts](../../README.en.md#scripts)
 
 ## Latest release
+
+**V3.06 · 2027-01-01**
+
+The first of the four scripts you open displays **Быстрый запуск скриптов**. The **Оставить WebView2 работать в фоне** checkbox is initially checked. Select **Продолжить** to save your choice. Clear the checkbox first to release WebView2 when the script closes. Closing the prompt with × or Esc leaves the choice unsaved and shows the prompt again on the next launch.
+
+When enabled, WebView2 uses some RAM until NX exits. The first menu can still take time to load. The scripts start WebView2 on demand. Windows and NX startup settings stay unchanged.
+
+To change your choice, use the sliders next to the close button in the main menu. Select **Применить** to save the change. The four scripts share a Windows user preference `HKCU\Software\NXOpen-Scripts\WebView2\KeepAlive`.
+
+The card viewer runs in its own process with the same browser profile. Browser autosave for an open card remains independent of this checkbox.
+
+### Previous release
 
 **V3.05 · 2027-01-01**
 
@@ -49,7 +61,7 @@ This standalone SmartBook edition shows individual setup times and the card tota
 
 ## Installation and launch
 
-1. Select **Setup_card_V3.05** in the updater and apply the update. Keep the NX button pointing at `Setup_card.py`. The original `NX_Setup_Prototype.py` stays in place.
+1. Select **Setup_card_V3.06** in the updater and apply the update. Keep the NX button pointing at `Setup_card.py`. The original `NX_Setup_Prototype.py` stays in place.
 2. Open the CAM project on Windows x64 and use **Journal → Play**. The new panel requires Microsoft Edge WebView2 Runtime and a compatible Designcenter 2606 or NX updater loader. The journal uses the existing loader and the shared NX scripts WebView2 profile.
 3. Both editions share the project HTML, user options and component selections. The next export applies the selected edition’s styling. Save manual changes before exporting again.
 

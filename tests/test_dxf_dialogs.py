@@ -42,11 +42,6 @@ class DxfDialogTests(unittest.TestCase):
         data = base64.b64decode(''.join(re.findall(r'"([A-Za-z0-9+/=]+)"', encoded)), validate=True)
         self.assertEqual(hashlib.sha256(data).hexdigest(),
                          '462b36fd1be6ca9f7563466a89e57c41ef4a4def3e0a84fa885d203aea4a3aaf')
-        # The setup journal reuses this exact loader without shipping a second copy.
-        if os.environ.get('NX_DXF_HOSTED_WEBVIEW') == '1' and os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted':
-            from fixture_setup_webview import exercise_setup_panel
-            with fixture_directory() as directory:
-                exercise_setup_panel(directory, data)
 
     def test_native_picker_contracts(self):
         src=(ROOT/'scripts/NX_Export_Current_View_To_DXF.cs').read_text(encoding='utf-8-sig')
@@ -114,6 +109,7 @@ class DxfDialogTests(unittest.TestCase):
             import uuid
             reg_key = r'Software\NXOpen-Scripts-DXF-Fixture-' + uuid.uuid4().hex
             core = core.replace(r'Software\NXOpen-Scripts\DXF', reg_key)
+            core = core.replace('WarmView.Choice()', '0').replace(r'Software\NXOpen-Scripts\WebView2',reg_key)
             if os.name == 'nt':
                 import winreg
                 def remove_own_test_key():
@@ -138,7 +134,7 @@ class DxfDialogTests(unittest.TestCase):
               if(visitsNX===1&&note.textContent.includes('отменён')){visitsNX++;b.click();return;}
               if(visitsNX===2&&note.textContent.includes('fixture pick failure')){visitsNX++;b.click();return;}
               if(visitsNX===3&&!document.getElementById('body2').hidden){
-                document.querySelector('[data-mode=visible]').click();const go=document.getElementById('go');
+                document.querySelector('[data-mode=faceAll]').click();const go=document.getElementById('go');
                 if(!go.disabled){exportedNX=true;go.click();}}
               },120);"""
             # Only the lost-receipt case suppresses the HTML acknowledgement. Keep the real host timeout.

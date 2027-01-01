@@ -130,9 +130,9 @@ public partial class Journal
                         if(scenario=="closed"){SendMessageW(liveHost,0x10,IntPtr.Zero,IntPtr.Zero);return "null";}
                         if(scenario=="noReply")throw new InvalidOperationException("drop receipt");
                         if(picks==1)return "null";if(picks==2)throw new InvalidOperationException("fixture pick failure");
-                        return "{\"id\":3,\"matrix\":[1,0,0,0,1,0,0,0,1]}";
+                        return "{\"id\":3,\"perimeter\":[1],\"allEdges\":[1],\"matrix\":[1,0,0,0,1,0,0,0,1]}";
                     }
-                    if(op=="export"&&data.StartsWith("face;visible;3;;1,0,0,0,1,0,0,0,1;0;")){
+                    if(op=="export"&&data.StartsWith("face;faceAll;3;;1,0,0,0,1,0,0,0,1;0;")){
                         Need(liveHost==Window("Экспорт")&&IsWindowVisible(liveHost)&&!IsWindowEnabled(owner),"same host restored after modal selection");
                         Need(MonitorFromWindow(liveHost,0)!=IntPtr.Zero,"returned to a live monitor");
                         FlushWebView(liveHost);submitCount++;return "{\"accepted\":true}";}

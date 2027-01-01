@@ -2,6 +2,12 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2027-01-01 — WebView2 background setting
+
+NX_Update_Scripts V1.27, Setup_card V3.06, PATTERN_CURVE V1.16, DXF V1.23
+
+A single confirmation controls whether WebView2 stays in memory between launches. Each journal still works as a standalone file. DXF includes the V1.22 face edge choices.
+
 ## 2027-01-01 — POSTPROCESSING_MENU V2.01
 
 The new WebView2 menu installs alongside V1.50. If a machine folder takes more than three seconds to respond, its last known entries appear dimmed. The list refreshes automatically when access returns. [Details](docs/en/postprocess.md).

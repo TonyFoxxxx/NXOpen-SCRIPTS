@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-# Setup_card_V3.05 — Карта наладки (WebView2)
-# SCRIPT_VERSION: V3.05
+# Setup_card_V3.06 — Карта наладки (WebView2)
+# SCRIPT_VERSION: V3.06
 # Рабочее имя файла: Setup_card.py
-"""Setup_card_V3.05 — карта наладки с интерфейсом WebView2 и временем по установам.
-Открывает те же HTML и настройки, что обычная карта. Повторный запуск использует уже загруженное окно WebView2.
+"""Setup_card_V3.06 — карта наладки с интерфейсом WebView2 и временем по установам.
+Открывает те же HTML и настройки, что обычная карта. По выбору пользователя окно WebView2 остаётся загруженным до выхода из NX.
 Стандартные окна NX используются только при недоступности WebView2 на старте.
 
 Запускать внутри NX: Журнал / Воспроизвести (Journal / Play).
@@ -121,7 +121,7 @@ import uuid
 import zlib
 
 
-SCRIPT_VERSION = "V3.05"
+SCRIPT_VERSION = "V3.06"
 SCRIPT_NAME = "Setup_card"
 SCRIPT_AUTHOR = bytes(value ^ ((0x5D + index * 11) & 0xFF)
                       for index, value in enumerate((63, 17, 83, 62, 221, 251, 241, 211, 234, 134, 164, 174, 153, 148, 215, 42, 89, 95, 10))).decode("utf-8")
@@ -12736,6 +12736,56 @@ footer{flex:none;margin:17px 23px 18px;padding:10px;min-height:62px;gap:12px;bac
  #prefs{overflow:auto}#prefs #options{flex:none;overflow:visible}
 }
 
+#wv-options,#wv-dismiss,#wv-apply{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;font:600 14px/1.2 Inter,"Segoe UI",sans-serif;user-select:none;text-align:center;cursor:default}
+#wv-options,#wv-dismiss{flex:0 0 auto;width:32px;height:32px;border-radius:10px;color:#575363}
+#wv-options{margin-left:auto}#wv-options+.round,#wv-options+#x{margin-left:0}
+#wv-options svg,#wv-dismiss svg{display:block;width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#wv-options:hover{background:#ece8f3;color:#614282}#wv-dismiss:hover{color:#a53949;background:#f8e8eb}
+dialog#wv-dialog{position:fixed;inset:0;display:none;margin:auto;padding:0;box-sizing:border-box;width:min(464px,calc(100vw - 24px));height:auto;max-height:calc(100vh - 22px);max-width:none;min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;background:#fcfbfe;color:#292635;border:1px solid #ded9e6;border-radius:20px;text-align:left;font:14px/1.45 Inter,"Segoe UI",sans-serif;box-shadow:0 12px 42px #2b1c451c;user-select:none}
+dialog#wv-dialog[open]{display:block;animation:none;height:fit-content}
+dialog#wv-dialog::backdrop{background:rgba(42,33,58,.18);backdrop-filter:blur(4px)}
+#wv-dialog .wv-top{display:flex;align-items:center;gap:8px;justify-content:space-between;color:#716c7e;padding:9px 14px 9px 21px;border-bottom:1px solid #eae7ee;font:500 12px/1.25 Inter,"Segoe UI",sans-serif}
+#wv-dialog .wv-top span{min-width:0;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+#wv-dialog .wv-body{padding:18px 21px 19px}
+#wv-dialog h2{font:650 21px/1.23 Inter,"Segoe UI",sans-serif;letter-spacing:-.03em;margin:0 0 7px;color:#292635}
+#wv-dialog #wv-note,#wv-inline p,#wv-dialog #wv-alert{font:400 13px/1.47 Inter,"Segoe UI",sans-serif;letter-spacing:0;margin:0;color:#635e70}
+#wv-dialog .wv-line,#wv-inline .wv-line{box-sizing:border-box;display:flex;align-items:flex-start;gap:11px;font:500 14px/1.35 Inter,"Segoe UI",sans-serif;letter-spacing:0;margin:16px 0 0;padding:13px 12px;border:1px solid #e3dfec;border-radius:13px;background:white;color:#2c2937;cursor:default;text-transform:none}
+#wv-dialog .wv-line input,#wv-inline .wv-line input{all:unset;box-sizing:border-box;appearance:none;display:grid;place-items:center;flex:none;width:18px;height:18px;border:1.4px solid #bdb7c9;border-radius:5px;background:#fff;opacity:1;position:static;margin:1px 0 0}
+#wv-dialog .wv-line input:checked,#wv-inline .wv-line input:checked{border-color:var(--accent,#71568f);background:var(--accent,#71568f)}
+#wv-dialog .wv-line,#wv-inline .wv-line{display:grid;grid-template-columns:18px 1fr}
+#wv-dialog .wv-line input,#wv-inline .wv-line input,#wv-dialog .wv-tick,#wv-inline .wv-tick{grid-column:1;grid-row:1}
+#wv-dialog .wv-line input::after,#wv-inline .wv-line input::after,#wv-dialog .wv-line input::before,#wv-inline .wv-line input::before{display:none!important}
+#wv-dialog .wv-tick,#wv-inline .wv-tick{display:none;width:18px;height:18px;pointer-events:none;stroke:white;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-width:2;margin-top:1px;z-index:1}
+#wv-dialog input:checked+.wv-tick,#wv-inline input:checked+.wv-tick{display:block}
+#wv-options[hidden]{display:none}
+#wv-dialog .wv-line strong,#wv-inline .wv-line strong{font:600 14px/1.35 Inter,"Segoe UI",sans-serif;letter-spacing:-.01em}
+#wv-dialog .wv-line small,#wv-inline .wv-line small{display:block;color:#746e81;font:400 12px/1.45 Inter,"Segoe UI",sans-serif;margin-top:3px}
+#wv-dialog .wv-actions{display:flex;justify-content:flex-end;margin-top:16px}
+#wv-dialog #wv-apply{min-height:37px;min-width:122px;padding:8px 17px;border-radius:11px;background:var(--accent,#71568f);color:white}
+#wv-dialog #wv-apply:hover{filter:brightness(.93)}
+#wv-dialog :disabled{opacity:.6}
+#wv-dialog #wv-alert{margin-top:9px;color:#a33649}
+#wv-options:focus-visible,#wv-dialog :focus-visible,#wv-inline .wv-line input:focus-visible{outline:2px solid #8370a5;outline-offset:3px}
+#wv-inline p{margin-top:6px;font-size:12px}
+@media(max-height:540px){
+ #appearance .dialogbar{padding:7px 12px;min-height:40px}
+ #appearance .dialoginner{overflow-y:auto;min-height:0}
+ #appearance .folderline + p{margin:4px 0 6px;font-size:11px;line-height:1.24}
+ #appearance #wv-inline .wv-line strong{font-size:12px}
+ #appearance .dialoginner .accentline{min-height:32px}
+}
+@media(max-height:540px){#appearance .dialoginner{padding:10px 14px 14px}#appearance .dialoginner h2{font-size:18px;margin-bottom:9px}#appearance .dialoginner h3{font-size:13px;margin-block:9px 5px}#appearance .dialoginner #accentHeading{padding-top:8px;margin-top:8px}#appearance #wv-inline .wv-line{margin-top:8px;padding:8px 10px}#appearance #wv-inline p{font-size:11px;line-height:1.32}}
+@media(max-height:350px),(max-width:390px){
+ #wv-dialog .wv-top{padding:4px 10px 4px 14px}#wv-dialog .wv-body{padding:10px 14px 12px}#wv-dialog h2{font-size:17px;margin-bottom:4px}#wv-dialog #wv-note{font-size:12px;line-height:1.34}#wv-dialog .wv-line{padding:8px 10px;margin-top:9px}#wv-dialog .wv-actions{margin-top:9px}#wv-dialog #wv-apply{min-height:31px}
+}
+@media(max-height:276px){
+ dialog#wv-dialog{max-height:calc(100vh - 10px);width:min(450px,calc(100vw - 14px));border-radius:14px}
+ #wv-dialog .wv-body{padding:7px 12px 9px}#wv-dialog .wv-top{padding:2px 10px 2px 12px}
+ #wv-dialog .wv-line{padding:7px 9px;gap:8px;margin-top:7px}#wv-dialog .wv-line strong{font-size:12.5px;line-height:1.25}
+ #wv-dialog .wv-line small{font-size:11px;line-height:1.2;margin-top:2px}#wv-dialog h2{font-size:16px}
+ #wv-dialog #wv-note{line-height:1.3;font-size:11.5px}#wv-dialog .wv-actions{margin-top:7px}
+}
+
 </style></head>
 <body><div id="shell">
 <header id="bar"><div class="mark" data-icon="layers"></div><span class="app">Карта наладки</span><span id="caption">__CAPTION__</span><button id="x" aria-label="Закрыть" title="Закрыть (Esc)" data-icon="close"></button></header>
@@ -13008,10 +13058,81 @@ function show(d){
  }
  initTree(d.rows);if(d.query){$('query').value=d.query;filter();}refresh(d);
 }
+// Shared by the four offline WebView2 menus. Saving requires a click, never the initial render.
+function backgroundOption(title, place, save) {
+ const d=document.createElement('dialog');
+ d.id='wv-dialog';d.setAttribute('aria-labelledby','wv-heading');d.setAttribute('aria-describedby','wv-note');
+ const line='<label class="wv-line"><input id="wv-keep" type="checkbox" checked><svg class="wv-tick" viewBox="0 0 18 18" aria-hidden="true"><path d="M4.4 9l3.1 3.1 6-6.3"/></svg><span><strong>Оставить WebView2 работать в фоне</strong><small>Для ускорения работы скрипта</small></span></label>';
+ d.innerHTML='<div class="wv-top"><span></span><button type="button" id="wv-dismiss" title="Закрыть без сохранения" aria-label="Закрыть без сохранения"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></svg></button></div>'+
+ '<div class="wv-body"><h2 id="wv-heading">Быстрый запуск скриптов</h2><p id="wv-note">Если оставить галочку, WebView2 останется в памяти до выхода из NX. Выбор общий для апдейтера, карты наладки V3, PATTERN_CURVE и DXF.</p>'+
+ line+'<p id="wv-alert" role="alert" hidden></p><div class="wv-actions"><button type="button" id="wv-apply">Продолжить</button></div></div>';
+ d.querySelector('.wv-top span').textContent=title;
+ document.body.append(d);
+ const input=d.querySelector('input'),ok=d.querySelector('#wv-apply'),dismiss=d.querySelector('#wv-dismiss'),err=d.querySelector('#wv-alert');
+ let state=-1,asked=false,waiting=false,shortcut=null,inline=null,timer=0;
+ const sync=()=>{input.checked=state!==0;if(inline)inline.checked=state===1;};
+ function open(first=false){
+  if(d.open)return;
+  sync();err.hidden=true;ok.textContent=first?'Продолжить':'Применить';
+  d.querySelector('h2').textContent=first?'Быстрый запуск скриптов':'Настройки WebView2';
+  d.showModal();input.focus({preventScroll:true});
+ }
+ function remember(value){
+  if(waiting)return;
+  waiting=ok.disabled=dismiss.disabled=input.disabled=true;
+  if(inline)inline.disabled=true;
+  timer=setTimeout(()=>result(null),3000);
+  save(value);
+ }
+ function result(value){
+  if(!waiting)return;
+  clearTimeout(timer);waiting=ok.disabled=dismiss.disabled=input.disabled=false;
+  if(inline)inline.disabled=false;
+  if(value===0||value===1){state=value;sync();if(d.open)d.close();}
+  else{
+   sync();if(!d.open)open();
+   err.textContent='Не удалось сохранить выбор. Проверьте права текущего пользователя Windows.';err.hidden=false;
+  }
+ }
+ function update(choice,initial=true){
+  if(![-1,0,1].includes(choice)||waiting)return;
+  state=choice;sync();
+  if(initial&&choice===-1&&!asked){asked=true;open(true);}
+ }
+ function reset(){if(d.open)d.close();asked=false;}
+ dismiss.onclick=()=>{if(!waiting)d.close()};
+ ok.onclick=()=>remember(input.checked);
+ d.addEventListener('cancel',e=>{if(waiting)e.preventDefault()});
+ for(const name of ['keydown','change','input','keyup','mousedown','pointerup','dblclick'])d.addEventListener(name,e=>e.stopPropagation());
+ d.addEventListener('pointerdown',e=>e.stopPropagation());
+ d.addEventListener('click',e=>e.stopPropagation());
+ if(place==='#appearance'){
+  const section=document.createElement('div');section.id='wv-inline';
+  section.innerHTML=line.replace('wv-keep','wv-pref')+'<p>До выхода из NX. Общая настройка для апдейтера, карты V3, PATTERN_CURVE и DXF.</p>';
+  document.querySelector('#appearance .dialoginner').append(section);
+  inline=section.querySelector('input');inline.onchange=e=>{e.stopPropagation();remember(inline.checked);};sync();
+ }else{
+  const anchor=document.querySelector(place);
+  shortcut=document.createElement('button');shortcut.type='button';shortcut.id='wv-options';
+  shortcut.title='Настройки WebView2';shortcut.setAttribute('aria-label',shortcut.title);shortcut.setAttribute('aria-haspopup','dialog');
+  shortcut.innerHTML='<svg viewBox="0 0 24 24"><path d="M4 6h4m4 0h8M4 12h9m4 0h3M4 18h3m4 0h9"/><circle cx="10" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></svg>';
+  shortcut.onpointerdown=e=>e.stopPropagation();
+  shortcut.onclick=e=>{e.stopPropagation();open();};
+  anchor.before(shortcut);
+ }
+ return {open,update,result,reset,shortcut};
+}
+
+const wv=backgroundOption($('caption').textContent,'#x',enabled=>post('wv',{enabled}));
 host.addEventListener('message',e=>{
  const d=e.data;
- if(d.type==='screen'){show(d);post('shown');return;}
- if(d.type==='park'){park();return;}
+ if(d.type==='wvResult'&&d.screen===screenId){wv.result(d.choice);return;}
+ if(d.type==='screen'){
+  show(d);post('shown');
+  wv.shortcut.hidden=d.mode==='progress';
+  wv.update(d.wv,d.mode!=='progress');return;
+ }
+ if(d.type==='park'){wv.reset();park();return;}
  if(d.type==='probe'){post('alive');return;}
  if(d.screen!==screenId)return;
  if(d.type==='state'){accepted=false;refresh(d);}
@@ -13262,6 +13383,139 @@ class _Windows:
         raise OSError('Нет совместимого WebView2Loader.dll из Designcenter 2606 или апдейтера NX.')
 
 
+# Background preference is shared by standalone journals, including copies in different folders.
+# No Run key, file in the project, persistent NX object or recovery of an unconfirmed choice.
+_WV_KEY = r'Software\NXOpen-Scripts\WebView2'
+_WV_VALUE = 'KeepAlive'
+
+def _wv_setting(value=None):
+    if os.name != 'nt':
+        return -1
+    try:
+        import winreg
+        if value is not None:
+            if type(value) is not bool:
+                return -1
+            with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, _WV_KEY, 0, winreg.KEY_SET_VALUE) as key:
+                winreg.SetValueEx(key, _WV_VALUE, 0, winreg.REG_DWORD, int(value))
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _WV_KEY) as key:
+            data, kind = winreg.QueryValueEx(key, _WV_VALUE)
+        return data if kind == winreg.REG_DWORD and data in (0, 1) else -1
+    except (ImportError, OSError):
+        return -1
+
+
+def _wv_memory(view, level):
+    import uuid
+    iid = ctypes.create_string_buffer(uuid.UUID('6921f954-79b0-437f-a997-c85811897c68').bytes_le)
+    obj = P()
+    if com(view, 0, I, [P, PP], iid, ctypes.byref(obj)) >= 0:
+        try:
+            com(obj, 120, I, [I], level)
+        finally:
+            release(obj.value)
+
+
+class _WebViewIdle:
+    """Only the NX UI STA may reuse this hidden controller. The COM table owns both references.
+    The process environment carries two opaque COM cookies and a window ID, never pointers.
+    C# and Python use the same record. Never carry a callback into an unloaded Python journal.
+    """
+    def __init__(self, api):
+        import uuid
+        self.api = api
+        self.k, self.u = ctypes.WinDLL('kernel32'), ctypes.WinDLL('user32')
+        def guid(s):
+            return ctypes.create_string_buffer(uuid.UUID(s).bytes_le)
+        self.tid = self.k.GetCurrentThreadId() & 0xffffffff
+        self.key = 'NX_SCRIPTS_WV2_1_%d_%d' % (os.getpid(), self.tid)
+        self.cls = guid('00000323-0000-0000-c000-000000000046')
+        self.iid = guid('00000146-0000-0000-c000-000000000046')
+        self.ctrl_id = guid('4d00c0d1-9434-4eb6-8078-8697a560334f')
+        self.k.GetEnvironmentVariableW.argtypes = [S, S, U32]
+        self.k.SetEnvironmentVariableW.argtypes = [S, S]
+        self.u.GetWindowThreadProcessId.argtypes = [P, ctypes.POINTER(U32)]
+        self.u.GetPropW.argtypes, self.u.GetPropW.restype = [P, S], P
+        self.u.RemovePropW.argtypes, self.u.RemovePropW.restype = [P, S], P
+        self.u.DestroyWindow.argtypes = [P]
+        self.table = None
+
+    def open(self):
+        make = self.api.o.CoCreateInstance
+        make.argtypes, make.restype = [P, P, U32, P, PP], I
+        t = P()
+        checked(make(self.cls, None, 1, self.iid, ctypes.byref(t)))
+        self.table = t.value
+
+    def retrieve(self, cookie, iid):
+        obj = P()
+        checked(com(self.table, 5, I, [U32, P, PP], cookie, iid, ctypes.byref(obj)))
+        return obj.value
+
+    def finish(self, first, second):
+        if self.table:
+            for cookie in (second, first):
+                if cookie:
+                    com(self.table, 4, I, [U32], cookie)
+            release(self.table)
+            self.table = None
+
+    def owner_thread(self, hwnd):
+        pid = U32()
+        return (hwnd and self.u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid)) & 0xffffffff == self.tid
+                and pid.value == os.getpid())
+
+    def read(self):
+        buf = ctypes.create_unicode_buffer(100)
+        n = self.k.GetEnvironmentVariableW(self.key, buf, len(buf))
+        if not 0 < n < len(buf):
+            return None
+        parts = buf.value.split(':')
+        if len(parts) != 3 or not all(p.isascii() and p.isdecimal() and 0 < int(p) <= 0xffffffff for p in parts):
+            return None
+        hwnd, first, second = map(int, parts)
+        if self.owner_thread(hwnd) and self.u.GetPropW(hwnd, self.key) == second:
+            return hwnd, first, second
+        return None
+
+    def drop_window(self, host):
+        self.u.RemovePropW(host, self.key)
+        self.u.DestroyWindow(host)
+
+    def retire(self):
+        # Caller owns a separate CoInitializeEx. Consume at most one idle COM initialization.
+        entry = self.read()
+        if not entry:
+            return None
+        host, first, second = entry
+        if not self.k.SetEnvironmentVariableW(self.key, None):
+            return None
+        ctrl = None
+        try:
+            self.open()
+            ctrl = self.retrieve(second, self.ctrl_id)
+        except OSError:
+            pass  # A dead runtime must not prevent a normal cold launch.
+        finally:
+            if ctrl:
+                com(ctrl, 24, I, [])
+            release(ctrl)
+            self.finish(first, second)
+            self.drop_window(host)
+            self.api.CoUninitialize()
+        return None
+
+def _retire_previous_view(api):
+    # The card viewer runs in a separate process with the same browser profile.
+    # Only release a prior native controller after this viewer has actually painted.
+    if api.CoInitializeEx(None, 2) < 0:
+        return
+    try:
+        _WebViewIdle(api).retire()
+    finally:
+        api.CoUninitialize()
+
+
 class CardWindow:
     """WebView2 lives entirely on its STA. The journal owns every NX object."""
     def __init__(self, api, owner, bridge):
@@ -13271,6 +13525,7 @@ class CardWindow:
         self.commands, self.handlers = queue.Queue(), []
         self.started = time.monotonic()
         self.stalled, self.last_ping = None, 0
+        self.parked = False
         self.closed = self.ready = False
         self.screen, self.mode, self.copy_text = 0, '', ''
         self.html = PANEL_HTML.replace('__CAPTION__', html.escape(TITLE)).encode('utf-8')
@@ -13294,6 +13549,12 @@ class CardWindow:
         self.fit()
 
     def show_screen(self, data):
+        if self.parked:
+            _wv_memory(self.web, 0)
+        self.parked = False
+        if self.bridge.retire_event:
+            ctypes.windll.kernel32.ResetEvent(P(self.bridge.retire_event))
+        data['wv'] = _wv_setting()
         self.screen, self.mode = data['screen'], data['mode']
         self.owner = data.pop('owner', None)
         self.copy_text = data.get('details', '')
@@ -13365,7 +13626,12 @@ class CardWindow:
                 self.send(dict(type='park', screen=self.screen))
                 self.screen, self.mode, self.copy_text, self.owner = 0, '', '', None
                 self.stalled = None
-                self.a.SetTimer(self.hwnd, 1, 2000, None)
+                self.parked = True
+                if _wv_setting() != 1 or not self.bridge.retire_event:
+                    self.closed = True
+                else:
+                    _wv_memory(self.web, 1)
+                    self.a.SetTimer(self.hwnd, 1, 1000, None)
             elif data['screen'] == self.screen:
                 if kind == 'visible':
                     self.visible(data['value'])
@@ -13376,13 +13642,19 @@ class CardWindow:
             if 'ticket' in data:
                 self.bridge.reply(cmd='ack', screen=data['screen'], ticket=data['ticket'])
         now = time.monotonic()
+        if self.parked and (self.closed or self.a.WaitForSingleObject(self.bridge.retire_event, 0) == 0):
+            self.closed = True
+            return
         if self.mode and self.mode != 'progress' and self.a.IsWindowVisible(self.hwnd) and now-self.last_ping >= 1:
             self.last_ping = now
             self.bridge.reply(cmd='pong', screen=self.screen)
 
     def command(self,msg):
         cmd=msg['cmd']
-        if cmd=='shown':
+        if cmd=='wv' and type(msg.get('enabled')) is bool and not self.parked:
+            result = _wv_setting(msg['enabled'])
+            self.send(dict(type='wvResult',screen=self.screen,choice=result if result==int(msg['enabled']) else None))
+        elif cmd=='shown':
             self.present()
         elif cmd=='probe':
             self.send(dict(type='probe',screen=self.screen))
@@ -13625,6 +13897,7 @@ class PanelPipe:
     """One resident viewer accepts consecutive connections from its original NX process."""
     def __init__(self, api, parent, listener):
         self.api, self.parent, self.listener = api, parent, listener
+        self.retire_event = None
         self.out = queue.Queue()
         self.stopping = threading.Event()
         self.hwnd = self.serial = self.link = None
@@ -13695,6 +13968,9 @@ def panel_worker():
         bridge = PanelPipe(api, parent, listener)
         checked(api.CoInitializeEx(None, 2))
         try:
+            create = ctypes.WinDLL('kernel32').CreateEventW
+            create.argtypes, create.restype = [P, I, I, S], P
+            bridge.retire_event = create(None, True, False, 'Local\\NXOpenScripts.WV2.DropCard.%d' % parent.pid)
             threading.Thread(target=bridge.stop_with_parent, name='NX lifetime', daemon=True).start()
             threading.Thread(target=bridge.read, name='Card input', daemon=True).start()
             CardWindow(api, owner, bridge).run()
@@ -13705,6 +13981,8 @@ def panel_worker():
             return 1
         finally:
             bridge.stopping.set()
+            if bridge.retire_event:
+                api.CloseHandle(bridge.retire_event)
             api.CoUninitialize()
     return 0
 
@@ -13938,6 +14216,8 @@ class CardBridge:
             if msg['cmd'] == 'close':
                 return False
             if msg['cmd'] == 'shown':
+                if not self.shown:
+                    _retire_previous_view(self.api)
                 self.hwnd, self.shown = msg['hwnd'], True
                 return True
 
@@ -13987,6 +14267,9 @@ class CardBridge:
 
     def close(self):
         try:
+            if not _NX_QUITTING and _wv_setting() != 1:
+                self.host.stop()
+                return
             self.send('park', wait=True)
         except ExportCancelled:
             pass  # The viewer also hides on pipe EOF and exits with its parent.

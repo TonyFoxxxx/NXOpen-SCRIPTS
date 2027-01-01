@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 // The Windows runner supplies the real WebView2. Only the CAM selections are supplied by the fixture.
 public partial class PATTERN_CURVE
 {
-    private const string SCRIPT_VERSION="V1.15";
+    private const string SCRIPT_VERSION="V1.16";
     private const string Title="PATTERN_CURVE — " + SCRIPT_VERSION + " — WebView2 fixture";
     private static IntPtr owner;
     private static bool picked, directChecked, replaced, applied;
@@ -25,12 +25,27 @@ public partial class PATTERN_CURVE
             string mode=flow.Page=="report"?"report":reopening?(reused?"warm":"recovery"):"cold";
             Console.WriteLine("WebView2 "+mode+" "+startup.ElapsedMilliseconds+" ms");
         }
+        private static partial class WarmView{
+            internal static Tuple<IntPtr,IntPtr,IntPtr,IntPtr,IntPtr> Snapshot(){
+                IntPtr host,table,ctrl,web;uint first,second;
+                if(!Read(out host,out first,out second)||!IsWindow(host)||IsWindowVisible(host))
+                    throw new Exception("Expected a hidden WebView2 on this STA");
+                Check(CoCreateInstance(ref cls,IntPtr.Zero,1,ref tableId,out table));
+                try{
+                    Check(Method<Retrieve>(table,5)(table,second,ref ctrlId,out ctrl));
+                    try{
+                        Check(Method<GetPtr>(ctrl,25)(ctrl,out web));
+                        return Tuple.Create(host,owner,IntPtr.Zero,ctrl,web);
+                    }catch{Marshal.Release(ctrl);throw;}
+                }finally{Marshal.Release(table);}
+            }
+        }
         private static Tuple<IntPtr,IntPtr,IntPtr,IntPtr,IntPtr> Saved(){
-            var p=System.Threading.Thread.GetData(IdleSlot) as Tuple<IntPtr,IntPtr,IntPtr,IntPtr,IntPtr>;
-            int visible;
-            if(p==null||p.Item2!=owner||!IsWindow(p.Item1)||IsWindowVisible(p.Item1)||
-               GetPropW(p.Item1,HostKey)!=owner||Method<GetInt>(p.Item4,3)(p.Item4,out visible)<0||visible!=0)
-                throw new Exception("Expected a single hidden WebView2 on the owner thread");
+            var p=WarmView.Snapshot();
+            int visible;IntPtr parent;
+            if(Method<GetPtr>(p.Item4,21)(p.Item4,out parent)<0||parent!=p.Item1||
+               Method<GetInt>(p.Item4,3)(p.Item4,out visible)<0||visible!=0)
+                throw new Exception("Expected one hidden WebView2 on the owner thread");
             return p;
         }
         internal static void WaitIdle(IntPtr expected,bool measure){
@@ -47,6 +62,7 @@ public partial class PATTERN_CURVE
                 int pid;Check(Method<GetInt>(p.Item5,37)(p.Item5,out pid));
                 MeasureMemory(pid);
             }
+            Marshal.Release(p.Item5);Marshal.Release(p.Item4);
         }
         private static void MeasureMemory(int pid){
             // English Windows hosted image. Count only this browser and its WebView2 subprocesses.
@@ -70,15 +86,14 @@ public partial class PATTERN_CURVE
         internal static void Invalidate(){
             var p=Saved();
             Check(Method<NoArgs>(p.Item4,24)(p.Item4));
+            Marshal.Release(p.Item5);Marshal.Release(p.Item4);
         }
         internal static void Finish(){
-            var p=Saved();
-            System.Threading.Thread.SetData(IdleSlot,null);
-            Check(Method<NoArgs>(p.Item4,24)(p.Item4));
-            Marshal.Release(p.Item5);Marshal.Release(p.Item4);Marshal.Release(p.Item3);
-            DestroyHost(p.Item1,p.Item2);
-            CoUninitialize();
-            if(IsWindow(p.Item1)||System.Threading.Thread.GetData(IdleSlot)!=null)throw new Exception("Idle host leaked");
+            IntPtr host,e,c,v;uint a,b;
+            if(!WarmView.Read(out host,out a,out b))throw new Exception("Missing last idle host");
+            Check(CoInitializeEx(IntPtr.Zero,2));
+            try{WarmView.Take(IntPtr.Zero,out e,out c,out v);}finally{CoUninitialize();}
+            if(IsWindow(host)||WarmView.Read(out host,out a,out b))throw new Exception("Idle host leaked");
         }
         internal void QuickCheck()
         {
