@@ -17,6 +17,7 @@
 | [NX_Setup_Prototype.py](scripts/NX_Setup_Prototype.py) | V2.73 | Карта наладки с видами, инструментами, операциями и временем по установам на первом листе. | [Все функции](docs/setup-card.md) |
 | [Setup_card.py](scripts/Setup_card.py) | V3.05 | Setup_card_V3.05 с меню WebView2, поиском, сводкой времени и оформлением SmartBook. | [Все функции](docs/setup-card-v3.md) |
 | [NX_Postprocess_To_Machine.cs](scripts/NX_Postprocess_To_Machine.cs) | V1.50 | Вывод управляющих программ и FANUC BIN в папку станка или на носитель. | [Все функции](docs/postprocess.md) |
+| [POSTPROCESSING_MENU.cs](scripts/POSTPROCESSING_MENU.cs) | V2.01 | Отдельное меню на WebView2 с фоновым подключением к папкам станков. | [Все функции](docs/postprocess.md) |
 | [NX_Operation_Zmin.py](scripts/NX_Operation_Zmin.py) | V1.09 | Добавление минимального Z к именам операций, включая поддерживаемые циклы центрования и сквозного сверления. | [Все функции](docs/zmin.md) |
 | [NX_Rename_Operations_In_Selected_Folder.cs](scripts/NX_Rename_Operations_In_Selected_Folder.cs) | V1.04 | Переименование операций с нумерацией по порядку дерева CAM. | [Все функции](docs/rename-operations.md) |
 | [NX_Clean_Operation_Names.cs](scripts/NX_Clean_Operation_Names.cs) | V1.01 | Очистка COPY и INSTANCE со сквозной нумерацией по основному имени и сохранением Z каждой операции. | [Все функции](docs/clean-operation-names.md) |

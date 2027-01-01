@@ -2,11 +2,25 @@
 
 [Русский](../postprocess.md) | **English**
 
-Script: [NX_Postprocess_To_Machine.cs](../../scripts/NX_Postprocess_To_Machine.cs). [All scripts](../../README.en.md#scripts).
+[POSTPROCESSING_MENU.cs](../../scripts/POSTPROCESSING_MENU.cs) · V2.01 · WebView2
+
+[NX_Postprocess_To_Machine.cs](../../scripts/NX_Postprocess_To_Machine.cs) · V1.50 · Windows Forms
+
+[All scripts](../../README.en.md#scripts)
 
 Outputs NC programs to machine folders, removable media or a manually selected folder. Supports post assignment, optional CAM preparation, sequential subprogram calls, repeated machining at multiple work offsets and FANUC BIN output.
 
 ## Latest release
+
+**POSTPROCESSING_MENU V2.01 · 2027-01-01**
+
+Choose **POSTPROCESSING_MENU_V2.01** in the updater. You can install `POSTPROCESSING_MENU.cs` alongside V1.50. It requires 64-bit Windows and the Microsoft Edge WebView2 Runtime. It uses the loader in NXBIN or the shared loader from the updater.
+
+Both versions read `NX_Postprocess_To_Machine.ini` next to the journal. Installing them in the same folder shares edits to the post and machine paths. To create the INI, select programs, open **«Пути к постам»** and save a post. On the output page, use **«Папки станков»** to add the parent folder.
+
+You can adjust output settings while the connection is pending. After three seconds, unavailable folders from the last known list appear dimmed and cannot be selected. With no saved list, the page displays «Пожалуйста, подождите» (Please wait). The menu keeps retrying while the output page is open and refreshes the list automatically. To write the files, choose a destination and click **«Вывести»**.
+
+## Windows Forms release
 
 **V1.50 · 2026-11-06**
 

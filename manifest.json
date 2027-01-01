@@ -45,6 +45,16 @@
       "release_date": "2026-11-06"
     },
     {
+      "id": "POSTPROCESSING_MENU",
+      "name": "POSTPROCESSING_MENU_V2.01",
+      "file": "POSTPROCESSING_MENU.cs",
+      "version": "V2.01",
+      "path": "scripts/POSTPROCESSING_MENU.cs",
+      "sha256": "d3b769b8703c012996e8b74fe9e52543114a604c07c9520ffd20c79f193d31cb",
+      "description": "Меню постпроцессирования на WebView2. Поиск станков в фоне и повторное подключение при задержках сети. Можно установить рядом с V1.50.",
+      "release_date": "2027-01-01"
+    },
+    {
       "id": "NX_Operation_Zmin",
       "name": "Минимальный Z в именах операций",
       "file": "NX_Operation_Zmin.py",

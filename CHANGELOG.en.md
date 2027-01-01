@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2027-01-01 — POSTPROCESSING_MENU V2.01
+
+The new WebView2 menu installs alongside V1.50. If a machine folder takes more than three seconds to respond, its last known entries appear dimmed. The list refreshes automatically when access returns. [Details](docs/en/postprocess.md).
+
 ## 2027-01-01 — Script updater V1.26
 
 One checkbox controls all highlighted updates. Click an empty box to check the group or a checked box to clear it. The rows stay highlighted. New installations and checkmarks outside the group are unaffected. [Details](docs/en/updater.md#latest-release).

@@ -29,4 +29,4 @@ The DXF, PATTERN_CURVE and script updater journals include the unmodified Micros
 
 ## Inter
 
-The updater and `scripts/Setup_card.py` include unmodified Latin and Cyrillic WOFF2 subsets of Inter 4.001. Copyright 2016 The Inter Project Authors. The full SIL Open Font License 1.1 is included in the bundled CSS: [fonts.css](tools/updater_ui/fonts.css).
+The updater, `scripts/Setup_card.py` and `scripts/POSTPROCESSING_MENU.cs` include unmodified Latin and Cyrillic WOFF2 subsets of Inter 4.001. Copyright 2016 The Inter Project Authors. The full SIL Open Font License 1.1 is included in the bundled CSS: [fonts.css](tools/updater_ui/fonts.css).

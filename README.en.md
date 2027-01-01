@@ -17,6 +17,7 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 | [NX_Setup_Prototype.py](scripts/NX_Setup_Prototype.py) | V2.73 | Editable sheets with views, tools, operations and per-setup times on the first sheet. | [All features](docs/en/setup-card.md) |
 | [Setup_card.py](scripts/Setup_card.py) | V3.05 | Setup_card_V3.05 with WebView2, search, per-setup times and SmartBook styling. | [All features](docs/en/setup-card-v3.md) |
 | [NX_Postprocess_To_Machine.cs](scripts/NX_Postprocess_To_Machine.cs) | V1.50 | NC programs and FANUC BIN output to machine folders or removable media. | [All features](docs/en/postprocess.md) |
+| [POSTPROCESSING_MENU.cs](scripts/POSTPROCESSING_MENU.cs) | V2.01 | Separate WebView2 menu with background retries for machine folders. | [All features](docs/en/postprocess.md) |
 | [NX_Operation_Zmin.py](scripts/NX_Operation_Zmin.py) | V1.09 | Add minimum Z to operation names, including supported spot-drilling and through-hole drilling cycles. | [All features](docs/en/zmin.md) |
 | [NX_Rename_Operations_In_Selected_Folder.cs](scripts/NX_Rename_Operations_In_Selected_Folder.cs) | V1.04 | Rename operations in CAM tree order. | [All features](docs/en/rename-operations.md) |
 | [NX_Clean_Operation_Names.cs](scripts/NX_Clean_Operation_Names.cs) | V1.01 | Remove COPY and INSTANCE, number operations by base name across depths and preserve each Z suffix. | [All features](docs/en/clean-operation-names.md) |
