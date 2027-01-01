@@ -25,10 +25,44 @@ class Browser(unittest.TestCase):
             palettes.append(colors())
             self.assertEqual(page.locator('tr.current td').evaluate_all(
                 'cells => new Set(cells.map(c => getComputedStyle(c).backgroundColor)).size'), 1)
+            self.assertEqual(page.locator('tr.current td').first.evaluate(
+                'cell => getComputedStyle(cell).boxShadow'), 'none')
         for selector, shades in zip(surfaces, zip(*palettes)):
             self.assertEqual(len(set(shades)), 4, selector)
         self.assertEqual(palettes[-1], initial)
         page.locator('#appearance [data-dismiss]').click()
+
+    def assert_row_gestures(self, page, row):
+        def highlighted():
+            return page.locator('#rows tr.current').evaluate_all('rs => rs.map(r => r.dataset.id)')
+
+        def point(name):
+            box = row(name).locator('.rowname').bounding_box()
+            return box['x'] + 12, box['y'] + box['height'] / 2
+
+        # Reverse the drag before releasing. Cross both installed and uninstalled
+        # rows without changing the proposed installation or selecting file text.
+        page.mouse.move(*point('Current'))
+        page.mouse.down()
+        page.mouse.move(*point('First'), steps=4)
+        page.wait_for_selector('#rows tr.current[data-id="First"]', timeout=2000)
+        self.assertEqual(highlighted(), ['First', 'OldManual', 'New', 'Current'])
+        page.mouse.move(*point('New'))
+        page.mouse.up()
+        self.assertEqual(highlighted(), ['New', 'Current'])
+        self.assertEqual(page.locator('#rows tr.current').evaluate_all(
+            'rs => rs.map(r => getComputedStyle(r).outlineStyle)'), ['none', 'none'])
+        self.assertEqual(page.locator('#detailBody h2').inner_text(), 'New')
+        self.assertEqual(page.evaluate('getSelection().toString()'), '')
+        row('First').locator('.rowname').click(modifiers=['Control'])
+        self.assertEqual(highlighted(), ['First', 'New', 'Current'])
+        row('OldManual').locator('.rowname').click(modifiers=['Shift'])
+        self.assertEqual(highlighted(), ['First', 'OldManual'])
+        page.keyboard.press('Shift+ArrowDown')
+        self.assertEqual(highlighted(), ['First', 'OldManual', 'New'])
+        self.assertNotEqual(row('New').evaluate('r => getComputedStyle(r).outlineStyle'), 'none')
+        self.assertEqual(page.locator('#rows input:checked').count(), 1)
+        self.assertTrue(row('First').locator('input').is_checked())
 
     def test_r10_selection_dates_resize_retry_confirm_and_disk_install(self):
         fx=base.UpdaterTests();fx.setUp();self.addCleanup(fx.doCleanups);u=base.u
@@ -63,8 +97,12 @@ class Browser(unittest.TestCase):
             self.assertTrue(row('First').locator('input').is_checked());self.assertFalse(row('OldManual').locator('input').is_checked())
             row('Current').locator('.rowname').click();self.assertEqual(page.locator('#detailBody h2').inner_text(),'Current')
             self.assertEqual(row('Current').locator('td').evaluate_all('(t)=>new Set(t.map(x=>getComputedStyle(x).backgroundColor)).size'),1)
-            self.assertEqual(row('Current').locator('td').first.evaluate('e=>getComputedStyle(e).backgroundColor'),'rgb(236, 233, 242)')
+            self.assertEqual(row('Current').locator('td').first.evaluate(
+                'e=>[getComputedStyle(e).backgroundColor,getComputedStyle(e).boxShadow]'),['rgb(237, 234, 250)','none'])
+            self.assert_row_gestures(page, row)
             page.locator('[data-sort="release_date"]').click();self.assertEqual(rows.last.get_attribute('data-id'),'Current')
+            self.assertEqual(page.locator('#rows tr.current').evaluate_all('rs => rs.map(r => r.dataset.id)'),
+                             ['First', 'New', 'OldManual'])
             self.assertEqual(rows.first.get_attribute('data-id'),'First');page.locator('[data-sort="release_date"]').click()
             self.assertEqual(rows.first.get_attribute('data-id'),'OldManual')
             page.locator('#filterUpdate').click();self.assertEqual(rows.count(),2)

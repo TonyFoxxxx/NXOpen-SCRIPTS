@@ -2,6 +2,10 @@
 
 [Русский](CHANGELOG.md) | **English**
 
+## 2027-01-01 — Script updater V1.25
+
+Catalog rows now have a full-width highlight without a stripe on the left in all four color schemes. Drag or use Shift to highlight a range and Ctrl to toggle individual rows. The list scrolls at its edges. Dragging neither selects text nor changes installation checkboxes. [Details](docs/en/updater.md#latest-release).
+
 ## 2027-01-01 — Setup_card_V3.05
 
 3D mesh reading is faster with the same tolerances. The slider remembers the selected precision. The journal can run again after an NX stop. A focus ring identifies the active button. [Details](docs/en/setup-card-v3.md#latest-release).

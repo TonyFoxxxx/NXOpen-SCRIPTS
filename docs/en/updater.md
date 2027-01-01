@@ -1,14 +1,20 @@
-# Script updater V1.24
+# Script updater V1.25
 
 [Русский](../updater.md) | **English** · [Script](../../scripts/NX_Update_Scripts.py) · [Installation and buttons](installation.md)
 
 ## Latest release
 
-**V1.24 · 2026-12-20.** The window opens before WebView2 finishes starting. The catalog loads in parallel and unchanged scripts are checked faster. A light blur replaces the gray overlay behind dialogs.
+**V1.25 · 2027-01-01.** One or more catalog rows can now be highlighted across their full width without a stripe on the left. In all four color schemes, highlighting rows for inspection is independent of installation checkboxes.
+
+- **Click** a row to highlight it. Hold the left mouse button and drag up or down to extend the range. Drag back to shrink it. The list scrolls automatically at either edge.
+- **Shift + click** or **Shift + ↑/↓** extends or shrinks a range. **Ctrl + click** adds or removes an individual row.
+- Dragging across the table does not select text. Sorting keeps the same scripts highlighted. Only checked files appear in the confirmation dialog.
+
+## Startup and catalog checks
 
 The initial frame shows the loading status in the same window. Press Esc or click the close button to leave during startup. For GitHub entries, the shortcut requires an exact SHA-256 match of the source payload, a matching local version header and an intact installation marker if present. Different builds and local edits still use the full parser. Every download and the final selection are checked before writing.
 
-With 24 current scripts and a local copy of the catalog, median comparison time over seven Linux runs fell from 1.21 s to 0.058 s. This excludes NX, network access and WebView2 startup. The dialogs were checked in Chromium. This release has not been timed inside NX 2606.
+The catalog loads while WebView2 starts. Opening a dialog lightly blurs the background.
 
 ## Launch and selection
 
@@ -48,7 +54,7 @@ Numbering journal code and its INI/workbook are handled separately. You can conn
 
 ## Upgrading to V1.20
 
-V1.20 introduced extended versions such as V1.30.10. From V1.13–V1.19, select only the updater in the old window and install the current V1.24. Close and reopen it to load the full catalog. V1.12 and older require [one manual migration](installation.md).
+V1.20 introduced extended versions such as V1.30.10. From V1.13–V1.19, select only the updater in the old window and install the current V1.25. Close and reopen it to load the full catalog. V1.12 and older require [one manual migration](installation.md).
 
 ## Runtime and catalog
 

@@ -39,11 +39,15 @@ Target versions: **NX 2506.8100** and **Designcenter 2606 Build 4002** on Window
 | [NX_Open_Project_Folder.cs](scripts/NX_Open_Project_Folder.cs) | V1.01 | Open the current PRT folder in Windows Explorer. | [All features](docs/en/open-project-folder.md) |
 | [NX_Open_Setup_Cards_Folder.py](scripts/NX_Open_Setup_Cards_Folder.py) | V1.01 | Open the current project's setup-sheet folder. | [All features](docs/en/open-setup-cards-folder.md) |
 | [NX_Mirror_Project.py](scripts/NX_Mirror_Project.py) | V1.30.10 | CAM-copy trial; historical-support access and one-body experiments with mandatory rollback. No components or automatic save. | [All features](docs/en/mirror-project.md) |
-| [NX_Update_Scripts.py](scripts/NX_Update_Scripts.py) | V1.24 | Install and update selected scripts from GitHub or a folder. | [All features](docs/en/updater.md) |
+| [NX_Update_Scripts.py](scripts/NX_Update_Scripts.py) | V1.25 | Install and update selected scripts from GitHub or a folder. | [All features](docs/en/updater.md) |
 
 Each guide covers features, use, settings, output files and limitations. See the [changelog](CHANGELOG.en.md) for release history.
 
-### Latest update — Setup_card_V3.05 · 2027-01-01
+### Latest update — Script updater V1.25 · 2027-01-01
+
+Drag across catalog rows to highlight them. The highlight spans the full width without a stripe on the left. Installation checkboxes stay unchanged. [Details](docs/en/updater.md#latest-release).
+
+### Also released — Setup_card_V3.05 · 2027-01-01
 
 3D mesh reading is faster with the same tolerances. The slider remembers the selected precision. The journal can run again after an NX stop. A focus ring identifies the active button. [Details](docs/en/setup-card-v3.md#latest-release).
 

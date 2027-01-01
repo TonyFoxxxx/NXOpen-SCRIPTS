@@ -52,8 +52,42 @@ function mount(){
  function selectedRow(){return s.rows.find(r=>r.id===s.focus)}
  function foot(){const c=counts(s);$('apply').disabled=locked()||!c.n;$('summary').textContent=({loading:'Проверка каталога…',applying:'Установка и обновление…',error:'Проверка не завершена',pending:'Апдейтер готов к замене'})[phase]||'Выбрано: '+c.n;$('breakdown').textContent=phase==='ready'?(c.n?countLine(c):lastResult||countLine(c)):phase==='pending'?'Закройте окно для замены апдейтера.':'';$('breakdown').title=c.hidden?'Скрыто фильтром: '+c.hidden:''}
  function detail(){const r=selectedRow();const old=$('detailBody').querySelector('.location');const wasOpen=old?.open||false;$('detailBody').innerHTML=details(r,wasOpen);$('compactName').textContent=r?'О скрипте · '+r.name:'О скрипте';$('compactInspector').disabled=!r;$('inspector').classList.toggle('expanded',compactOpen&&!!r);$('compactInspector').setAttribute('aria-expanded',String(compactOpen&&!!r))}
- function focusRow(id,keyboard=false){const tr=rowEl(id);if(!tr)return;if(s.focus!==id){const prev=rowEl(s.focus);if(prev){prev.classList.remove('current');prev.removeAttribute('aria-current');prev.tabIndex=-1}s.focus=id;tr.classList.add('current');tr.setAttribute('aria-current','true');tr.tabIndex=0;detail()}if(keyboard){tr.focus({preventScroll:true});tr.scrollIntoView({block:'nearest',inline:'nearest'})}}
- function redraw(resetTop=false){const rows=ensureFocus(s),c=counts(s,rows);tbody.innerHTML=rows.map(r=>cells(s,r)).join('');$('count').textContent=s.filter==='all'?String(s.rows.length):rows.length+' из '+s.rows.length;$('nUpdate').textContent=c.allUp;$('nNew').textContent=c.allAdd;
+ // The inspection range is independent of s.chosen (files approved for installation).
+ const view=$('tableScroll'),header=view.querySelector('th');
+ let anchor='',highlighted=new Set(),drag=null,frame=0,dragged=false;
+ function paintRows(ids){
+  highlighted=ids;
+  for(const row of tbody.rows)row.classList.toggle('current',ids.has(row.dataset.id));
+ }
+ function inspect(tr,ids,moveFocus=false){
+  const id=tr.dataset.id;
+  paintRows(ids);
+  if(s.focus!==id){
+   const prev=rowEl(s.focus);
+   if(prev){prev.removeAttribute('aria-current');prev.tabIndex=-1}
+   s.focus=id;tr.setAttribute('aria-current','true');tr.tabIndex=0;detail();
+  }
+  if(moveFocus)tr.focus({preventScroll:true});
+ }
+ function focusRow(tr){
+  anchor=tr.dataset.id;
+  inspect(tr,new Set([anchor]));
+ }
+ function inspectRange(tr,from,base,remove=false){
+  const a=from.sectionRowIndex,b=tr.sectionRowIndex,ids=new Set(base);
+  for(let i=Math.min(a,b);i<=Math.max(a,b);i++){
+   const id=tbody.rows[i].dataset.id;
+   if(remove)ids.delete(id);else ids.add(id);
+  }
+  inspect(tr,ids,true);
+ }
+ function redraw(resetTop=false,keepRange=false){
+  endDrag();
+  const rows=ensureFocus(s),c=counts(s,rows);
+  tbody.innerHTML=rows.map(r=>cells(s,r)).join('');
+  if(keepRange)paintRows(highlighted);
+  else{anchor=s.focus;highlighted=new Set(anchor?[anchor]:[])}
+  $('count').textContent=s.filter==='all'?String(s.rows.length):rows.length+' из '+s.rows.length;$('nUpdate').textContent=c.allUp;$('nNew').textContent=c.allAdd;
   document.querySelectorAll('[data-filter]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.filter===s.filter)));
   document.querySelectorAll('th[data-th]').forEach(el=>el.removeAttribute('aria-sort'));
   document.querySelectorAll('[data-sort]').forEach(el=>{const on=el.dataset.sort===s.sort;el.classList.toggle('sorted',on);el.classList.toggle('desc',on&&s.dir<0);if(on)el.closest('th').setAttribute('aria-sort',s.dir>0?'ascending':'descending');el.title=el.dataset.sort==='release_date'?'Дата выпуска доступной версии · сортировать':('Сортировать: '+el.textContent)});
@@ -66,14 +100,110 @@ function mount(){
   if(resetTop)$('tableScroll').scrollTop=0;detail();foot();refreshRail();
  }
  document.querySelectorAll('[data-filter]').forEach(b=>b.addEventListener('click',()=>{if(locked())return;lastResult='';setFilter(s,b.dataset.filter);redraw(true)}));
- document.querySelectorAll('[data-sort]').forEach(b=>b.addEventListener('click',()=>{if(locked())return;setSort(s,b.dataset.sort);redraw(true)}));
- tbody.addEventListener('click',e=>{if(locked())return;const tr=e.target.closest('tr[data-id]');if(!tr)return;focusRow(tr.dataset.id);if(e.target.matches('input')&&e.detail>1)e.preventDefault()});
- tbody.addEventListener('change',e=>{if(locked())return;const tr=e.target.closest('tr');if(!tr||!e.target.matches('input'))return;focusRow(tr.dataset.id);toggle(s,tr.dataset.id,e.target.checked);lastResult='';foot()});
- tbody.addEventListener('mousedown',e=>{if(e.detail>1&&!e.target.closest('.checkwrap'))e.preventDefault()});
- tbody.addEventListener('dblclick',e=>{if(locked()||e.target.closest('.checkwrap'))return;const tr=e.target.closest('tr[data-id]');if(!tr)return;e.preventDefault();focusRow(tr.dataset.id);lastResult='';if(toggle(s,tr.dataset.id))tr.querySelector('input').checked=s.chosen.has(tr.dataset.id);foot()});
- tbody.addEventListener('focusin',e=>{if(locked())return;const tr=e.target.closest('tr');if(tr)focusRow(tr.dataset.id)});
- tbody.addEventListener('keydown',e=>{if(locked())return;const tr=e.target.closest('tr');if(!tr||e.altKey||e.ctrlKey||e.metaKey)return;const id=tr.dataset.id;if((e.key===' '||e.key==='Enter')&&e.target===tr){e.preventDefault();if(e.repeat)return;lastResult='';if(toggle(s,id))tr.querySelector('input').checked=s.chosen.has(id);foot();return}
- const list=visible(s);let i=list.findIndex(r=>r.id===id);if(e.key==='ArrowDown')i++;else if(e.key==='ArrowUp')i--;else if(e.key==='Home')i=0;else if(e.key==='End')i=list.length-1;else return;e.preventDefault();focusRow(list[Math.max(0,Math.min(i,list.length-1))].id,true)});
+ document.querySelectorAll('[data-sort]').forEach(b=>b.addEventListener('click',()=>{if(locked())return;setSort(s,b.dataset.sort);redraw(true,true)}));
+ function endDrag(e){
+  if(!drag||(e?.pointerId!=null&&e.pointerId!==drag.id))return;
+  const {start,id}=drag;
+  drag=null;cancelAnimationFrame(frame);frame=0;
+  if(start.hasPointerCapture(id))start.releasePointerCapture(id);
+ }
+ function dragRows(){
+  frame=0;
+  if(!drag)return;
+  const rect=view.getBoundingClientRect(),top=header.getBoundingClientRect().bottom,bottom=rect.bottom;
+  if(bottom<=top+2)return;
+  const y=Math.max(top+1,Math.min(drag.y,bottom-1));
+  const hit=document.elementFromPoint(rect.left+rect.width/2,y)?.closest('tr[data-id]');
+  const tr=hit||(y>=tbody.getBoundingClientRect().bottom?tbody.rows[tbody.rows.length-1]:null);
+  if(tr&&tr!==drag.last&&tr.parentElement===tbody){
+   drag.last=tr;
+   inspectRange(tr,drag.from,drag.base,drag.remove);
+  }
+  if(drag.released)return;
+  // Keep extending the range when the mouse rests at the edge of the list.
+  const edge=Math.min(24,(bottom-top)/4),before=view.scrollTop;
+  const speed=Math.max(0,drag.y-bottom+edge)-Math.max(0,top+edge-drag.y);
+  if(speed)view.scrollTop+=Math.max(-18,Math.min(18,speed/2));
+  if(view.scrollTop!==before)frame=requestAnimationFrame(dragRows);
+ }
+ // A programmatic focus change during dragging can trigger :focus-visible in WebView2.
+ document.addEventListener('keydown',e=>{
+  if(!drag&&!['Shift','Control','Alt','Meta'].includes(e.key))tbody.removeAttribute('data-pointer');
+ },true);
+ tbody.addEventListener('pointerdown',e=>{
+  const tr=e.target.closest('tr[data-id]');
+  if(locked()||drag||!tr||!e.isPrimary||e.button!==0)return;
+  tbody.setAttribute('data-pointer','');
+  dragged=false;
+  if(e.pointerType==='touch'||e.target.matches('input'))return;
+  e.preventDefault();
+  const multi=e.ctrlKey||e.metaKey,base=multi?highlighted:null;
+  if(!e.shiftKey)anchor=tr.dataset.id;
+  const from=rowEl(anchor)||tr,remove=multi&&!e.shiftKey&&base.has(tr.dataset.id);
+  tr.setPointerCapture(e.pointerId);
+  drag={id:e.pointerId,start:tr,from,base,remove,last:tr,y:e.clientY,origin:e.clientY};
+  inspectRange(tr,from,base,remove);
+ });
+ tbody.addEventListener('pointermove',e=>{
+  if(!drag||e.pointerId!==drag.id)return;
+  if(!(e.buttons&1)){endDrag(e);return}
+  if(!dragged&&Math.abs(e.clientY-drag.origin)<3)return;
+  dragged=true;drag.y=e.clientY;
+  if(!frame)frame=requestAnimationFrame(dragRows);
+ });
+ tbody.addEventListener('pointerup',e=>{
+  if(!drag||e.pointerId!==drag.id)return;
+  if(dragged||Math.abs(e.clientY-drag.origin)>=3){
+   dragged=true;cancelAnimationFrame(frame);drag.y=e.clientY;drag.released=true;dragRows();
+  }
+  endDrag(e);
+ });
+ tbody.addEventListener('pointercancel',endDrag);
+ tbody.addEventListener('lostpointercapture',endDrag);
+ window.addEventListener('blur',endDrag);
+ tbody.addEventListener('click',e=>{
+  if(locked())return;
+  const tr=e.target.closest('tr[data-id]');
+  if(!tr)return;
+  if(e.target.matches('input')){if(e.detail>1)e.preventDefault()}
+  else if(!e.detail||e.pointerType==='touch')focusRow(tr);
+ });
+ tbody.addEventListener('change',e=>{
+  const tr=e.target.closest('tr[data-id]');
+  if(locked()||!tr||!e.target.matches('input'))return;
+  focusRow(tr);toggle(s,tr.dataset.id,e.target.checked);lastResult='';foot();
+ });
+ function toggleRow(tr){
+  const id=tr.dataset.id;
+  lastResult='';
+  if(toggle(s,id))tr.querySelector('input').checked=s.chosen.has(id);
+  foot();
+ }
+ tbody.addEventListener('dblclick',e=>{
+  if(locked()||dragged||e.ctrlKey||e.metaKey||e.shiftKey||e.target.closest('.checkwrap'))return;
+  const tr=e.target.closest('tr[data-id]');
+  if(!tr)return;
+  e.preventDefault();focusRow(tr);toggleRow(tr);
+ });
+ tbody.addEventListener('focusin',e=>{
+  const tr=e.target.closest('tr[data-id]');
+  if(!locked()&&tr&&tr.dataset.id!==s.focus)focusRow(tr);
+ });
+ tbody.addEventListener('keydown',e=>{
+  const tr=e.target.closest('tr[data-id]');
+  if(locked()||drag||!tr||e.altKey||e.ctrlKey||e.metaKey)return;
+  if((e.key===' '||e.key==='Enter')&&e.target===tr){
+   e.preventDefault();if(!e.repeat)toggleRow(tr);return;
+  }
+  const i=tr.sectionRowIndex,rows=tbody.rows;
+  const next={ArrowDown:i+1,ArrowUp:i-1,Home:0,End:rows.length-1}[e.key];
+  if(typeof next!=='number')return;
+  e.preventDefault();
+  const dest=rows[Math.max(0,Math.min(next,rows.length-1))];
+  if(!e.shiftKey)anchor=dest.dataset.id;
+  inspectRange(dest,rowEl(anchor)||dest);
+  dest.scrollIntoView({block:'nearest',inline:'nearest'});
+ });
  $('compactInspector').addEventListener('click',()=>{compactOpen=!compactOpen;detail()});
  function openDialog(d,trigger){returnTo=trigger;d.showModal()}
  function handleClose(){pending=[];if(returnTo&&!returnTo.disabled)returnTo.focus({preventScroll:true});else if(!app.hidden)$('filterUpdate').focus({preventScroll:true});returnTo=null}
